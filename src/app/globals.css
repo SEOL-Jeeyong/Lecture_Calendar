@@ -8,6 +8,7 @@
   --background-end-rgb: 255, 255, 255;
 }
 
+html,
 body {
   color: rgb(var(--foreground-rgb));
   background: linear-gradient(
@@ -17,6 +18,8 @@ body {
     )
     rgb(var(--background-start-rgb));
   min-height: 100vh;
+  max-width: 100vw;
+  overflow-x: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 

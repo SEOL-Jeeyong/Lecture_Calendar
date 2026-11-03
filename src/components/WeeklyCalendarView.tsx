@@ -13,7 +13,7 @@ import {
   isValid,
 } from "date-fns";
 import { ko } from "date-fns/locale";
-import { Car, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Moon, Columns3, Grid } from "lucide-react";
+import { Car, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Columns3, Grid } from "lucide-react";
 import {
   getSavedAutoDeletePassedTravel,
   getSavedTravelDeleteCriterion,
@@ -166,11 +166,24 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   const hasInitializedScrollRef = useRef<boolean>(false);
   // 초기값은 고정 기본값으로 설정하여 SSR과 클라이언트 간 Hydration Mismatch를 방지
   const [hourHeight, setHourHeight] = useState<number>(RESET_HOUR_HEIGHT);
+  const hourHeightRef = useRef<number>(RESET_HOUR_HEIGHT);
+  useEffect(() => {
+    hourHeightRef.current = hourHeight;
+  }, [hourHeight]);
+
+  // 두 손가락 핀치 줌(Pinch-to-Zoom) 상태 저장 Ref
+  const pinchStateRef = useRef<{
+    initialDistance: number;
+    initialHourHeight: number;
+    centerClientY: number;
+    initialScrollTop: number;
+  } | null>(null);
+
   const [collapseDawn, setCollapseDawn] = useState<boolean>(true);
   const [isSettingsLoaded, setIsSettingsLoaded] = useState<boolean>(false);
   const [scrollbarWidth, setScrollbarWidth] = useState<number>(0);
-  // 모바일 전용 가로 폭 모드: true면 요일 칸을 넓게 펼쳐 좌우 스크롤(가독성 최우선), false면 7일 한 화면 압축
-  const [mobileWideMode, setMobileWideMode] = useState<boolean>(true);
+  // 모바일 가로 폭 모드: 기본값 false(7일 한눈에 좌우 고정 모드)로 설정하여 좌우 흔들림 원천 차단
+  const [mobileWideMode, setMobileWideMode] = useState<boolean>(false);
 
   // 실시간 현재 시각 상태 (구글 캘린더 스타일 현재 시각 빨간선 표시용)
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
@@ -195,7 +208,6 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
 
     updateScrollbarWidth();
 
-    // ResizeObserver를 통해 크기 변경 및 레이아웃 변동 시 즉시 재계산
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined" && scrollContainerRef.current) {
       observer = new ResizeObserver(updateScrollbarWidth);
@@ -216,29 +228,101 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       const val = Number(savedHeight);
       if (!isNaN(val) && val >= MIN_HOUR_HEIGHT && val <= MAX_HOUR_HEIGHT) {
         setHourHeight(val);
+        hourHeightRef.current = val;
       }
     }
     const savedDawn = localStorage.getItem("calendar_collapse_dawn");
     if (savedDawn !== null) {
       setCollapseDawn(savedDawn === "true");
     }
-    const savedMobileWide = localStorage.getItem("calendar_mobile_wide_mode");
-    if (savedMobileWide !== null) {
-      setMobileWideMode(savedMobileWide === "true");
-    }
     setIsSettingsLoaded(true);
+  }, []);
+
+  // 🤏 스마트폰 두 손가락 핀치 줌(Pinch-to-Zoom)으로 일정표 세로 확대/축소 지원
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+        if (dist > 10) {
+          pinchStateRef.current = {
+            initialDistance: dist,
+            initialHourHeight: hourHeightRef.current,
+            centerClientY: (t1.clientY + t2.clientY) / 2,
+            initialScrollTop: container.scrollTop,
+          };
+        }
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStateRef.current) {
+        // 두 손가락으로 벌리거나 오므릴 때 기본 스크롤을 막고 세로 시간표 배율 조절
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const currentDist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+        const ratio = currentDist / pinchStateRef.current.initialDistance;
+        const nextHeight = Math.round(
+          Math.min(
+            MAX_HOUR_HEIGHT,
+            Math.max(MIN_HOUR_HEIGHT, pinchStateRef.current.initialHourHeight * ratio)
+          )
+        );
+
+        if (nextHeight !== hourHeightRef.current) {
+          const rect = container.getBoundingClientRect();
+          const offsetYInViewport = pinchStateRef.current.centerClientY - rect.top;
+          const actualRatio = nextHeight / pinchStateRef.current.initialHourHeight;
+          const newScrollTop = Math.max(
+            0,
+            (pinchStateRef.current.initialScrollTop + offsetYInViewport) * actualRatio -
+              offsetYInViewport
+          );
+
+          hourHeightRef.current = nextHeight;
+          setHourHeight(nextHeight);
+          container.scrollTop = newScrollTop;
+          localStorage.setItem("preferred_hour_height", String(nextHeight));
+          localStorage.setItem("calendar_scroll_top", String(newScrollTop));
+        }
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStateRef.current = null;
+      }
+    };
+
+    container.addEventListener("touchstart", handleTouchStart, { passive: true });
+    container.addEventListener("touchmove", handleTouchMove, { passive: false });
+    container.addEventListener("touchend", handleTouchEnd, { passive: true });
+    container.addEventListener("touchcancel", handleTouchEnd, { passive: true });
+
+    return () => {
+      container.removeEventListener("touchstart", handleTouchStart);
+      container.removeEventListener("touchmove", handleTouchMove);
+      container.removeEventListener("touchend", handleTouchEnd);
+      container.removeEventListener("touchcancel", handleTouchEnd);
+    };
   }, []);
 
   const handleToggleMobileWideMode = (nextVal: boolean) => {
     setMobileWideMode(nextVal);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("calendar_mobile_wide_mode", String(nextVal));
+    if (!nextVal && horizontalScrollRef.current) {
+      horizontalScrollRef.current.scrollLeft = 0;
     }
   };
 
   // 변경 시 로컬 스토리지 저장
   const handleUpdateHourHeight = (newHeight: number) => {
     const clamped = Math.min(MAX_HOUR_HEIGHT, Math.max(MIN_HOUR_HEIGHT, newHeight));
+    hourHeightRef.current = clamped;
     setHourHeight(clamped);
     if (typeof window !== "undefined") {
       localStorage.setItem("preferred_hour_height", String(clamped));
@@ -463,56 +547,45 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
 
   return (
     <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-2 sm:gap-3">
-      {/* 📱 모바일 전용 상단 초슬림 컨트롤 바 (스마트폰에서 좌측 64px 공간을 차지하지 않도록 상단 배치) */}
-      <div className="flex sm:hidden items-center justify-between gap-1.5 bg-white rounded-xl border border-slate-200/90 px-2.5 py-1.5 shadow-2xs select-none">
-        {/* 모바일 보기 방식 토글: 넓게(가로 스크롤) vs 7일 한눈에 */}
+      {/* 📱 모바일 전용 상단 초슬림 컨트롤 바 (0~6시 버튼 제거, 크게보기 줄바꿈 정리) */}
+      <div className="flex sm:hidden items-center justify-between gap-2 bg-white rounded-xl border border-slate-200/90 px-2.5 py-1.5 shadow-2xs select-none">
+        {/* 모바일 보기 방식 토글: 크게보기 / (좌우이동) vs 7일 한눈에 */}
         <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/60 text-[11px] font-bold">
           <button
             type="button"
             onClick={() => handleToggleMobileWideMode(true)}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md transition-all ${
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all ${
               mobileWideMode
                 ? "bg-blue-600 text-white shadow-2xs"
                 : "text-slate-600"
             }`}
           >
-            <Columns3 className="w-3 h-3" />
-            <span>크게보기(좌우이동)</span>
+            <Columns3 className="w-3.5 h-3.5 shrink-0" />
+            <span className="flex flex-col items-center leading-tight whitespace-nowrap">
+              <span>크게보기</span>
+              <span className="text-[9.5px] font-medium opacity-90">(좌우이동)</span>
+            </span>
           </button>
           <button
             type="button"
             onClick={() => handleToggleMobileWideMode(false)}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md transition-all ${
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-all whitespace-nowrap ${
               !mobileWideMode
                 ? "bg-blue-600 text-white shadow-2xs"
                 : "text-slate-600"
             }`}
           >
-            <Grid className="w-3 h-3" />
-            <span>7일한눈에</span>
+            <Grid className="w-3.5 h-3.5 shrink-0" />
+            <span>7일 한눈에</span>
           </button>
         </div>
 
-        {/* 모바일 새벽접힘 & 줌 버튼 */}
+        {/* 모바일 세로 배율 버튼 (두 손가락 핀치 줌도 동시 지원) */}
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={handleToggleCollapseDawn}
-            className={`px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 transition-all ${
-              collapseDawn
-                ? "bg-indigo-600 text-white border-indigo-700"
-                : "bg-slate-50 text-slate-600 border-slate-200"
-            }`}
-            title="0~6시 새벽 시간대 접기/펼치기"
-          >
-            <Moon className="w-3 h-3" />
-            <span>0~6시</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => handleUpdateHourHeight(hourHeight - 15)}
-            className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 border border-slate-200"
+            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 border border-slate-200"
             title="세로 축소"
           >
             <ZoomOut className="w-3.5 h-3.5" />
@@ -520,7 +593,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
           <button
             type="button"
             onClick={handleResetZoom}
-            className="px-1.5 h-6 rounded-lg bg-blue-50 text-blue-700 font-bold text-[10px] border border-blue-200"
+            className="px-2 h-7 rounded-lg bg-blue-50 text-blue-700 font-bold text-[11px] border border-blue-200"
             title="기본 배율 복원"
           >
             {Math.round((hourHeight / DEFAULT_HOUR_HEIGHT) * 100)}%
@@ -528,7 +601,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
           <button
             type="button"
             onClick={() => handleUpdateHourHeight(hourHeight + 15)}
-            className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 border border-slate-200"
+            className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 border border-slate-200"
             title="세로 확대"
           >
             <ZoomIn className="w-3.5 h-3.5" />
@@ -536,62 +609,27 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         </div>
       </div>
 
-      {/* 🔴 PC 데스크톱 전용 좌측 세로 줌 & 뷰 컨트롤 바 (sm 이상에서만 노출) */}
+      {/* 🔴 PC 데스크톱 전용 좌측 세로 줌 & 뷰 컨트롤 바 (0~6시 버튼 제거) */}
       <div className="hidden sm:flex w-16 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-2 flex-col items-center justify-between h-[850px] select-none shrink-0">
-        {/* 상단 컨트롤 영역: 1번 자리에 [자정~6시 접기/펼치기], 그 바로 밑에 [초기화] */}
-        <div className="flex flex-col items-center gap-2 pt-1 w-full">
-          {/* 1번 자리: 자정~오전6시 접기/펼치기 토글 버튼 */}
-          <div className="flex flex-col items-center gap-1">
-            <button
-              type="button"
-              onClick={handleToggleCollapseDawn}
-              title={
-                collapseDawn
-                  ? "자정~오전6시 펼치기 (24시간 전체 표시)"
-                  : "자정~오전6시 접기 (오전 6시부터 표시)"
-              }
-              className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center transition-all active:scale-95 shadow-2xs border ${
-                collapseDawn
-                  ? "bg-indigo-600 text-white border-indigo-700 hover:bg-indigo-700 shadow-indigo-100"
-                  : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-300"
-              }`}
-            >
-              <Moon className={`w-4 h-4 transition-transform ${collapseDawn ? "fill-white" : ""}`} />
-            </button>
-            <span suppressHydrationWarning className="text-[10px] font-black text-slate-700 text-center leading-tight">
-              {collapseDawn ? "새벽접힘" : "새벽펼침"}
-            </span>
-            <span
-              className={`text-[8.5px] font-bold px-1.5 py-0.2 rounded-full border ${
-                collapseDawn
-                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                  : "bg-slate-100 text-slate-500 border-slate-200"
-              }`}
-            >
-              0~6시
-            </span>
-          </div>
-
-          {/* 초기화 버튼 (약간 밑으로 이동) */}
-          <div className="flex flex-col items-center gap-1 pt-1.5 border-t border-slate-100 w-full">
-            <button
-              type="button"
-              onClick={handleResetZoom}
-              title={`기본 크기로 초기화 (${Math.round((RESET_HOUR_HEIGHT / DEFAULT_HOUR_HEIGHT) * 100)}%)`}
-              className="w-10 h-10 rounded-xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex flex-col items-center justify-center transition-all active:scale-95 shadow-2xs group"
-            >
-              <RotateCcw className="w-4 h-4 group-hover:-rotate-45 transition-transform" />
-            </button>
-            <span className="text-[10px] font-black text-slate-700">초기화</span>
-            <span suppressHydrationWarning className="text-[9px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-full border border-blue-100">
-              {Math.round((hourHeight / DEFAULT_HOUR_HEIGHT) * 100)}%
-            </span>
-          </div>
+        {/* 상단 컨트롤 영역: 초기화 버튼 */}
+        <div className="flex flex-col items-center gap-1 pt-1 w-full">
+          <button
+            type="button"
+            onClick={handleResetZoom}
+            title={`기본 크기로 초기화 (${Math.round((RESET_HOUR_HEIGHT / DEFAULT_HOUR_HEIGHT) * 100)}%)`}
+            className="w-10 h-10 rounded-xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex flex-col items-center justify-center transition-all active:scale-95 shadow-2xs group"
+          >
+            <RotateCcw className="w-4 h-4 group-hover:-rotate-45 transition-transform" />
+          </button>
+          <span className="text-[10px] font-black text-slate-700">초기화</span>
+          <span suppressHydrationWarning className="text-[9px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-full border border-blue-100">
+            {Math.round((hourHeight / DEFAULT_HOUR_HEIGHT) * 100)}%
+          </span>
         </div>
 
         {/* 2번 위치: 세로 bar 슬라이드 기능 */}
         <div className="flex-1 flex flex-col items-center justify-center my-2 py-1 relative gap-2.5">
-          {/* 확대 (+) 단추: 세로폭을 기존(40px) 대비 2배(80px)로 확대 */}
+          {/* 확대 (+) 단추 */}
           <button
             type="button"
             onClick={() => handleUpdateHourHeight(hourHeight + 15)}
@@ -601,7 +639,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
             <ZoomIn className="w-6 h-6 group-hover:scale-110 transition-transform stroke-[2.4]" />
           </button>
 
-          {/* 세로 슬라이더 바: 기존 너비(10px) 대비 3배 크기(28~32px)로 확대 */}
+          {/* 세로 슬라이더 바 */}
           <div className="h-60 flex items-center justify-center relative my-1">
             <input
               type="range"
@@ -619,7 +657,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
             />
           </div>
 
-          {/* 축소 (-) 단추: 세로폭을 기존(40px) 대비 2배(80px)로 확대 */}
+          {/* 축소 (-) 단추 */}
           <button
             type="button"
             onClick={() => handleUpdateHourHeight(hourHeight - 15)}
@@ -644,14 +682,16 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         </div>
       </div>
 
-      {/* 우측 주간 캘린더 타임테이블 */}
+      {/* 우측 주간 캘린더 타임테이블 (기본값: 좌우 방향 완전 고정 overflow-x-hidden) */}
       <div
         ref={horizontalScrollRef}
-        className="flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-x-auto sm:overflow-hidden flex flex-col h-[72vh] sm:h-[850px] min-w-0"
+        className={`flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm flex flex-col h-[72vh] sm:h-[850px] min-w-0 ${
+          mobileWideMode ? "overflow-x-auto sm:overflow-hidden" : "overflow-x-hidden"
+        }`}
       >
         <div
           className={`flex flex-col flex-1 min-h-0 ${
-            mobileWideMode ? "min-w-[680px] sm:min-w-0" : "min-w-0"
+            mobileWideMode ? "min-w-[680px] sm:min-w-0" : "min-w-0 w-full"
           }`}
         >
           {/* 1. 상단 요일 & 날짜 헤더 (7열 정렬 고정) */}
@@ -675,7 +715,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                     }`}
                   >
                     <div
-                      className={`inline-flex flex-col sm:flex-row items-center justify-center px-1.5 sm:px-3 py-0.5 sm:py-1 rounded-xl sm:rounded-full text-xs sm:text-lg font-black transition-colors leading-tight ${
+                      className={`inline-flex flex-col sm:flex-row items-center justify-center px-1.5 sm:px-3 py-0.5 sm:py-1 rounded-xl sm:rounded-full text-xs sm:text-lg font-bold transition-colors leading-tight ${
                         isCurrentToday
                           ? "bg-blue-600 text-white shadow-xs"
                           : idx === 0
@@ -687,7 +727,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                     >
                       <span>{dayNumber}</span>
                       <span
-                        className={`text-[10px] sm:text-sm sm:ml-1 font-bold ${
+                        className={`text-[10px] sm:text-sm sm:ml-1 font-medium ${
                           isCurrentToday
                             ? "text-blue-100"
                             : idx === 0
@@ -739,7 +779,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                             backgroundColor: colors.bg,
                             color: colors.text,
                           }}
-                          className="px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md font-bold text-[10px] sm:text-[11px] truncate cursor-pointer shadow-xs hover:brightness-105 transition-all"
+                          className="px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md font-normal text-[10px] sm:text-[11px] truncate cursor-pointer shadow-xs hover:brightness-105 transition-all"
                         >
                           {ev.summary}
                         </div>
@@ -758,35 +798,54 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
             )}
           </div>
 
-          {/* 3. 24시간 타임테이블 스크롤 영역 */}
+          {/* 3. 24시간 타임테이블 스크롤 영역 (세로 스크롤 전용 및 두 손가락 핀치 줌 지원) */}
           <div
             ref={scrollContainerRef}
             onScroll={handleScroll}
-            className="flex-1 overflow-y-auto relative scrollbar-thin scrollbar-thumb-slate-200"
+            className="flex-1 overflow-y-auto overflow-x-hidden touch-pan-y relative scrollbar-thin scrollbar-thumb-slate-200"
           >
             <div className={`${gridColsClass} relative min-w-0`}>
-              {/* 시간축 라벨 열 */}
+              {/* 시간축 라벨 열 (00시~06시 연한 보라색 배경 + 클릭 시 새벽 접기/펼치기) */}
               <div className="border-r border-slate-200 bg-white select-none">
                 {collapseDawn && (
                   <button
                     type="button"
                     onClick={handleToggleCollapseDawn}
-                    title="자정~오전6시 펼치기"
-                    className="w-full h-7 bg-slate-100 hover:bg-slate-200 border-b border-slate-200/80 flex items-center justify-center text-[9px] sm:text-[10px] font-bold text-slate-500 hover:text-indigo-600 transition-colors"
+                    title="클릭하여 00시~06시 펼치기"
+                    className="w-full h-7 bg-purple-100 hover:bg-purple-200 border-b border-purple-200 flex items-center justify-center text-[9px] sm:text-[10px] font-semibold text-purple-800 transition-colors cursor-pointer"
                   >
                     0~6↕
                   </button>
                 )}
                 {displayedHours.map((hour) => {
                   const displayHour = `${String(hour).padStart(2, "0")}시`;
+                  const isDawnHour = hour >= 0 && hour <= 6;
 
                   return (
                     <div
                       key={hour}
+                      onClick={isDawnHour ? handleToggleCollapseDawn : undefined}
                       style={{ height: `${hourHeight}px` }}
-                      className="relative border-b border-slate-200/80 flex justify-center sm:justify-end sm:pr-2.5 pt-1"
+                      title={
+                        isDawnHour
+                          ? collapseDawn
+                            ? "클릭하여 00시~06시 새벽 시간대 펼치기"
+                            : "클릭하여 00시~06시 새벽 시간대 접기"
+                          : undefined
+                      }
+                      className={`relative border-b flex justify-center sm:justify-end sm:pr-2.5 pt-1 transition-colors ${
+                        isDawnHour
+                          ? "bg-purple-100/80 hover:bg-purple-200/80 border-purple-200/80 cursor-pointer"
+                          : "bg-white border-slate-200/80"
+                      }`}
                     >
-                      <span className="text-[10px] sm:text-sm font-extrabold text-slate-700 select-none tracking-tight bg-white">
+                      <span
+                        className={`text-[10px] sm:text-sm select-none tracking-tight ${
+                          isDawnHour
+                            ? "font-semibold text-purple-800"
+                            : "font-semibold text-slate-700"
+                        }`}
+                      >
                         {displayHour}
                       </span>
                     </div>
@@ -811,9 +870,9 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                       <div
                         onClick={handleToggleCollapseDawn}
                         title="클릭 시 자정~오전6시 펼치기"
-                        className="h-7 bg-slate-50/80 hover:bg-indigo-50/60 border-b border-slate-200/80 flex items-center justify-center cursor-pointer transition-colors group"
+                        className="h-7 bg-purple-50/70 hover:bg-purple-100/70 border-b border-purple-200/70 flex items-center justify-center cursor-pointer transition-colors group"
                       >
-                        <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 group-hover:text-indigo-600 tracking-wider truncate">
+                        <span className="text-[9px] sm:text-[10px] font-normal text-purple-400 group-hover:text-purple-700 tracking-wider truncate">
                           ···
                         </span>
                       </div>
@@ -828,7 +887,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                       </div>
                     ))}
 
-                    {/* 해당 요일의 일정 블록들 렌더링 (시간 중첩 시 가로 N등분 분할) */}
+                    {/* 해당 요일의 일정 블록들 렌더링 (얇고 깔끔한 폰트 적용) */}
                     {layoutDayEvents(dayEvents, calculatePosition).map((posEvent) => {
                       const item = posEvent.item;
                       const isTravelBlock = posEvent.isTravelBlock;
@@ -867,8 +926,6 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                           className={`absolute rounded-lg sm:rounded-xl cursor-pointer shadow-sm hover:shadow-lg transition-all select-none overflow-hidden z-10 hover:z-30 border ${
                             isTravelBlock
                               ? "px-1 sm:px-2 py-1 border-dashed opacity-95 ring-1 ring-slate-400 flex flex-col justify-start gap-0.5 min-h-[48px]"
-                              : isMultiColumn
-                              ? "p-1 sm:p-2"
                               : "p-1 sm:p-2"
                           }`}
                           title={`${item.summary} (${startTimeFormatted} ~ ${endTimeFullFormatted})`}
@@ -879,12 +936,12 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                               <div className="flex items-center">
                                 <Car className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-white shrink-0" />
                               </div>
-                              {/* 2줄: 출발시간 */}
-                              <div className="text-[9px] sm:text-[11px] font-extrabold leading-tight truncate whitespace-nowrap">
+                              {/* 2줄: 출발시간 (얇은 폰트) */}
+                              <div className="text-[9px] sm:text-[11px] font-normal leading-tight truncate whitespace-nowrap">
                                 {startTimeFormatted}
                               </div>
-                              {/* 3줄: 도착시간 */}
-                              <div className="text-[9px] sm:text-[11px] font-extrabold leading-tight truncate whitespace-nowrap opacity-95">
+                              {/* 3줄: 도착시간 (얇은 폰트) */}
+                              <div className="text-[9px] sm:text-[11px] font-normal leading-tight truncate whitespace-nowrap opacity-95">
                                 {endTimeFullFormatted}
                               </div>
                             </>
@@ -897,7 +954,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                                   </div>
                                 ) : null}
                                 <span
-                                  className={`font-black whitespace-pre-line break-all sm:break-words leading-tight ${
+                                  className={`font-normal whitespace-pre-line break-all sm:break-words leading-tight ${
                                     isMultiColumn ? "text-[10px] sm:text-[11px]" : "text-[11px] sm:text-xs"
                                   }`}
                                 >
@@ -906,7 +963,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                               </div>
 
                               <div
-                                className={`opacity-95 truncate flex items-center gap-0.5 sm:gap-1 font-semibold ${
+                                className={`opacity-95 truncate flex items-center gap-0.5 sm:gap-1 font-normal ${
                                   isMultiColumn ? "text-[9px] sm:text-[10px]" : "text-[9.5px] sm:text-[11px]"
                                 }`}
                               >
@@ -917,7 +974,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                               </div>
 
                               {posEvent.height > 50 && (
-                                <div className="text-[9px] sm:text-[10px] opacity-85 truncate mt-0.5 sm:mt-1 font-medium">
+                                <div className="text-[9px] sm:text-[10px] opacity-85 truncate mt-0.5 sm:mt-1 font-normal">
                                   {item.lectureLocation || item.visitLocation || item.orgAddress || ""}
                                 </div>
                               )}

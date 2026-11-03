@@ -183,7 +183,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                         borderColor: colors.border,
                       }}
                       title={`${item.summary}${startTimeStr ? ` (${startTimeStr})` : ""}`}
-                      className="px-1 sm:px-1.5 py-0.5 sm:py-1 rounded sm:rounded-md text-[10px] sm:text-[11px] leading-tight cursor-pointer shadow-2xs hover:brightness-105 transition-all select-none border font-bold"
+                      className="px-1 sm:px-1.5 py-0.5 sm:py-1 rounded sm:rounded-md text-[10px] sm:text-[11px] leading-tight cursor-pointer shadow-2xs hover:brightness-105 transition-all select-none border font-normal"
                     >
                       <div className="flex items-start gap-0.5 sm:gap-1 min-w-0">
                         {item.isLecture ? (
@@ -192,11 +192,11 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
 
                         <div className="min-w-0 flex-1">
                           {startTimeStr && (
-                            <span className="hidden sm:inline font-extrabold opacity-90 mr-1">
+                            <span className="hidden sm:inline font-normal opacity-90 mr-1">
                               {startTimeStr}
                             </span>
                           )}
-                          <span className="whitespace-pre-line break-all sm:break-words font-bold line-clamp-2 sm:line-clamp-none">
+                          <span className="whitespace-pre-line break-all sm:break-words font-normal line-clamp-2 sm:line-clamp-none">
                             {item.summary || item.organization || "일정"}
                           </span>
                         </div>

@@ -207,17 +207,31 @@ export default function HomePage() {
           (it.id || "").startsWith("travel_") ||
           checkIfTravelEvent(s, travelCombinedDesc);
 
-        // 💡 출발/이동 일정인 경우: 일반 강의 파싱(parseLectureText)을 건너뛰어 기관명, 방문장소 등이 잘못 채워지는 현상을 원천 방지
+        // 💡 출발/이동 일정인 경우: 일반 강의 파싱(parseLectureText)을 건너뛰어 기관명, 방문장소 등이 잘못 채워지는 현상을 원천 방지하고
+        //    제목(summary) 및 메모(notes)의 출발/도착 시각을 항상 한국 표준시(KST) 24시간제(HH:mm)로 정규화
         if (isActualTravel) {
+          const canonicalSummary =
+            it.startDateTime && it.endDateTime
+              ? formatTravelSummary(it.startDateTime, it.endDateTime)
+              : it.summary;
+          const depStr = it.startDateTime ? format24HourTime(it.startDateTime) : "";
+          const arrStr = it.endDateTime ? format24HourTime(it.endDateTime) : "";
+          let normalizedNotes = cleanHtmlToPlainText(it.notes || it.rawDescription || "");
+          if (depStr && arrStr && normalizedNotes) {
+            normalizedNotes = normalizedNotes
+              .replace(/출발\s*:\s*\d{2}:\d{2}/, `출발: ${depStr}`)
+              .replace(/도착\s*:\s*\d{2}:\d{2}/, `도착: ${arrStr}`);
+          }
           return {
             ...it,
+            summary: canonicalSummary,
             organization: "",
             visitLocation: "",
             lectureLocation: "",
             fee: 0,
             isLecture: false,
             isTravelItem: true,
-            notes: cleanHtmlToPlainText(it.notes || it.rawDescription || ""),
+            notes: normalizedNotes,
             calendarDefaultBg: "#4b8ffe",
           };
         }
@@ -2156,7 +2170,7 @@ export default function HomePage() {
   }, [lectures, filter, viewMode, monthlyLectureOnly, searchQuery]);
 
   return (
-    <div className="min-h-screen pb-16">
+    <div className="min-h-screen pb-16 overflow-x-hidden max-w-full">
       {/* 🔴 화면 상단 고정 영역: 헤더 + 캘린더 네비게이션 + 필터 탭 및 새 강의 등록 바 (전체 고정) */}
       <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all">
         <Header
@@ -2186,7 +2200,8 @@ export default function HomePage() {
 
         {/* 📱 모바일 전용 컴팩트 툴바 (스마트폰 화면 가림 방지용 접이식 바) */}
         <div className="sm:hidden px-2.5 pb-1.5 pt-1 border-t border-slate-100/80 space-y-1.5">
-          <div className="flex items-center justify-between gap-1.5">
+          {/* 1줄: 월 통계 이동 및 수납확인 */}
+          <div className="flex items-center justify-center">
             <FilterTabs
               currentDate={currentDate}
               onPrevMonth={handlePrevMonth}
@@ -2196,60 +2211,61 @@ export default function HomePage() {
               totalCount={stats.totalCount}
               onOpenStats={() => setIsStatsModalOpen(true)}
             />
+          </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsMobileToolsOpen((prev) => !prev)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                  isMobileToolsOpen || monthlyLectureOnly || searchQuery
-                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                    : "bg-slate-100 text-slate-700 border-slate-200/80"
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>도구</span>
-                {isMobileToolsOpen ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                )}
-              </button>
+          {/* 2줄(한 줄 아래): '도구'와 '+ 등록' 버튼 나란히 배치 */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setIsMobileToolsOpen((prev) => !prev)}
+              className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold border transition-all ${
+                isMobileToolsOpen || monthlyLectureOnly || searchQuery
+                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                  : "bg-slate-100 text-slate-700 border-slate-200/80"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>도구 · 검색</span>
+              {isMobileToolsOpen ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
 
-              <button
-                onClick={() => {
-                  const newItem: LectureItem = {
-                    id: "new_" + Date.now(),
-                    summary: "",
-                    startDateTime: new Date().toISOString(),
-                    endDateTime: new Date(Date.now() + 3600000).toISOString(),
-                    organization: "",
-                    orgAddress: "",
-                    contactPerson: "",
-                    contactPhone1: "",
-                    contactPhone2: "",
-                    visitLocation: "",
-                    lectureLocation: "",
-                    fee: 0,
-                    parking: "",
-                    supplies: "",
-                    notes: "",
-                    isCompleted: false,
-                    isPaid: false,
-                    colorPresetId: "blue-modern",
-                    isLecture: true,
-                    hasTravelEvent: true,
-                    travelMinutes: 45,
-                  };
-                  setSelectedLecture(newItem);
-                  setIsDetailModalOpen(true);
-                }}
-                className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-white bg-blue-600 active:scale-95 transition-all shrink-0 shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>등록</span>
-              </button>
-            </div>
+            <button
+              onClick={() => {
+                const newItem: LectureItem = {
+                  id: "new_" + Date.now(),
+                  summary: "",
+                  startDateTime: new Date().toISOString(),
+                  endDateTime: new Date(Date.now() + 3600000).toISOString(),
+                  organization: "",
+                  orgAddress: "",
+                  contactPerson: "",
+                  contactPhone1: "",
+                  contactPhone2: "",
+                  visitLocation: "",
+                  lectureLocation: "",
+                  fee: 0,
+                  parking: "",
+                  supplies: "",
+                  notes: "",
+                  isCompleted: false,
+                  isPaid: false,
+                  colorPresetId: "blue-modern",
+                  isLecture: true,
+                  hasTravelEvent: true,
+                  travelMinutes: 45,
+                };
+                setSelectedLecture(newItem);
+                setIsDetailModalOpen(true);
+              }}
+              className="flex items-center justify-center space-x-1 py-1.5 px-3 rounded-xl text-xs font-bold text-white bg-blue-600 active:scale-95 transition-all shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+ 새 강의 등록</span>
+            </button>
           </div>
 
           {/* 모바일에서 [도구 ▾] 버튼을 눌렀을 때만 펼쳐지는 확장 패널 */}
