@@ -1,0 +1,1315 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import { LectureItem } from "@/types/lecture";
+import { formatCurrency, formatDateTimeRange } from "@/lib/utils";
+import {
+  calculateDepartureSchedule,
+  format24HourTime,
+  extractDestinationQuery,
+  extractRegionHint,
+  sanitizeAddressField,
+  isLikelyAddress,
+  resolveShortLocationName,
+  getEffectiveOriginForLecture,
+  DEFAULT_ORIGIN_ADDRESS,
+  ArrivalBufferRule,
+  getSavedArrivalBufferRules,
+  DEFAULT_ARRIVAL_BUFFER_RULES,
+  extractSimpleRegion,
+} from "@/lib/traffic";
+import {
+  resolveEventColors,
+  GOOGLE_CALENDAR_COLORS,
+  GOOGLE_CALENDAR_12_PALETTE,
+  COLOR_LABELS_STORAGE_KEY,
+  DEFAULT_COLOR_LABELS,
+} from "@/lib/googleColors";
+import {
+  X,
+  Building,
+  MapPin,
+  User,
+  Phone,
+  Car,
+  Briefcase,
+  FileText,
+  DollarSign,
+  CheckCircle2,
+  Circle,
+  CreditCard,
+  Save,
+  Wand2,
+  GraduationCap,
+  Navigation,
+  CalendarCheck,
+  ArrowRight,
+  Palette,
+  Check,
+  Trash2,
+  Clock,
+  RefreshCw,
+  Key,
+  Settings,
+} from "lucide-react";
+import {
+  parseLectureText,
+  sortContactPhones,
+  mergeNotesWithReparsed,
+  isValidOrganizationName,
+  isValidContactPerson,
+  cleanLectureRoomField,
+  KOREAN_ADDRESS_REGEX,
+} from "@/lib/parser";
+import { checkIfLectureEvent, checkIfTravelEvent } from "@/lib/lectureClassifier";
+import { cleanHtmlToPlainText } from "@/lib/utils";
+import { ArrivalBufferModal } from "@/components/ArrivalBufferModal";
+
+interface LectureDetailModalProps {
+  item: LectureItem | null;
+  isOpen: boolean;
+  onClose: () => void;
+  onSave: (updatedItem: LectureItem, syncTravelSchedule?: boolean) => Promise<void>;
+  onDelete?: (item: LectureItem) => Promise<void>;
+  originAddress: string;
+  allLectures?: LectureItem[];
+  tmapApiKey?: string;
+  onOpenSettings?: () => void;
+}
+
+// 구글 캘린더 12가지 공식 색상 팔레트
+const COLOR_PALETTE = GOOGLE_CALENDAR_12_PALETTE;
+
+/**
+ * T맵 경로 요약 텍스트 정돈 헬퍼
+ * - 자택 출발 시 긴 주소 대신 사용자가 요청한 '우리집'으로 표기
+ * - 목적지에는 T맵이 파악한 간단한 지역명(예: "청림중학교(화성시)")이 괄호 안에 깔끔히 표시되도록 정돈
+ */
+function formatTmapRouteDisplay(summary: string, isFromHome: boolean): string {
+  if (!summary) return "";
+  let s = summary;
+  // 기존 "(15km · 07:49 출발)" 등 부가 괄호 정보 제거 (km 포함 정보만 제거)
+  s = s.replace(/\s*\([^)]*km[^)]*\)/g, "").trim();
+
+  // 화살표 구분자 기준 분리
+  const arrow = s.includes("→") ? "→" : s.includes("->") ? "->" : "";
+  if (arrow) {
+    const [rawOrigin, ...rest] = s.split(arrow);
+    let originPart = rawOrigin.trim();
+    let destPart = rest.join(arrow).trim();
+
+    // 목적지의 괄호 내 지역명을 간단한 시/군/구로 정돈 (예: "청림중학교(화성시 동탄구 산척동)" -> "청림중학교(화성시)")
+    const parenMatch = destPart.match(/^([^(]+)\(([^)]+)\)$/);
+    if (parenMatch) {
+      const nameOnly = parenMatch[1].trim();
+      const insideParen = parenMatch[2].trim();
+      const simpleReg = extractSimpleRegion(insideParen);
+      destPart = simpleReg ? `${nameOnly}(${simpleReg})` : `${nameOnly}`;
+    }
+
+    if (
+      isFromHome ||
+      originPart.includes("성호") ||
+      originPart.includes("병점") ||
+      originPart === DEFAULT_ORIGIN_ADDRESS
+    ) {
+      originPart = "우리집";
+    }
+
+    return `${originPart} → ${destPart}`;
+  }
+
+  return s;
+}
+
+export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
+  item,
+  isOpen,
+  onClose,
+  onSave,
+  onDelete,
+  originAddress,
+  allLectures = [],
+  tmapApiKey = "",
+  onOpenSettings,
+}) => {
+  const [formData, setFormData] = useState<LectureItem | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [applyTravelSchedule, setApplyTravelSchedule] = useState(true);
+  // T맵 실시간 경로 계산 상태
+  const [isCalculatingTmap, setIsCalculatingTmap] = useState(false);
+  const [tmapRouteSummary, setTmapRouteSummary] = useState<string>("");
+  const [tmapError, setTmapError] = useState<string>("");
+  const [tmapNeedsKey, setTmapNeedsKey] = useState<boolean>(false);
+  const [tmapSuccessNotice, setTmapSuccessNotice] = useState<string>("");
+  // 12가지 색상 팔레트별 사용자 지정 텍스트 라벨 (사용자가 수정하기 전까지 서버 파일 + 브라우저 2중 영구 보존)
+  const [colorLabels, setColorLabels] = useState<Record<string, string>>(DEFAULT_COLOR_LABELS);
+  const [mouseDownTargetIsBackdrop, setMouseDownTargetIsBackdrop] = useState(false);
+  // 이동시간 구간별 도착 여유시간 설정 모달 상태
+  const [isBufferModalOpen, setIsBufferModalOpen] = useState(false);
+  const [bufferRules, setBufferRules] = useState<ArrivalBufferRule[]>(DEFAULT_ARRIVAL_BUFFER_RULES);
+
+  useEffect(() => {
+    if (isOpen) {
+      setBufferRules(getSavedArrivalBufferRules());
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    // 1. 브라우저 localStorage에서 먼저 읽어 즉각 반영
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem(COLOR_LABELS_STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setColorLabels((prev) => ({ ...DEFAULT_COLOR_LABELS, ...prev, ...parsed }));
+        }
+      } catch (e) {
+        console.warn("색상 라벨 로컬 저장소 불러오기 실패:", e);
+      }
+    }
+
+    // 2. 서버 영구 설정 파일(data/color_labels.json)과 동기화하여 포트 변경이나 캐시 삭제 시에도 절대 삭제되지 않고 유지
+    fetch("/api/settings/color-labels")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && data.labels) {
+          setColorLabels((prev) => {
+            const merged = { ...DEFAULT_COLOR_LABELS, ...prev, ...data.labels };
+            if (typeof window !== "undefined") {
+              localStorage.setItem(COLOR_LABELS_STORAGE_KEY, JSON.stringify(merged));
+            }
+            return merged;
+          });
+        }
+      })
+      .catch((err) => console.warn("서버 색상 라벨 동기화 오류:", err));
+  }, [isOpen]);
+
+  const handleColorLabelChange = (colorId: string, labelText: string) => {
+    const key = colorId || "default";
+    setColorLabels((prev) => {
+      const next = { ...prev, [key]: labelText };
+      if (typeof window !== "undefined") {
+        localStorage.setItem(COLOR_LABELS_STORAGE_KEY, JSON.stringify(next));
+      }
+      // 사용자가 수정한 내용을 서버 영구 설정 파일(data/color_labels.json)에 비동기 저장 (사용자가 수정하기 전까지 영구 유지)
+      fetch("/api/settings/color-labels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ labels: next }),
+      }).catch((err) => console.error("서버 색상 라벨 영구 저장 실패:", err));
+      return next;
+    });
+  };
+
+  // T맵 API를 호출하여 강의 날짜 및 출발시간(강의 30분 전 도착 목표, 당일 이전 강의가 있으면 이전 강의장소 출발) 기준 예측 소요시간 산출
+  const fetchTmapTravelTime = async (targetItem: LectureItem, manual: boolean = false) => {
+    const destQuery = extractDestinationQuery(targetItem);
+    if (!destQuery && !targetItem.organization && !targetItem.orgAddress) {
+      if (manual) {
+        setTmapError("목적지(기관주소, 기관명 또는 일정 제목)를 먼저 입력해 주세요.");
+      }
+      return;
+    }
+
+    const {
+      originAddress: effectiveOrigin,
+      originOrganization,
+      originOrgAddress,
+    } = getEffectiveOriginForLecture(
+      targetItem,
+      allLectures,
+      originAddress
+    );
+
+    setIsCalculatingTmap(true);
+    setTmapError("");
+    setTmapNeedsKey(false);
+
+    try {
+      const res = await fetch("/api/traffic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin: effectiveOrigin || DEFAULT_ORIGIN_ADDRESS,
+          originOrganization: originOrganization || "",
+          originOrgAddress: originOrgAddress || "",
+          destination: destQuery,
+          organization: targetItem.organization || "",
+          orgAddress: targetItem.orgAddress || "",
+          lectureStartDateTime: targetItem.startDateTime,
+          tmapApiKey,
+          bufferRules,
+        }),
+      });
+      const data = await res.json();
+
+      if (data.success && typeof data.travelMinutes === "number") {
+        const newMinutes = data.travelMinutes;
+        const isFromHome = !prevLecture;
+        const originDisplay = isFromHome ? "우리집" : (originOrganization || effectiveOrigin);
+
+        // 목적지 표시: T맵이 파악한 간단한 지역명(예: "화성시")을 괄호에 포함 (예: "청림중학교(화성시)")
+        const baseDestName = (targetItem.organization || data.destName || destQuery || "").replace(/\s*\([^)]*\)/g, "").trim();
+        const simpleReg = data.destRegion || extractSimpleRegion(data.destAddress || targetItem.orgAddress || "");
+        const destDisplay = simpleReg ? `${baseDestName}(${simpleReg})` : baseDestName;
+
+        const rawSummary = data.routeSummary || `${originDisplay} → ${destDisplay}`;
+        setTmapRouteSummary(formatTmapRouteDisplay(rawSummary, isFromHome));
+
+        // 새로 산출된 권장 출발 및 도착 시간 계산
+        const newTraffic = calculateDepartureSchedule(
+          targetItem.startDateTime,
+          effectiveOrigin || DEFAULT_ORIGIN_ADDRESS,
+          targetItem.orgAddress,
+          newMinutes,
+          bufferRules
+        );
+
+        const updatedItem: LectureItem = {
+          ...targetItem,
+          travelMinutes: newMinutes,
+          departureTime: newTraffic.departureTime,
+          arrivalTargetTime: newTraffic.arrivalTargetTime,
+        };
+
+        setFormData(updatedItem);
+
+        // 사용자가 'T맵 계산'을 다시 클릭(manual === true)했고 이미 등록된 강의인 경우:
+        // 기존 출발일정표를 지금 계산된 새 출발일정표로 즉시 대체(동기화)
+        if (manual && targetItem.id && !targetItem.id.startsWith("new_") && targetItem.isLecture) {
+          try {
+            await onSave(updatedItem, true);
+            setTmapSuccessNotice("기존 출발일정표가 지금 출발일정표로 대체되었습니다.");
+            setTimeout(() => setTmapSuccessNotice(""), 4000);
+          } catch (saveErr) {
+            console.warn("T맵 계산 결과 즉시 대체 실패:", saveErr);
+          }
+        }
+      } else {
+        if (data.needsApiKey) {
+          setTmapNeedsKey(true);
+        }
+        setTmapError(data.message || "T맵 경로 계산 실패");
+      }
+    } catch (e: any) {
+      setTmapError("T맵 서버 통신 오류");
+    } finally {
+      setIsCalculatingTmap(false);
+    }
+  };
+
+  useEffect(() => {
+    if (item) {
+      const summary = (item.summary || "").trim();
+      const combinedDescForTravel = [item.rawDescription, item.notes].filter(Boolean).join("\n");
+      // 제목이 실제로 🚗 또는 [출발] 형태이거나 travel_ ID, 또는 checkIfTravelEvent에 부합하는 경우 출발 일정으로 엄격 인정!
+      const isActualTravel =
+        Boolean(item.isTravelItem) ||
+        (item.id || "").startsWith("travel_") ||
+        checkIfTravelEvent(summary, combinedDescForTravel);
+
+      // 💡 출발/이동 일정인 경우: 일반 강의 파싱(parseLectureText)을 건너뛰어 기관명, 방문장소 등이 잘못 채워지는 현상을 원천 방지
+      if (isActualTravel) {
+        const initialData: LectureItem = {
+          ...item,
+          rawDescription: cleanHtmlToPlainText(item.rawDescription || ""),
+          organization: "", // 출발/이동 일정은 목적지 기관명을 표시하지 않음
+          orgAddress: item.orgAddress || "",
+          contactPerson: item.contactPerson || "",
+          contactPhone1: item.contactPhone1 || "",
+          contactPhone2: item.contactPhone2 || "",
+          visitLocation: "", // 출발/이동 일정은 방문장소를 비워둠
+          lectureLocation: "", // 출발/이동 일정은 강의장소를 비워둠
+          parking: "",
+          supplies: "",
+          notes: cleanHtmlToPlainText(item.notes || item.rawDescription || ""),
+          isTravelItem: true,
+          isLecture: false,
+          hasTravelEvent: false,
+          travelMinutes: item.travelMinutes || 45,
+          googleColorId: item.googleColorId || "8", // 회색 기본값 유지
+        };
+
+        setFormData(initialData);
+        setApplyTravelSchedule(false);
+        setTmapRouteSummary("");
+        setTmapError("");
+        setTmapNeedsKey(false);
+        return;
+      }
+
+      const isLec = item.isLecture !== undefined ? item.isLecture : false;
+      // 강의장소는 도로명 주소가 아닌 건물 실내 공간(몇 층, 어느 실 - 교실, 과학실, 시청각실 등)만 정제 추출
+      const cleanedLectureLoc = cleanLectureRoomField(item.lectureLocation);
+
+      // 만약 item.lectureLocation에 도로명/지번 주소가 섞여있었고 orgAddress가 비어있다면 주소 자동 구출
+      let resolvedOrgAddr = item.orgAddress || "";
+      if (!isLikelyAddress(resolvedOrgAddr)) {
+        resolvedOrgAddr = "";
+      }
+      if (!resolvedOrgAddr && item.lectureLocation) {
+        const addrMatch = item.lectureLocation.match(KOREAN_ADDRESS_REGEX);
+        if (addrMatch && isLikelyAddress(addrMatch[0].trim())) {
+          resolvedOrgAddr = addrMatch[0].trim();
+        }
+      }
+
+      const cleanedOrgAddr = isLikelyAddress(resolvedOrgAddr)
+        ? sanitizeAddressField(resolvedOrgAddr, cleanedLectureLoc, item.visitLocation)
+        : "";
+
+      // 과거 T맵 자동완성 등으로 인해 제목/설명에 없는 임의 상호명(예: "선아기획")이나 문법 오류("매니저라고" 등)가 들어간 경우 정제
+      const rawOrg = (item.organization || "").trim();
+      const isInvalidOrg = Boolean(rawOrg) && !isValidOrganizationName(rawOrg);
+      const sourceText = `${item.summary || ""} ${item.rawDescription || ""}`;
+      const isForcedBogusOrg =
+        Boolean(rawOrg) &&
+        !sourceText.includes(rawOrg) &&
+        !cleanedOrgAddr &&
+        Boolean(item.orgAddress && item.orgAddress.includes(rawOrg));
+      const cleanedOrg = (isForcedBogusOrg || isInvalidOrg) ? "" : rawOrg;
+
+      // 원문(rawDescription / rawLocation) 또는 참고사항(notes)이 있을 때 누락되거나 과거 버그로 잘못 파싱된('교사', '선생님', '안녕하세' 등 단독 직함/인사말) 담당자·연락처·기관명 자동 보완
+      const combinedDescription = [item.rawDescription, item.notes].filter(Boolean).join("\n");
+      const autoReparsed = parseLectureText({
+        title: item.summary || "",
+        description: combinedDescription,
+        location: item.rawLocation || cleanedOrgAddr || "",
+      });
+      const rawContact = (item.contactPerson || "").trim();
+      const isInvalidContact = !isValidContactPerson(rawContact);
+      const resolvedContactPerson = isInvalidContact
+        ? (isValidContactPerson(autoReparsed.contactPerson) ? autoReparsed.contactPerson || "" : "")
+        : rawContact;
+
+      // 강의장소 결정: 기존 값이 "4학년" 등 단순 학년/대상이면 cleanLectureRoomField에서 빈 문자열("")로 걸러지므로,
+      // autoReparsed에서 올바르게 추출한 강의장소("본교 3층 강당")로 자동 보정됨!
+      const resolvedLectureLocation = cleanedLectureLoc || autoReparsed.lectureLocation || "";
+
+      // 기존 주차(parking), 준비물(supplies), 참고사항(notes) 및 원문(rawDescription)의 1~6번 외 모든 내용을 통합
+      // 이때 강의장소(resolvedLectureLocation)로 배정된 줄(예: ". 장소: 본교 3층 강당")은 참고사항에서 중복 제거
+      const mergedNotes = mergeNotesWithReparsed(
+        item.notes,
+        autoReparsed.notes,
+        item.parking,
+        item.supplies,
+        resolvedLectureLocation
+      );
+
+      const rawPhone1 = (item.contactPhone1 || autoReparsed.contactPhone1 || "").trim();
+      const rawPhone2 = (item.contactPhone2 || autoReparsed.contactPhone2 || "").trim();
+      // 연락처1에는 010 번호, 연락처2에는 지역번호가 우선 배정되도록 자동 정렬
+      const { contactPhone1: resolvedPhone1, contactPhone2: resolvedPhone2 } = sortContactPhones(rawPhone1, rawPhone2);
+
+      const reparsedOrgAddr = (autoReparsed.orgAddress && isLikelyAddress(autoReparsed.orgAddress)) ? autoReparsed.orgAddress : "";
+
+      const initialData: LectureItem = {
+        ...item,
+        rawDescription: cleanHtmlToPlainText(item.rawDescription || ""),
+        organization: resolveShortLocationName(cleanedOrg || autoReparsed.organization || ""),
+        orgAddress: cleanedOrgAddr || reparsedOrgAddr || "",
+        contactPerson: resolvedContactPerson,
+        contactPhone1: resolvedPhone1,
+        contactPhone2: resolvedPhone2,
+        visitLocation: item.visitLocation || autoReparsed.visitLocation || "",
+        lectureLocation: resolvedLectureLocation,
+        parking: "",
+        supplies: "",
+        notes: cleanHtmlToPlainText(mergedNotes),
+        isTravelItem: isActualTravel, // "도착완료 카톡발송" 등 일반 일정은 출발 일정으로 절대 오인하지 않음
+        isLecture: isLec,
+        hasTravelEvent: item.hasTravelEvent !== undefined ? item.hasTravelEvent : true,
+        travelMinutes: item.travelMinutes || 45,
+        googleColorId: item.googleColorId || "", // 색상이 지정되지 않은 경우 구글 캘린더 기본 색상 유지
+      };
+
+      setFormData(initialData);
+      setApplyTravelSchedule(true);
+      setTmapRouteSummary("");
+      setTmapError("");
+      setTmapNeedsKey(false);
+
+      // 강의 일정이고 목적지 정보가 있으면 모달 열릴 때 T맵 실시간 소요시간 자동 조회
+      if (isLec && extractDestinationQuery(initialData)) {
+        fetchTmapTravelTime(initialData, false);
+      }
+    }
+  }, [item, originAddress, tmapApiKey]);
+
+  // Esc 키를 누르면 외곽 클릭과 동일하게 모달 닫기
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !formData) return null;
+
+  const handleChange = (field: keyof LectureItem, value: any) => {
+    setFormData((prev) => (prev ? { ...prev, [field]: value } : null));
+  };
+
+  // 날짜/시간 포맷 및 수정 헬퍼 함수
+  const getDatePart = (isoStr?: string) => {
+    if (!isoStr) return "";
+    try {
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return "";
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    } catch {
+      return "";
+    }
+  };
+
+  const getTimePart = (isoStr?: string) => {
+    if (!isoStr) return "09:00";
+    try {
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return "09:00";
+      const hours = String(d.getHours()).padStart(2, "0");
+      const mins = String(d.getMinutes()).padStart(2, "0");
+      return `${hours}:${mins}`;
+    } catch {
+      return "09:00";
+    }
+  };
+
+  const handleDateChange = (newDateStr: string) => {
+    if (!formData || !newDateStr) return;
+    const startTime = getTimePart(formData.startDateTime);
+    const endTime = getTimePart(formData.endDateTime);
+
+    const newStart = new Date(`${newDateStr}T${startTime}:00`).toISOString();
+    const newEnd = new Date(`${newDateStr}T${endTime}:00`).toISOString();
+
+    const updated = { ...formData, startDateTime: newStart, endDateTime: newEnd };
+    setFormData(updated);
+    if (updated.isLecture && extractDestinationQuery(updated)) {
+      fetchTmapTravelTime(updated, false);
+    }
+  };
+
+  const handleStartTimeChange = (newStartTime: string) => {
+    if (!formData || !newStartTime) return;
+    const dateStr = getDatePart(formData.startDateTime) || new Date().toISOString().substring(0, 10);
+    const prevStart = new Date(formData.startDateTime).getTime();
+    const prevEnd = new Date(formData.endDateTime).getTime();
+    const prevDurationMs = isNaN(prevEnd - prevStart) || prevEnd <= prevStart ? 60 * 60 * 1000 : prevEnd - prevStart;
+
+    const newStartDate = new Date(`${dateStr}T${newStartTime}:00`);
+    const newEndDate = new Date(newStartDate.getTime() + prevDurationMs);
+
+    const updated = {
+      ...formData,
+      startDateTime: newStartDate.toISOString(),
+      endDateTime: newEndDate.toISOString(),
+    };
+    setFormData(updated);
+    if (updated.isLecture && extractDestinationQuery(updated)) {
+      fetchTmapTravelTime(updated, false);
+    }
+  };
+
+  const handleEndTimeChange = (newEndTime: string) => {
+    if (!formData || !newEndTime) return;
+    const dateStr = getDatePart(formData.endDateTime) || getDatePart(formData.startDateTime) || new Date().toISOString().substring(0, 10);
+    const newEndDate = new Date(`${dateStr}T${newEndTime}:00`);
+
+    setFormData((prev) => (prev ? { ...prev, endDateTime: newEndDate.toISOString() } : null));
+  };
+
+  // 색상 팔레트 선택 시 (강의 ON/OFF와 완전히 독립적으로 색상만 변경)
+  const handleSelectColor = (colorId: string) => {
+    setFormData((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        googleColorId: colorId,
+      };
+    });
+  };
+
+  const {
+    originAddress: effectiveOriginAddress,
+    originOrganization,
+    originOrgAddress,
+    prevLecture,
+  } = getEffectiveOriginForLecture(
+    formData,
+    allLectures,
+    originAddress
+  );
+
+  const trafficCalc = calculateDepartureSchedule(
+    formData.startDateTime,
+    effectiveOriginAddress,
+    formData.orgAddress,
+    formData.travelMinutes || 45,
+    bufferRules
+  );
+
+  const handleAutoReParse = () => {
+    if (!formData) return;
+    if (formData.isTravelItem) {
+      alert("출발/이동 일정은 자동 파싱 대상이 아닙니다.");
+      return;
+    }
+    const combinedDesc = [formData.rawDescription, formData.notes].filter(Boolean).join("\n");
+    const parsed = parseLectureText({
+      title: formData.summary,
+      description: combinedDesc,
+      location: formData.rawLocation || formData.orgAddress || "",
+    });
+
+    setFormData((prev) => {
+      if (!prev) return null;
+      const baseNotes = cleanHtmlToPlainText(parsed.notes || prev.notes || "");
+      const mergedParsedNotes = [
+        parsed.parking && !baseNotes.includes(parsed.parking) ? `주차: ${parsed.parking}` : "",
+        parsed.supplies && !baseNotes.includes(parsed.supplies) ? `준비물: ${parsed.supplies}` : "",
+        baseNotes,
+      ]
+        .filter(Boolean)
+        .join(" / ");
+
+      const nextOrg = parsed.organization || (isValidOrganizationName(prev.organization) ? prev.organization : "");
+      const parsedOrgAddr = (parsed.orgAddress && isLikelyAddress(parsed.orgAddress)) ? parsed.orgAddress : "";
+      const prevOrgAddr = (prev.orgAddress && isLikelyAddress(prev.orgAddress)) ? prev.orgAddress : "";
+      const nextOrgAddr = parsedOrgAddr || (sanitizeAddressField(prevOrgAddr) ? prevOrgAddr : "");
+      const nextContactPerson =
+        (isValidContactPerson(parsed.contactPerson)
+          ? (parsed.contactPerson || "")
+          : (isValidContactPerson(prev.contactPerson) ? prev.contactPerson : "")) || "";
+      const rawNextPhone1 = (parsed.contactPhone1 || prev.contactPhone1 || "").trim();
+      const rawNextPhone2 = (parsed.contactPhone2 || prev.contactPhone2 || "").trim();
+      // 연락처1에는 010 번호, 연락처2에는 지역번호가 우선 배정되도록 자동 정렬
+      const { contactPhone1: nextContactPhone1, contactPhone2: nextContactPhone2 } = sortContactPhones(rawNextPhone1, rawNextPhone2);
+      const nextVisitLoc = parsed.visitLocation || prev.visitLocation;
+      const nextLectureLoc = cleanLectureRoomField(parsed.lectureLocation) || cleanLectureRoomField(prev.lectureLocation);
+      const nextFee = parsed.fee || prev.fee;
+
+      // 💡 수동 조정 최상위 권한 보장:
+      // 사용자가 수동으로 강의ON/OFF를 지정했거나 현재 상태가 있으면,
+      // '자동 파싱'을 누르더라도 사용자가 설정한 강의 여부를 절대 번복하지 않고 100% 보존합니다!
+      const userPreservedIsLecture = prev.manualLectureOverride !== undefined
+        ? prev.isLecture
+        : prev.isLecture !== undefined
+          ? prev.isLecture
+          : undefined;
+
+      const evaluatedIsLecture = prev.isTravelItem
+        ? false
+        : checkIfLectureEvent(prev.summary, prev.rawDescription || mergedParsedNotes, nextFee, nextOrg, {
+            orgAddress: nextOrgAddr,
+            contactPerson: nextContactPerson,
+            contactPhone1: nextContactPhone1,
+            lectureLocation: nextLectureLoc,
+            visitLocation: nextVisitLoc,
+            parking: parsed.parking || "",
+          });
+
+      const nextIsLecture = userPreservedIsLecture !== undefined ? userPreservedIsLecture : evaluatedIsLecture;
+
+      return {
+        ...prev,
+        isLecture: nextIsLecture,
+        manualLectureOverride: prev.manualLectureOverride,
+        hasTravelEvent: nextIsLecture,
+        organization: nextIsLecture ? nextOrg : "",
+        orgAddress: nextOrgAddr,
+        contactPerson: nextContactPerson,
+        contactPhone1: nextContactPhone1,
+        contactPhone2: parsed.contactPhone2 || prev.contactPhone2,
+        visitLocation: nextVisitLoc,
+        lectureLocation: nextLectureLoc,
+        fee: nextIsLecture ? nextFee : 0,
+        parking: "",
+        supplies: "",
+        notes: cleanHtmlToPlainText(mergedParsedNotes),
+      };
+    });
+  };
+
+  // '강의ON' 설정 시 출발시간 일정표 자동 기록, 해제(강의OFF) 시 출발시간 일정표 즉시 삭제
+  const handleToggleLecture = async () => {
+    if (!formData) return;
+    const nextIsLecture = !formData.isLecture;
+    const updatedItem: LectureItem = {
+      ...formData,
+      isLecture: nextIsLecture,
+      manualLectureOverride: true, // 💡 사용자가 직접 수동 조정한 상태임을 명시하여 자동 파싱에 의한 재전환 차단
+      hasTravelEvent: nextIsLecture,
+      departureTime: trafficCalc.departureTime,
+      arrivalTargetTime: trafficCalc.arrivalTargetTime,
+    };
+    setFormData(updatedItem);
+
+    // 이미 등록된 일정인 경우 토글 즉시 출발시간 일정표 생성/삭제를 반영
+    if (!(updatedItem.id || "").startsWith("new_")) {
+      try {
+        await onSave(updatedItem, true);
+      } catch (e) {
+        console.warn("강의ON/OFF 토글 동기화 오류:", e);
+      }
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData) return;
+    setIsSaving(true);
+    try {
+      // 연락처1에는 010 번호, 연락처2에는 지역번호가 우선 배정되도록 자동 정렬 및 동일 번호 중복 제거
+      const { contactPhone1: cleanPhone1, contactPhone2: cleanPhone2 } = sortContactPhones(
+        formData.contactPhone1,
+        formData.contactPhone2
+      );
+
+      const finalItem = {
+        ...formData,
+        contactPhone1: cleanPhone1,
+        contactPhone2: cleanPhone2,
+        departureTime: trafficCalc.departureTime,
+        arrivalTargetTime: trafficCalc.arrivalTargetTime,
+      };
+      // 강의ON이면 출발시간 일정표를 기록/갱신하고, 해제(강의OFF)이면 출발시간 일정표를 삭제합니다.
+      await onSave(finalItem, true);
+      onClose();
+    } catch (err) {
+      alert("저장 중 오류가 발생했습니다.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!formData || !onDelete) return;
+    const confirmMsg = `'${formData.summary}' 일정을 정말로 삭제하시겠습니까?\n구글 캘린더에서도 완전히 삭제됩니다.`;
+    if (!window.confirm(confirmMsg)) {
+      return;
+    }
+    setIsDeleting(true);
+    try {
+      await onDelete(formData);
+      onClose();
+    } catch (e: any) {
+      alert("일정 삭제 중 오류가 발생했습니다: " + (e?.message || e));
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const colors = resolveEventColors(formData);
+
+  const departureTimeString = format24HourTime(trafficCalc.departureTime);
+  const arrivalTargetTimeString = format24HourTime(trafficCalc.arrivalTargetTime);
+
+  return (
+    <div
+      onMouseDown={(e) => {
+        // 마우스 클릭(다운)이 배경 오버레이 자체에서 시작되었는지 확인
+        setMouseDownTargetIsBackdrop(e.target === e.currentTarget);
+      }}
+      onClick={(e) => {
+        // 마우스 다운과 클릭(업) 모두 배경 오버레이에서 일어난 경우에만 닫기 (내부 텍스트 드래그 후 외부 마우스업 시 닫힘 방지)
+        if (mouseDownTargetIsBackdrop && e.target === e.currentTarget) {
+          onClose();
+        }
+        setMouseDownTargetIsBackdrop(false);
+      }}
+      className="fixed inset-0 z-[60] flex items-start justify-center p-2 sm:p-3 pt-6 sm:pt-8 bg-black/25 overflow-y-auto cursor-pointer"
+    >
+      <div
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden mb-6 max-h-[92vh] flex flex-col cursor-default"
+      >
+        {/* 모달 상단 헤더 - 적당한 세로 여백 확보 */}
+        <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              style={{ backgroundColor: colors.bg, color: colors.text }}
+              className="text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-xs shrink-0"
+            >
+              {formData.isTravelItem
+                ? "출발/이동 일정"
+                : formData.isLecture
+                ? "강의 일정"
+                : "일반 일정"}
+            </span>
+            <h2 className="text-base font-bold text-slate-900 truncate">
+              {(formData.summary || "일정 상세").replace(/\n+/g, " ")}
+            </h2>
+            <span className="text-xs text-slate-500 hidden sm:inline shrink-0">
+              {formatDateTimeRange(formData.startDateTime, formData.endDateTime)}
+            </span>
+          </div>
+          <div className="flex items-center space-x-1.5 shrink-0">
+            {!formData.isTravelItem && (
+              <button
+                type="button"
+                onClick={handleAutoReParse}
+                className="flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors border border-indigo-200/60"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">자동 파싱</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-full hover:bg-slate-200 text-slate-500 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* 폼 본문 - 각 칼럼 및 섹션의 세로 간격과 높이를 여유 있게 조정 */}
+        <form onSubmit={handleSubmit} className="px-5 py-3.5 overflow-y-auto space-y-2.5 flex-1 text-sm">
+          {/* 📝 일정 제목 및 날짜/시간 직접 수정 섹션 */}
+          <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white space-y-2 shadow-xs">
+            {/* 1. 제목 수정 (엔터키 줄바꿈 지원: 4줄까지 칸이 늘어나고 5줄부터 스크롤 생성) + 우측 일반/강의일정 스위치 */}
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label className="flex items-center space-x-1 font-bold text-slate-800 text-xs">
+                  <FileText className="w-3.5 h-3.5 text-blue-600" />
+                  <span>일정 제목</span>
+                </label>
+
+                {!formData.isTravelItem && (
+                  <button
+                    type="button"
+                    onClick={handleToggleLecture}
+                    title={
+                      formData.isLecture
+                        ? "강사료 관리 대상에 포함되며, 30분 전 도착 기준 출발시간 일정표가 자동 기록됩니다."
+                        : "강의ON이 해제되어 연결된 출발시간 일정표가 삭제됩니다."
+                    }
+                    className={`px-2.5 py-1 rounded-lg border cursor-pointer select-none transition-all flex items-center space-x-2 text-xs font-bold ${
+                      formData.isLecture
+                        ? "bg-blue-600 text-white border-blue-600 shadow-xs hover:bg-blue-700"
+                        : "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200"
+                    }`}
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {formData.isLecture ? "📘 강의 일정" : "🗓️ 일반 개인 일정"}
+                    </span>
+                    <span
+                      className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
+                        formData.isLecture
+                          ? "bg-white/20 text-white"
+                          : "bg-white text-slate-600 border border-slate-200"
+                      }`}
+                    >
+                      {formData.isLecture ? "강의ON" : "강의OFF"}
+                    </span>
+                  </button>
+                )}
+              </div>
+              <textarea
+                rows={Math.min(4, Math.max(1, (formData.summary || "").split("\n").length))}
+                value={formData.summary}
+                onChange={(e) => handleChange("summary", e.target.value)}
+                placeholder="일정 제목을 입력하세요 (엔터키로 줄바꿈 가능)"
+                className="w-full text-sm font-extrabold text-slate-900 bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 rounded-lg px-3 py-1.5 transition-all resize-none leading-snug"
+              />
+            </div>
+
+            {/* 2. 날짜 및 시작/종료 시간 수정 */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div>
+                <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
+                  <CalendarCheck className="w-3.5 h-3.5 text-blue-600" />
+                  <span>날짜</span>
+                </label>
+                <input
+                  type="date"
+                  value={getDatePart(formData.startDateTime)}
+                  onChange={(e) => handleDateChange(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
+                  <Clock className="w-3.5 h-3.5 text-blue-600" />
+                  <span>시작 시간</span>
+                </label>
+                <input
+                  type="time"
+                  value={getTimePart(formData.startDateTime)}
+                  onChange={(e) => handleStartTimeChange(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-blue-700"
+                />
+              </div>
+
+              <div>
+                <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
+                  <Clock className="w-3.5 h-3.5 text-slate-500" />
+                  <span>종료 시간</span>
+                </label>
+                <input
+                  type="time"
+                  value={getTimePart(formData.endDateTime)}
+                  onChange={(e) => handleEndTimeChange(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-700"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 🎨 1. 일정 표시 색깔 바꾸기 팔레트 (구글 캘린더 12가지 공식 색상 팔레트 - 사각형 & 텍스트 입력 지원) */}
+          <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <label className="flex items-center space-x-1.5 font-bold text-slate-800 text-xs">
+                <Palette className="w-3.5 h-3.5 text-blue-600" />
+                <span>구글 캘린더 색상 팔레트</span>
+              </label>
+              <span className="text-[11px] font-semibold text-slate-500">
+                선택된 색상:{" "}
+                <b style={{ color: colors.bg }}>
+                  ●{" "}
+                  {(() => {
+                    const selectedColorObj = COLOR_PALETTE.find(
+                      (c) => c.id === (formData.googleColorId || "")
+                    );
+                    const customLabel =
+                      colorLabels[(formData.googleColorId || "") || "default"];
+                    const defaultName =
+                      selectedColorObj?.name || "캘린더 기본색 (파랑)";
+                    return customLabel
+                      ? `${customLabel} (${defaultName})`
+                      : defaultName;
+                  })()}
+                </b>
+              </span>
+            </div>
+
+            {/* 구글 캘린더와 동일한 2행 6열(상단 6개, 하단 6개) 사각형 배열 및 내부 텍스트 입력 */}
+            <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
+              {COLOR_PALETTE.map((color) => {
+                const isSelected = (formData.googleColorId || "") === color.id;
+                const labelKey = color.id || "default";
+                const labelValue = colorLabels[labelKey] ?? "";
+                const isDarkText = color.text === "#1f2937";
+
+                return (
+                  <div
+                    key={labelKey}
+                    onClick={() => handleSelectColor(color.id)}
+                    style={{ backgroundColor: color.bg, color: color.text }}
+                    className={`relative h-9 rounded-lg px-1 flex items-center justify-center cursor-pointer transition-all select-none ${
+                      isSelected
+                        ? "ring-2 ring-offset-1 ring-blue-600 scale-[1.02] shadow-sm z-10"
+                        : "hover:scale-[1.01] opacity-95 hover:opacity-100 shadow-2xs"
+                    }`}
+                    title={`${color.name} (클릭하여 색상 선택 / 텍스트 입력 가능)`}
+                  >
+                    {/* 선택 표시 배지 (우측 상단) */}
+                    {isSelected && (
+                      <div className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-white text-blue-600 ring-2 ring-blue-600 flex items-center justify-center shadow-xs pointer-events-none">
+                        <Check className="w-2.5 h-2.5 stroke-[3]" />
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      value={labelValue}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSelectColor(color.id);
+                      }}
+                      onChange={(e) =>
+                        handleColorLabelChange(color.id, e.target.value)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      style={{ color: color.text }}
+                      className={`w-full bg-transparent text-center font-extrabold text-xs tracking-tight focus:outline-none truncate px-0.5 rounded ${
+                        isDarkText
+                          ? "focus:bg-black/10"
+                          : "focus:bg-black/15"
+                      }`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 🚗 2. 강의 30분 전 도착 기준 출발시간 (T맵 실시간 연동) */}
+          {formData.isLecture && (
+            <div className="px-3.5 py-2 rounded-xl bg-blue-50/80 border border-blue-200/90 space-y-1.5 shadow-2xs">
+              <div className="flex items-center justify-between gap-1.5 flex-nowrap overflow-x-auto sm:overflow-visible py-0.5">
+                <div className="flex items-center space-x-1.5 text-xs shrink min-w-0">
+                  <div className="p-1 bg-slate-800 text-white rounded-md flex items-center justify-center shrink-0">
+                    <Car className="w-3 h-3 text-blue-300" />
+                  </div>
+                  <span className="font-bold text-slate-700 shrink-0">소요시간:</span>
+                  <span className="font-black text-slate-800 text-xs shrink-0">
+                    {formData.travelMinutes || 45}분
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => fetchTmapTravelTime(formData, true)}
+                    disabled={isCalculatingTmap}
+                    className="flex items-center space-x-1 px-2 py-0.5 bg-white hover:bg-blue-100 text-blue-700 border border-blue-300 rounded-md text-[11px] font-bold transition-colors disabled:opacity-50 shrink-0"
+                    title="강의 날짜 및 출발시간(도착 여유시간 목표) 기준 T맵 예측 소요시간 다시 계산"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isCalculatingTmap ? "animate-spin" : ""}`} />
+                    <span>{isCalculatingTmap ? "계산중..." : "T맵 계산"}</span>
+                  </button>
+                  <span className="text-slate-300 shrink-0">|</span>
+                  <span className="font-bold text-slate-600 shrink-0">권장 출발:</span>
+                  <span className="text-xs sm:text-sm font-black text-rose-600 shrink-0">
+                    {departureTimeString}
+                  </span>
+                  <span className="text-[11px] text-slate-500 font-medium shrink-0">
+                    ({arrivalTargetTimeString} {trafficCalc.arrivalBufferMinutes || 30}분전)
+                  </span>
+                </div>
+
+                <div className="flex items-center space-x-1 shrink-0 ml-1">
+                  {extractDestinationQuery(formData) && (
+                    <a
+                      href={`tmap://search?name=${encodeURIComponent(extractDestinationQuery(formData))}`}
+                      className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0"
+                    >
+                      <Navigation className="w-3 h-3" />
+                      <span>티맵 길안내</span>
+                    </a>
+                  )}
+
+                  {/* 시간 설정(도착 여유시간) 모달 열기 버튼 */}
+                  <button
+                    type="button"
+                    onClick={() => setIsBufferModalOpen(true)}
+                    className="p-1 bg-white hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-300 hover:border-blue-300 rounded-md shadow-2xs transition-all active:scale-95 shrink-0"
+                    title="이동시간별 강의 도착 여유시간 설정 변경"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* T맵 재계산 시 기존 출발일정표 실시간 대체 성공 알림 배너 */}
+              {tmapSuccessNotice && (
+                <div className="flex items-center space-x-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-lg text-[11px] font-bold animate-fadeIn">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>{tmapSuccessNotice}</span>
+                </div>
+              )}
+
+              {/* T맵 경로 요약 또는 API 키 안내 표시 */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1 border-t border-blue-200/50">
+                <div className="text-slate-600 font-medium truncate">
+                  {tmapRouteSummary ? (
+                    <span className="text-blue-800 font-semibold">
+                      📍 {prevLecture ? "이전 강의 경로" : "T맵 경로"}: {formatTmapRouteDisplay(tmapRouteSummary, !prevLecture)}
+                    </span>
+                  ) : tmapError ? (
+                    <span className="text-amber-700 font-semibold">
+                      ⚠️ {tmapError}
+                    </span>
+                  ) : (
+                    <span>
+                      📍 {prevLecture ? "이전 강의 경로" : "T맵 경로"}: <b>{prevLecture ? (originOrgAddress || originOrganization || effectiveOriginAddress) : "우리집"}</b> → <b>{(() => {
+                        const baseDest = (formData.organization || extractDestinationQuery(formData) || "미입력").replace(/\s*\([^)]*\)/g, "").trim();
+                        const reg = extractSimpleRegion(formData.orgAddress || "");
+                        return reg && !baseDest.includes(`(${reg})`) ? `${baseDest}(${reg})` : baseDest;
+                      })()}</b>
+                    </span>
+                  )}
+                </div>
+
+                {tmapNeedsKey && onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="flex items-center space-x-1 px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded-md font-bold text-[11px] shrink-0 transition-colors"
+                  >
+                    <Key className="w-3 h-3" />
+                    <span>T맵 API 키 등록</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 상태 스위치 배너 (강의 일정일 때만 표시: 강의 완료 & 수납 완료 + 강사료 통합) */}
+          {formData.isLecture && (
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div
+                onClick={() => handleChange("isCompleted", !formData.isCompleted)}
+                className={`flex items-center justify-between px-3 py-2 rounded-lg border cursor-pointer select-none transition-all ${
+                  formData.isCompleted
+                    ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                    : "bg-white text-slate-700 border-slate-200"
+                }`}
+              >
+                <div className="flex items-center space-x-2">
+                  {formData.isCompleted ? (
+                    <CheckCircle2 className="w-4 h-4 text-white" />
+                  ) : (
+                    <Circle className="w-4 h-4 text-slate-400" />
+                  )}
+                  <div className="font-bold text-xs">
+                    {formData.isCompleted ? "강의 완료됨" : "강의 미완료"}
+                  </div>
+                </div>
+              </div>
+
+              <div
+                onClick={() => handleChange("isPaid", !formData.isPaid)}
+                className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border cursor-pointer select-none transition-all ${
+                  formData.isPaid
+                    ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                    : "bg-white text-rose-700 border-rose-200"
+                }`}
+              >
+                <div className="flex items-center space-x-1.5 shrink-0">
+                  <CreditCard className="w-4 h-4" />
+                  <div className="font-bold text-xs">
+                    {formData.isPaid ? "수납 완료" : "미수납"}
+                  </div>
+                </div>
+
+                {/* 강사료 통합 영역 (클릭 시 수납 토글 방지) */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center space-x-1.5 cursor-default min-w-0"
+                >
+                  <label
+                    className={`flex items-center space-x-0.5 font-bold text-xs shrink-0 ${
+                      formData.isPaid ? "text-emerald-50" : "text-slate-700"
+                    }`}
+                  >
+                    <DollarSign
+                      className={`w-3.5 h-3.5 ${
+                        formData.isPaid ? "text-emerald-200" : "text-emerald-600"
+                      }`}
+                    />
+                    <span>강사료</span>
+                  </label>
+                  <div className="relative w-28 sm:w-32">
+                    <input
+                      type="number"
+                      value={formData.fee || ""}
+                      onChange={(e) =>
+                        handleChange("fee", parseInt(e.target.value, 10) || 0)
+                      }
+                      placeholder="0"
+                      className="w-full px-2.5 py-1 border border-slate-300 rounded-md text-xs bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none pr-6 font-bold text-slate-800"
+                    />
+                    <span className="absolute right-2 top-1 text-xs font-semibold text-slate-400">
+                      원
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 상세 관리 항목 그리드 */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3.5 gap-y-2.5">
+            {/* 1. 기관명 */}
+            <div>
+              <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
+                <Building className="w-3.5 h-3.5 text-blue-600" />
+                <span>1. 기관명</span>
+              </label>
+              <input
+                type="text"
+                value={formData.organization}
+                onChange={(e) => handleChange("organization", e.target.value)}
+                placeholder="예: 현민초등학교, 도박센터"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+
+            {/* 2. 기관주소 */}
+            <div>
+              <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
+                <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                <span>2. 기관주소</span>
+              </label>
+              <input
+                type="text"
+                value={formData.orgAddress}
+                onChange={(e) => handleChange("orgAddress", e.target.value)}
+                placeholder="기관 도로명/지번 주소"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+
+            {/* 3. 담당자 */}
+            <div>
+              <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
+                <User className="w-3.5 h-3.5 text-blue-600" />
+                <span>3. 담당자</span>
+              </label>
+              <input
+                type="text"
+                value={formData.contactPerson}
+                onChange={(e) => handleChange("contactPerson", e.target.value)}
+                placeholder="담당자 이름"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+              />
+            </div>
+
+            {/* 4. 담당자연락처 */}
+            <div>
+              <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
+                <Phone className="w-3.5 h-3.5 text-blue-600" />
+                <span>4. 담당자연락처</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={formData.contactPhone1 || ""}
+                  onChange={(e) => handleChange("contactPhone1", e.target.value)}
+                  placeholder="010-0000-0000"
+                  className="w-full min-w-0 px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                />
+                <span className="text-slate-400 font-bold text-xs shrink-0">/</span>
+                <input
+                  type="text"
+                  value={formData.contactPhone2 || ""}
+                  onChange={(e) => handleChange("contactPhone2", e.target.value)}
+                  placeholder="031-000-0000"
+                  className="w-full min-w-0 px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                />
+              </div>
+            </div>
+
+            {/* 5. 방문장소 */}
+            <div>
+              <label className="font-bold text-slate-700 mb-1 text-xs block">
+                5. 방문장소
+              </label>
+              <input
+                type="text"
+                value={formData.visitLocation}
+                onChange={(e) => handleChange("visitLocation", e.target.value)}
+                placeholder="본관 1층 교무실 등"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+              />
+            </div>
+
+            {/* 6. 강의장소 */}
+            <div>
+              <label className="font-bold text-slate-700 mb-1 text-xs block">
+                6. 강의장소
+              </label>
+              <input
+                type="text"
+                value={formData.lectureLocation}
+                onChange={(e) => handleChange("lectureLocation", e.target.value)}
+                placeholder="2학년 3반 교실"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+              />
+            </div>
+
+            {/* 7. 참고사항 (주차 정보, 준비물, 참고사항 통합 - 기본 3줄 높이) */}
+            <div className="sm:col-span-2">
+              <label className="font-bold text-slate-700 mb-1 text-xs block">
+                7. 참고사항
+              </label>
+              <textarea
+                rows={3}
+                value={formData.notes}
+                onChange={(e) => handleChange("notes", e.target.value)}
+                placeholder="주차 정보, 준비물, 특이사항 메모"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* 하단 버튼 영역 */}
+          <div className="flex items-center justify-between pt-2.5 border-t border-slate-200">
+            {/* 왼쪽: 일정 삭제 버튼 */}
+            {onDelete ? (
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={isDeleting || isSaving}
+                className="flex items-center space-x-1.5 px-3.5 py-2 text-xs font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100/80 border border-rose-200/80 rounded-lg transition-all active:scale-95 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                <span>{isDeleting ? "삭제 중..." : "일정 삭제"}</span>
+              </button>
+            ) : (
+              <div />
+            )}
+
+            {/* 오른쪽: 취소 및 저장 버튼 */}
+            <div className="flex items-center space-x-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+              >
+                취소
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving || isDeleting}
+                className="flex items-center space-x-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-md shadow-blue-500/25 transition-all active:scale-95 disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSaving ? "저장 중..." : "구글 캘린더에 저장"}</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      {/* 이동시간별 도착 여유시간 설정 모달 */}
+      <ArrivalBufferModal
+        isOpen={isBufferModalOpen}
+        onClose={() => setIsBufferModalOpen(false)}
+        onSave={(newRules) => {
+          setBufferRules(newRules);
+          if (formData) {
+            const updatedTraffic = calculateDepartureSchedule(
+              formData.startDateTime,
+              effectiveOriginAddress,
+              formData.orgAddress,
+              formData.travelMinutes || 45,
+              newRules
+            );
+            setFormData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    departureTime: updatedTraffic.departureTime,
+                    arrivalTargetTime: updatedTraffic.arrivalTargetTime,
+                  }
+                : null
+            );
+          }
+        }}
+      />
+    </div>
+  );
+};

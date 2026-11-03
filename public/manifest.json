@@ -1,0 +1,31 @@
+{
+  "name": "강의 캘린더 - 강사용 일정 및 정산 관리",
+  "short_name": "강의캘린더",
+  "description": "구글 캘린더 연동 강사 전용 일정 상세 추출 및 수납 관리 PWA",
+  "start_url": "/",
+  "id": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": [
+    "productivity",
+    "utilities",
+    "business"
+  ]
+}
