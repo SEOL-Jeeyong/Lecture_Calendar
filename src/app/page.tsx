@@ -29,6 +29,7 @@ import {
   cleanLectureRoomField,
   isValidOrganizationName,
   KOREAN_ADDRESS_REGEX,
+  mergeConsecutiveLectures,
 } from "@/lib/parser";
 import {
   checkIfLectureEvent,
@@ -55,15 +56,17 @@ import {
   getSavedAutoDeletePassedTravel,
   getSavedTravelDeleteCriterion,
   isLectureTimePassed,
+  isRelatedTravelEventCommon,
 } from "@/lib/traffic";
 import { addWeeks, subWeeks, addMonths, subMonths, isSameMonth } from "date-fns";
-import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles } from "lucide-react";
+import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp } from "lucide-react";
 
 export default function HomePage() {
   const { data: session, status } = useSession();
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("week"); // 기본 뷰: 주간 단위 캘린더
   const [monthlyLectureOnly, setMonthlyLectureOnly] = useState<boolean>(false); // 월간 캘린더에서 강의 일정만 보기 옵션
+  const [isMobileToolsOpen, setIsMobileToolsOpen] = useState<boolean>(false); // 모바일 상단 도구/검색 접기·펼치기 상태
   const [lectures, setLectures] = useState<LectureItem[]>([]);
   const lecturesRef = useRef<LectureItem[]>([]);
   useEffect(() => {
@@ -177,15 +180,6 @@ export default function HomePage() {
     targetLecture: LectureItem,
     customLectureIds?: Set<string>
   ): boolean => {
-    if (!it || !targetLecture || it.id === targetLecture.id) return false;
-
-    // 1. 명시적으로 연결된 출발 일정인 경우 (ID 일치 또는 travel_ 접두사)
-    if (it.relatedLectureId === targetLecture.id || it.id === `travel_${targetLecture.id}`) {
-      return true;
-    }
-
-    // 2. 다른 유효한 강의에 명시적으로 연결된 출발 일정이면 제외
-    // (단, 그 relatedLectureId가 현재 캘린더 상의 실제 유효한 다른 강의 ID 목록에 존재하는 경우에만 다른 강의의 것으로 인정)
     const validIds =
       customLectureIds ||
       new Set(
@@ -193,61 +187,7 @@ export default function HomePage() {
           .filter((l) => l.isLecture && !l.isTravelItem)
           .map((l) => l.id)
       );
-    if (it.relatedLectureId && it.relatedLectureId !== targetLecture.id && validIds.has(it.relatedLectureId)) {
-      return false;
-    }
-
-    // 3. 출발 일정인지 제목/플래그 체크
-    const s = (it.summary || "").trim();
-    const isTravelTitle =
-      Boolean(it.isTravelItem) ||
-      s.startsWith("🚗") ||
-      s.startsWith("[출발]") ||
-      s.includes("출발");
-    if (!isTravelTitle) return false;
-
-    const itStart = new Date(it.startDateTime);
-    const itEnd = new Date(it.endDateTime);
-    const lecStart = new Date(targetLecture.startDateTime);
-    if (isNaN(itStart.getTime()) || isNaN(itEnd.getTime()) || isNaN(lecStart.getTime())) return false;
-
-    // 4. 같은 로컬 날짜인지 판별
-    const isSameLocalDay =
-      itStart.getFullYear() === lecStart.getFullYear() &&
-      itStart.getMonth() === lecStart.getMonth() &&
-      itStart.getDate() === lecStart.getDate();
-    if (!isSameLocalDay) return false;
-
-    // 5. 메모/설명에 목적지나 기관명이 일치하는 경우 바로 매칭
-    const noteText = `${it.notes || ""} ${it.rawDescription || ""}`;
-    const destOrg = (targetLecture.organization || "").trim();
-    if (destOrg && noteText.includes(destOrg)) {
-      return true;
-    }
-
-    // 6. 강의 시작시간(lecStart) 기준 도착 시간(itEnd)이 유효 범위 내에 있는지 판별
-    // (강의 시작 전 -10분 ~ 240분 사이에 도착하는지 판별)
-    const minutesBeforeLecture = (lecStart.getTime() - itEnd.getTime()) / (60 * 1000);
-    if (minutesBeforeLecture >= -10 && minutesBeforeLecture <= 240) {
-      return true;
-    }
-
-    // 7. 당일의 다른 강의가 없다면 당일의 모든 출발 일정은 이 강의의 출발 일정으로 매칭
-    const sameDayLectures = (lecturesRef.current || []).filter((l) => {
-      if (!l.isLecture || l.isTravelItem || l.id === targetLecture.id) return false;
-      const d = new Date(l.startDateTime);
-      return (
-        !isNaN(d.getTime()) &&
-        d.getFullYear() === lecStart.getFullYear() &&
-        d.getMonth() === lecStart.getMonth() &&
-        d.getDate() === lecStart.getDate()
-      );
-    });
-    if (sameDayLectures.length === 0) {
-      return true;
-    }
-
-    return false;
+    return isRelatedTravelEventCommon(it, targetLecture, validIds);
   };
 
   // 잘못 지정된 과거의 isTravelItem 오탐지 플래그 및 억지로 채워진 기관명/기관주소를 정상화하고,
@@ -394,8 +334,44 @@ export default function HomePage() {
         };
       });
 
+    // 0단계: 동일 날짜·동일 기관에서 10분~20분(최대 30분) 차이로 연속 진행되는 강의가 따로따로 등록되어 있다면
+    // 1개의 긴 강의 일정으로 자동 병합하고 제목 뒤에 (N) 강의 개수를 표시 (병합되어 사라진 분할 강의는 구글 캘린더에서도 자동 삭제)
+    const consolidatedBase = mergeConsecutiveLectures(cleanedBase, {
+      maxGapMinutes: 30,
+      onMergedAway: (mergedAwayItems, mergedPrimaryItems) => {
+        for (const away of mergedAwayItems) {
+          if (
+            away.id &&
+            !away.id.startsWith("travel_") &&
+            !away.id.startsWith("local_") &&
+            !away.id.startsWith("new_") &&
+            !away.id.startsWith("lec_")
+          ) {
+            fetch(`/api/calendar/events?id=${encodeURIComponent(away.id)}`, {
+              method: "DELETE",
+            }).catch((err) => console.warn("연속강의 병합으로 분할 강의 구글 캘린더 삭제 실패:", err));
+          }
+        }
+        for (const primary of mergedPrimaryItems) {
+          if (
+            primary.id &&
+            !primary.id.startsWith("travel_") &&
+            !primary.id.startsWith("local_") &&
+            !primary.id.startsWith("new_") &&
+            !primary.id.startsWith("lec_")
+          ) {
+            fetch("/api/calendar/events", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ item: primary }),
+            }).catch((err) => console.warn("연속강의 병합 통합 강의 구글 캘린더 패치 실패:", err));
+          }
+        }
+      },
+    });
+
     // 1단계: 유효 강의 목록 먼저 식별 (중복 검사 및 지난 강의 판별에 활용)
-    const validLectures = cleanedBase.filter((it) => it.isLecture && !it.isTravelItem);
+    const validLectures = consolidatedBase.filter((it) => it.isLecture && !it.isTravelItem);
     const validLectureIds = new Set(validLectures.map((l) => l.id));
 
     const autoDeletePassedTravel = getSavedAutoDeletePassedTravel();
@@ -405,7 +381,7 @@ export default function HomePage() {
     // 중복 출발 일정 정리 및 지난 강의의 출발 일정 자동 제거
     const seenTravelSlots = new Set<string>();
     const seenRelatedLectureIds = new Set<string>();
-    const deduplicatedBase = cleanedBase.filter((it) => {
+    const deduplicatedBase = consolidatedBase.filter((it) => {
       const s = (it.summary || "").trim();
       const isActualTravel =
         Boolean(it.isTravelItem) ||
@@ -415,48 +391,35 @@ export default function HomePage() {
 
       if (!isActualTravel) return true;
 
-      // 🚗 지난 강의의 출발 일정 자동 삭제 처리
-      if (autoDeletePassedTravel) {
-        // 연관 강의 검색
-        const matchedLecture = validLectures.find((lec) => isRelatedTravelEvent(it, lec, validLectureIds));
-        let isPassed = false;
+      // 🚗 연관 강의가 삭제되었거나(잔여 출발 일정) 강의시간이 지난 출발 일정 자동 삭제 처리
+      const matchedLecture = validLectures.find((lec) => isRelatedTravelEvent(it, lec, validLectureIds));
+      let shouldRemoveTravel = false;
 
-        if (matchedLecture) {
-          if (isLectureTimePassed(matchedLecture, now, travelDeleteCriterion)) {
-            isPassed = true;
-          }
-        } else {
-          // 연관 강의를 명시적으로 찾지 못한 고아 출발 일정의 경우
-          const endDt = new Date(it.endDateTime || it.startDateTime);
-          if (!isNaN(endDt.getTime()) && endDt.getTime() < now.getTime()) {
-            const sameDayFutureLectures = validLectures.filter((lec) => {
-              const lStart = new Date(lec.startDateTime);
-              return (
-                !isNaN(lStart.getTime()) &&
-                lStart.toDateString() === endDt.toDateString() &&
-                lStart.getTime() > now.getTime()
-              );
-            });
-            if (sameDayFutureLectures.length === 0) {
-              isPassed = true;
-            }
-          }
+      if (!matchedLecture) {
+        // 연관 강의가 삭제되었거나 비강의(일반 일정)로 전환되어 홀로 남은 출발 일정은 과거/미래 여부와 무관하게 즉시 삭제!
+        shouldRemoveTravel = true;
+      } else if (autoDeletePassedTravel && isLectureTimePassed(matchedLecture, now, travelDeleteCriterion)) {
+        shouldRemoveTravel = true;
+      }
+
+      if (shouldRemoveTravel) {
+        // 실제 구글 캘린더에 등록되어 있던 일정이면 비동기로 구글 캘린더에서도 영구 삭제
+        if (it.id && !it.id.startsWith("travel_") && !it.id.startsWith("local_")) {
+          fetch(`/api/calendar/events?id=${encodeURIComponent(it.id)}`, {
+            method: "DELETE",
+          }).catch((err) => console.warn("잔여/지난 출발일정 구글 캘린더 삭제 실패:", err));
         }
+        return false; // 화면 및 로컬 목록에서 제거
+      }
 
-        if (isPassed) {
-          // 실제 구글 캘린더에 등록되어 있던 일정이면 비동기로 구글 캘린더에서도 영구 삭제
+      // 이미 동일한 강의에 연결된 출발 일정이 나왔다면 중복이므로 제거 (구글 캘린더에서도 삭제)
+      if (it.relatedLectureId) {
+        if (seenRelatedLectureIds.has(it.relatedLectureId)) {
           if (it.id && !it.id.startsWith("travel_") && !it.id.startsWith("local_")) {
             fetch(`/api/calendar/events?id=${encodeURIComponent(it.id)}`, {
               method: "DELETE",
-            }).catch((err) => console.warn("지난 강의 출발일정 구글 캘린더 삭제 실패:", err));
+            }).catch((err) => console.warn("중복 출발일정 구글 캘린더 삭제 실패:", err));
           }
-          return false; // 화면 및 로컬 목록에서 제거
-        }
-      }
-
-      // 이미 동일한 강의에 연결된 출발 일정이 나왔다면 중복이므로 제거
-      if (it.relatedLectureId) {
-        if (seenRelatedLectureIds.has(it.relatedLectureId)) {
           return false;
         }
         seenRelatedLectureIds.add(it.relatedLectureId);
@@ -470,6 +433,11 @@ export default function HomePage() {
         : `${dateStr}_${Math.floor(startTimeMs / (15 * 60 * 1000))}_${it.relatedLectureId || ""}`;
 
       if (seenTravelSlots.has(timeSlotKey)) {
+        if (it.id && !it.id.startsWith("travel_") && !it.id.startsWith("local_")) {
+          fetch(`/api/calendar/events?id=${encodeURIComponent(it.id)}`, {
+            method: "DELETE",
+          }).catch((err) => console.warn("중복 슬롯 출발일정 구글 캘린더 삭제 실패:", err));
+        }
         return false; // 중복 출발 일정 제거
       }
       seenTravelSlots.add(timeSlotKey);
@@ -505,7 +473,7 @@ export default function HomePage() {
     return [...autoGeneratedTravels, ...deduplicatedBase];
   };
 
-  // 양방향 일정 동기화 (우리 캘린더와 구글 캘린더 중 나중에 수정한 내용이 다른 캘린더로 상호 복사)
+  // 양방향 일정 동기화 (강의 캘린더와 구글 캘린더 중 나중에 수정한 내용이 다른 캘린더로 상호 복사)
   const fetchLectures = async (isManual: boolean = false) => {
     setIsLoading(true);
     try {
@@ -514,7 +482,10 @@ export default function HomePage() {
       const timeMin = new Date(year, month - 1, 20).toISOString();
       const timeMax = new Date(year, month + 1, 15, 23, 59, 59).toISOString();
 
-      const res = await fetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`);
+      const res = await fetch(
+        `/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`,
+        { cache: "no-store" }
+      );
       const data = await res.json();
 
       if (data.success && Array.isArray(data.events)) {
@@ -522,7 +493,7 @@ export default function HomePage() {
         const localKey = `lecture_events_${currentYM}`;
         const savedRaw = localStorage.getItem(localKey);
 
-        // 현재 메모리 또는 로컬 스토리지에 보관된 우리 캘린더의 일정 목록 로드
+        // 현재 메모리 또는 로컬 스토리지에 보관된 강의 캘린더의 일정 목록 로드
         let localList: LectureItem[] = [];
         if (lecturesRef.current && lecturesRef.current.length > 0) {
           localList = lecturesRef.current;
@@ -535,12 +506,12 @@ export default function HomePage() {
         }
 
         // 동기화 추적 변수
-        let copiedToGoogleCount = 0; // 우리 캘린더 최신본 -> 구글 캘린더 복사 건수
-        let copiedToLocalCount = 0;  // 구글 캘린더 최신본 -> 우리 캘린더 복사 건수
-        let newUploadedCount = 0;    // 우리 캘린더 신규 등록 -> 구글 캘린더 업로드 건수
-        let newDownloadedCount = 0;  // 구글 캘린더 신규 등록 -> 우리 캘린더 가져오기 건수
+        let copiedToGoogleCount = 0; // 강의 캘린더 최신본 -> 구글 캘린더 복사 건수
+        let copiedToLocalCount = 0;  // 구글 캘린더 최신본 -> 강의 캘린더 복사 건수
+        let newUploadedCount = 0;    // 강의 캘린더 신규 등록 -> 구글 캘린더 업로드 건수
+        let newDownloadedCount = 0;  // 구글 캘린더 신규 등록 -> 강의 캘린더 가져오기 건수
 
-        // 1. 우리 캘린더에만 있던 신규 미동기화 강의(id가 lec_, new_, local_로 시작) 구글 캘린더에 일괄 등록
+        // 1. 강의 캘린더에만 있던 신규 미동기화 강의(id가 lec_, new_, local_로 시작) 구글 캘린더에 일괄 등록
         const unsyncedLectures = localList.filter(
           (loc) =>
             loc.isLecture &&
@@ -627,19 +598,32 @@ export default function HomePage() {
             continue;
           }
 
-          const localTime = new Date(localItem.updatedAt || 0).getTime();
-          const googleTime = new Date(googleItem.updatedAt || 0).getTime();
-          const timeDiff = localTime - googleTime;
+          // 구글 캘린더와 강의 캘린더 간 실제 일정 위치(시작/종료 일시), 제목, 장소, 색상 차이 확인
+          const startDiffers =
+            new Date(localItem.startDateTime || 0).getTime() !==
+            new Date(googleItem.startDateTime || 0).getTime();
+          const endDiffers =
+            new Date(localItem.endDateTime || 0).getTime() !==
+            new Date(googleItem.endDateTime || 0).getTime();
+          const summaryDiffers =
+            (localItem.summary || "").replace(/\s+/g, " ").trim() !==
+            (googleItem.summary || "").replace(/\s+/g, " ").trim();
+          const locationDiffers =
+            (localItem.rawLocation || "").trim() !== (googleItem.rawLocation || "").trim();
+          const colorDiffers =
+            (localItem.googleColorId || "") !== (googleItem.googleColorId || "");
+          const hasScheduleDiff =
+            startDiffers || endDiffers || summaryDiffers || locationDiffers || colorDiffers;
 
-          // 2초(2000ms) 이상 차이 날 경우 더 나중에 수정한 쪽이 다른 쪽으로 복사
-          if (timeDiff > 2000) {
-            // 💡 1) 우리 캘린더가 더 나중에 수정됨 -> 구글 캘린더로 복사!
+          const isPendingLocalSync = Boolean((localItem as any).pendingLocalSync);
+
+          if (isPendingLocalSync && hasScheduleDiff) {
+            // 💡 1) 강의 캘린더에서 오프라인/미전송 상태로 수정된 일정 -> 구글 캘린더로 복사!
             toPatchToGoogle.push(localItem);
             mergedLecturesMap.set(localItem.id, localItem);
             copiedToGoogleCount++;
-          } else if (timeDiff < -2000) {
-            // 💡 2) 구글 캘린더가 더 나중에 수정됨 -> 우리 캘린더로 복사!
-            // 구글에서 바뀐 제목, 일시, 장소 등을 적용하고, 구글에는 없는 로컬 전용 설정(수납, 완료, 색상 프리셋 등)은 안전하게 병합
+          } else if (hasScheduleDiff) {
+            // 💡 2) 구글 캘린더에서 일정 위치(일시), 제목, 장소, 색상 등이 수정됨 -> 강의 캘린더로 즉시 복사 반영!
             const mergedFromGoogle: LectureItem = {
               ...googleItem,
               isCompleted: googleItem.isCompleted ?? localItem.isCompleted,
@@ -654,17 +638,25 @@ export default function HomePage() {
             mergedLecturesMap.set(localItem.id, mergedFromGoogle);
             copiedToLocalCount++;
           } else {
-            // 💡 3) 수정 시각이 거의 같음 -> 이미 일치된 상태
+            // 💡 3) 일정 위치(시작/종료 일시), 제목, 장소 등이 이미 일치된 상태
+            // 구글 캘린더의 원본 일시/제목/위치를 기준으로 유지하면서 강의 캘린더의 정산/완료 정보 병합
             const preserved: LectureItem = {
-              ...googleItem,
               ...localItem,
-              updatedAt: localItem.updatedAt || googleItem.updatedAt,
+              ...googleItem,
+              isCompleted: localItem.isCompleted ?? googleItem.isCompleted,
+              isPaid: localItem.isPaid ?? googleItem.isPaid,
+              colorPresetId: localItem.colorPresetId || googleItem.colorPresetId,
+              manualLectureOverride:
+                localItem.manualLectureOverride !== undefined
+                  ? localItem.manualLectureOverride
+                  : googleItem.manualLectureOverride,
+              updatedAt: googleItem.updatedAt || localItem.updatedAt,
             };
             mergedLecturesMap.set(localItem.id, preserved);
           }
         }
 
-        // 3. 구글 캘린더에만 있는 신규 일정 (구글 웹이나 모바일 앱에서 새로 추가한 일정) -> 우리 캘린더로 복사
+        // 3. 구글 캘린더에만 있는 신규 일정 (구글 웹이나 모바일 앱에서 새로 추가한 일정) -> 강의 캘린더로 복사
         googleEvents.forEach((googleItem) => {
           if (!mergedLecturesMap.has(googleItem.id)) {
             mergedLecturesMap.set(googleItem.id, googleItem);
@@ -674,7 +666,7 @@ export default function HomePage() {
           }
         });
 
-        // 4. 우리 캘린더의 최신 수정본을 구글 캘린더에 일괄 복사(PATCH) 전송
+        // 4. 강의 캘린더의 최신 수정본을 구글 캘린더에 일괄 복사(PATCH) 전송
         if (toPatchToGoogle.length > 0) {
           try {
             const patchRes = await fetch("/api/calendar/events", {
@@ -686,15 +678,15 @@ export default function HomePage() {
             if (patchData.success && Array.isArray(patchData.items)) {
               patchData.items.forEach((pItem: LectureItem) => {
                 if (pItem.id && mergedLecturesMap.has(pItem.id)) {
-                  mergedLecturesMap.set(pItem.id, {
-                    ...mergedLecturesMap.get(pItem.id)!,
-                    updatedAt: pItem.updatedAt,
-                  });
+                  const existing = mergedLecturesMap.get(pItem.id)!;
+                  const cleaned = { ...existing, updatedAt: pItem.updatedAt };
+                  delete (cleaned as any).pendingLocalSync;
+                  mergedLecturesMap.set(pItem.id, cleaned);
                 }
               });
             }
           } catch (patchErr) {
-            console.warn("우리 캘린더 수정사항 구글 캘린더 복사 실패:", patchErr);
+            console.warn("강의 캘린더 수정사항 구글 캘린더 복사 실패:", patchErr);
           }
         }
 
@@ -706,7 +698,7 @@ export default function HomePage() {
           saveVersionSnapshot("초기 캘린더 동기화 상태", "initial_load", finalMergedEvents, currentYM);
         } else if (copiedToGoogleCount > 0 || copiedToLocalCount > 0 || newUploadedCount > 0) {
           saveVersionSnapshot(
-            `양방향 동기화 완료 (구글로 ${copiedToGoogleCount}건 복사, 로컬로 ${copiedToLocalCount}건 복사)`,
+            `양방향 동기화 완료 (구글로 ${copiedToGoogleCount}건 복사, 강의 캘린더로 ${copiedToLocalCount}건 복사)`,
             "sync",
             finalMergedEvents,
             currentYM
@@ -717,16 +709,16 @@ export default function HomePage() {
         if (isManual) {
           const changeNotes: string[] = [];
           if (copiedToGoogleCount > 0) {
-            changeNotes.push(`• 우리 캘린더에서 수정한 ${copiedToGoogleCount}건 ➔ 구글 캘린더로 복사 반영`);
+            changeNotes.push(`• 강의 캘린더에서 수정한 ${copiedToGoogleCount}건 ➔ 구글 캘린더로 복사 반영`);
           }
           if (copiedToLocalCount > 0) {
-            changeNotes.push(`• 구글 캘린더에서 수정한 ${copiedToLocalCount}건 ➔ 우리 캘린더로 복사 반영`);
+            changeNotes.push(`• 구글 캘린더에서 수정한 ${copiedToLocalCount}건 ➔ 강의 캘린더로 복사 반영`);
           }
           if (newUploadedCount > 0) {
-            changeNotes.push(`• 우리 캘린더의 신규 일정 ${newUploadedCount}건 ➔ 구글 캘린더에 새로 등록`);
+            changeNotes.push(`• 강의 캘린더의 신규 일정 ${newUploadedCount}건 ➔ 구글 캘린더에 새로 등록`);
           }
           if (newDownloadedCount > 0) {
-            changeNotes.push(`• 구글 캘린더의 신규 일정 ${newDownloadedCount}건 ➔ 우리 캘린더로 새로 가져옴`);
+            changeNotes.push(`• 구글 캘린더의 신규 일정 ${newDownloadedCount}건 ➔ 강의 캘린더로 새로 가져옴`);
           }
           if (data.patchedCount && data.patchedCount > 0) {
             changeNotes.push(`• 출발 일정 ${data.patchedCount}개 최신 표준 포맷으로 정리`);
@@ -812,6 +804,8 @@ export default function HomePage() {
   // 당일 2번째 이후 강의(이전 강의장소에서 출발) 또는 자동 생성된 임시 출발일정(travel_)에 대해
   // T맵 이동시간 자동 산출 및 구글 캘린더 자동 동기화
   const syncedChainKeysRef = useRef<Set<string>>(new Set());
+  // 출발일정 구글 캘린더 생성/수정이 진행 중인 강의 ID 세트 (중복 POST 경쟁 조건 방지)
+  const inFlightTravelSyncIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!lectures || lectures.length === 0) return;
 
@@ -826,6 +820,11 @@ export default function HomePage() {
 
       for (const lec of lectureItems) {
         if (isCancelled) return;
+
+        // 이미 다른 핸들러(handleUpdateLecture 등)에서 이 강의의 출발일정을 동기화 중이면 중복 실행 방지
+        if (inFlightTravelSyncIdsRef.current.has(lec.id)) {
+          continue;
+        }
 
         // 💡 지난 강의는 T맵 이동시간 계산 및 구글 동기화 건너뜀
         if (autoDeletePassedTravel && isLectureTimePassed(lec, new Date(), travelDeleteCriterion)) {
@@ -862,62 +861,75 @@ export default function HomePage() {
           continue;
         }
         syncedChainKeysRef.current.add(syncKey);
-
-        const currentBufferRules = getSavedArrivalBufferRules();
-        let resolvedMinutes = lec.travelMinutes || 45;
-        if (destQuery || lec.organization || lec.orgAddress) {
-          try {
-            const tRes = await fetch("/api/traffic", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                origin: effectiveOrigin || DEFAULT_ORIGIN_ADDRESS,
-                originOrganization: originOrganization || "",
-                originOrgAddress: originOrgAddress || "",
-                destination: destQuery,
-                organization: lec.organization || "",
-                orgAddress: lec.orgAddress || "",
-                lectureStartDateTime: lec.startDateTime,
-                tmapApiKey,
-                bufferRules: currentBufferRules,
-              }),
-            });
-            const tData = await tRes.json();
-            if (tData.success && typeof tData.travelMinutes === "number") {
-              resolvedMinutes = tData.travelMinutes;
-            }
-          } catch (e) {
-            console.warn("자동 이동경로 계산 실패:", e);
-          }
-        }
-
-        if (isCancelled) return;
-
-        const traffic = calculateDepartureSchedule(
-          lec.startDateTime,
-          effectiveOrigin,
-          lec.orgAddress,
-          resolvedMinutes,
-          currentBufferRules
-        );
-
-        const updatedTravel: LectureItem = {
-          ...travelEvent,
-          summary: formatTravelSummary(traffic.departureTime, traffic.arrivalTargetTime),
-          startDateTime: traffic.departureTime,
-          endDateTime: traffic.arrivalTargetTime,
-          organization: "",
-          isTravelItem: true,
-          isLecture: false,
-          googleColorId: "8",
-          colorPresetId: "gray-travel",
-          relatedLectureId: lec.id,
-          travelMinutes: resolvedMinutes,
-          notes: `[권장 출발시간]\n출발지: ${effectiveOrigin}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)}\n소요시간: ${resolvedMinutes}분`,
-        };
+        inFlightTravelSyncIdsRef.current.add(lec.id);
 
         try {
-          if (isTempTravel) {
+          const currentBufferRules = getSavedArrivalBufferRules();
+          let resolvedMinutes = lec.travelMinutes || 45;
+          if (destQuery || lec.organization || lec.orgAddress) {
+            try {
+              const tRes = await fetch("/api/traffic", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  origin: effectiveOrigin || DEFAULT_ORIGIN_ADDRESS,
+                  originOrganization: originOrganization || "",
+                  originOrgAddress: originOrgAddress || "",
+                  destination: destQuery,
+                  organization: lec.organization || "",
+                  orgAddress: lec.orgAddress || "",
+                  lectureStartDateTime: lec.startDateTime,
+                  tmapApiKey,
+                  bufferRules: currentBufferRules,
+                }),
+              });
+              const tData = await tRes.json();
+              if (tData.success && typeof tData.travelMinutes === "number") {
+                resolvedMinutes = tData.travelMinutes;
+              }
+            } catch (e) {
+              console.warn("자동 이동경로 계산 실패:", e);
+            }
+          }
+
+          if (isCancelled) continue;
+
+          // 비동기 계산 도중 본 강의가 삭제되었거나 강의OFF로 전환되었는지 재확인
+          const latestBeforeSync = lecturesRef.current;
+          const activeLec = latestBeforeSync.find((it) => it.id === lec.id && it.isLecture && !it.isTravelItem);
+          if (!activeLec) {
+            continue;
+          }
+
+          // 현재 시점의 최신 출발 일정 재조회 (중복 POST 방지)
+          const latestTravel =
+            latestBeforeSync.find((it) => isRelatedTravelEvent(it, activeLec)) || travelEvent;
+          const isStillTempTravel = (latestTravel.id || "").startsWith("travel_");
+
+          const traffic = calculateDepartureSchedule(
+            activeLec.startDateTime,
+            effectiveOrigin,
+            activeLec.orgAddress,
+            resolvedMinutes,
+            currentBufferRules
+          );
+
+          const updatedTravel: LectureItem = {
+            ...latestTravel,
+            summary: formatTravelSummary(traffic.departureTime, traffic.arrivalTargetTime),
+            startDateTime: traffic.departureTime,
+            endDateTime: traffic.arrivalTargetTime,
+            organization: "",
+            isTravelItem: true,
+            isLecture: false,
+            googleColorId: "8",
+            colorPresetId: "gray-travel",
+            relatedLectureId: activeLec.id,
+            travelMinutes: resolvedMinutes,
+            notes: `[권장 출발시간]\n출발지: ${effectiveOrigin}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)} (${traffic.arrivalBufferMinutes}분 전 도착)\n소요시간: ${resolvedMinutes}분`,
+          };
+
+          if (isStillTempTravel) {
             const res = await fetch("/api/calendar/events", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -931,16 +943,27 @@ export default function HomePage() {
                     ...data.items[0],
                     isTravelItem: true,
                     isLecture: false,
-                    relatedLectureId: lec.id,
+                    relatedLectureId: activeLec.id,
                     notes: updatedTravel.notes,
                   }
                 : updatedTravel;
 
             const latest = lecturesRef.current;
+            const lecStillActive = latest.some((it) => it.id === activeLec.id && it.isLecture && !it.isTravelItem);
+            if (!lecStillActive) {
+              // 생성 도중 본 강의가 삭제/해제된 경우 방금 생성된 구글 캘린더 출발일정 즉시 삭제
+              if (savedTravel.id && !savedTravel.id.startsWith("travel_")) {
+                fetch(`/api/calendar/events?id=${encodeURIComponent(savedTravel.id)}`, {
+                  method: "DELETE",
+                }).catch(() => {});
+              }
+              continue;
+            }
+
             saveToLocal(
               latest.map((item) => {
-                if (item.id === travelEvent.id) return savedTravel;
-                if (item.id === lec.id) return { ...item, travelMinutes: resolvedMinutes };
+                if (item.id === latestTravel.id || item.id === travelEvent.id) return savedTravel;
+                if (item.id === activeLec.id) return { ...item, travelMinutes: resolvedMinutes };
                 return item;
               })
             );
@@ -951,16 +974,27 @@ export default function HomePage() {
               body: JSON.stringify({ item: updatedTravel }),
             });
             const latest = lecturesRef.current;
+            const lecStillActive = latest.some((it) => it.id === activeLec.id && it.isLecture && !it.isTravelItem);
+            if (!lecStillActive) {
+              if (updatedTravel.id && !updatedTravel.id.startsWith("travel_")) {
+                fetch(`/api/calendar/events?id=${encodeURIComponent(updatedTravel.id)}`, {
+                  method: "DELETE",
+                }).catch(() => {});
+              }
+              continue;
+            }
             saveToLocal(
               latest.map((item) => {
-                if (item.id === travelEvent.id) return updatedTravel;
-                if (item.id === lec.id) return { ...item, travelMinutes: resolvedMinutes };
+                if (item.id === latestTravel.id || item.id === travelEvent.id) return updatedTravel;
+                if (item.id === activeLec.id) return { ...item, travelMinutes: resolvedMinutes };
                 return item;
               })
             );
           }
         } catch (err) {
           console.warn("자동 출발일정 구글 캘린더 동기화 실패:", err);
+        } finally {
+          inFlightTravelSyncIdsRef.current.delete(lec.id);
         }
       }
     };
@@ -972,12 +1006,10 @@ export default function HomePage() {
     };
   }, [lectures, originAddress, tmapApiKey]);
 
-  // 🚗 강의시간 경과 시 출발일정표 실시간 자동 감지 및 삭제 (30초마다 주기적 검사)
+  // 🚗 본 강의가 삭제된 잔여 출발일정 및 강의시간 경과 출발일정표 실시간 자동 감지 및 삭제 (30초마다 주기적 검사)
   useEffect(() => {
     const checkAndPurgePassedTravels = () => {
       const autoDeleteEnabled = getSavedAutoDeletePassedTravel();
-      if (!autoDeleteEnabled) return;
-
       const deleteCriterion = getSavedTravelDeleteCriterion();
       const now = new Date();
       const currentList = lecturesRef.current;
@@ -986,9 +1018,9 @@ export default function HomePage() {
       const validLectures = currentList.filter((it) => it.isLecture && !it.isTravelItem);
       const validLectureIds = new Set(validLectures.map((l) => l.id));
 
-      const passedLectures = validLectures.filter((lec) =>
-        isLectureTimePassed(lec, now, deleteCriterion)
-      );
+      const passedLectures = autoDeleteEnabled
+        ? validLectures.filter((lec) => isLectureTimePassed(lec, now, deleteCriterion))
+        : [];
 
       const travelsToDelete: LectureItem[] = [];
 
@@ -1000,7 +1032,7 @@ export default function HomePage() {
         });
       }
 
-      // 2. 연관 강의가 없는 고아 출발 일정 중 시간이 이미 지난 일정 수집
+      // 2. 연관 강의가 삭제되었거나 존재하지 않는 모든 잔여 출발 일정 즉시 수집 (과거/미래 무관)
       currentList.forEach((it) => {
         const s = (it.summary || "").trim();
         const isTravel =
@@ -1016,20 +1048,7 @@ export default function HomePage() {
         );
 
         if (!hasMatchingLecture) {
-          const endDt = new Date(it.endDateTime || it.startDateTime);
-          if (!isNaN(endDt.getTime()) && endDt.getTime() < now.getTime()) {
-            const sameDayFutureLectures = validLectures.filter((lec) => {
-              const lStart = new Date(lec.startDateTime);
-              return (
-                !isNaN(lStart.getTime()) &&
-                lStart.toDateString() === endDt.toDateString() &&
-                lStart.getTime() > now.getTime()
-              );
-            });
-            if (sameDayFutureLectures.length === 0) {
-              travelsToDelete.push(it);
-            }
-          }
+          travelsToDelete.push(it);
         }
       });
 
@@ -1482,143 +1501,148 @@ export default function HomePage() {
 
     // 1. '강의ON'이 설정된 경우 -> 출발시간 일정표 기록(기존 출발일정표를 지금 일정표로 완전 대체 및 중복 제거)
     if (targetItem.isLecture && syncTravel) {
-      const { originAddress: effectiveOrigin } = getEffectiveOriginForLecture(
-        targetItem,
-        nextList,
-        originAddress
-      );
+      inFlightTravelSyncIdsRef.current.add(targetItem.id);
+      try {
+        const { originAddress: effectiveOrigin } = getEffectiveOriginForLecture(
+          targetItem,
+          nextList,
+          originAddress
+        );
 
-      const savedRules = getSavedArrivalBufferRules();
-      const traffic = calculateDepartureSchedule(
-        targetItem.startDateTime,
-        effectiveOrigin,
-        targetItem.orgAddress,
-        targetItem.travelMinutes || 45,
-        savedRules
-      );
+        const savedRules = getSavedArrivalBufferRules();
+        const traffic = calculateDepartureSchedule(
+          targetItem.startDateTime,
+          effectiveOrigin,
+          targetItem.orgAddress,
+          targetItem.travelMinutes || 45,
+          savedRules
+        );
 
-      // 해당 강의와 연관된 기존의 모든 출발 일정 찾기
-      const relatedTravels = nextList.filter((it) => isRelatedTravelEvent(it, targetItem));
+        // 해당 강의와 연관된 기존의 모든 출발 일정 찾기
+        const relatedTravels = nextList.filter((it) => isRelatedTravelEvent(it, targetItem));
 
-      if (relatedTravels.length > 0) {
-        // 기존 출발 일정 중 실제 구글 캘린더 ID를 가진 것을 최우선 선택, 없으면 첫 번째 것 선택
-        const primaryTravel =
-          relatedTravels.find((t) => t.id && !t.id.startsWith("travel_")) ||
-          relatedTravels[0];
+        if (relatedTravels.length > 0) {
+          // 기존 출발 일정 중 실제 구글 캘린더 ID를 가진 것을 최우선 선택, 없으면 첫 번째 것 선택
+          const primaryTravel =
+            relatedTravels.find((t) => t.id && !t.id.startsWith("travel_")) ||
+            relatedTravels[0];
 
-        // 1. 메인 출발 일정을 새로운 권장 출발시간으로 완벽하게 대체(덮어쓰기)
-        const updatedTravel: LectureItem = {
-          ...primaryTravel,
-          summary: formatTravelSummary(traffic.departureTime, traffic.arrivalTargetTime),
-          startDateTime: traffic.departureTime,
-          endDateTime: traffic.arrivalTargetTime,
-          organization: "",
-          isTravelItem: true,
-          isLecture: false,
-          googleColorId: "8",
-          colorPresetId: "gray-travel",
-          relatedLectureId: targetItem.id,
-          travelMinutes: traffic.travelMinutes,
-          departureTime: traffic.departureTime,
-          arrivalTargetTime: traffic.arrivalTargetTime,
-          notes: `[권장 출발시간]\n출발지: ${effectiveOrigin}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)} (${traffic.arrivalBufferMinutes}분 전 도착)\n소요시간: ${traffic.travelMinutes}분`,
-        };
+          // 1. 메인 출발 일정을 새로운 권장 출발시간으로 완벽하게 대체(덮어쓰기)
+          const updatedTravel: LectureItem = {
+            ...primaryTravel,
+            summary: formatTravelSummary(traffic.departureTime, traffic.arrivalTargetTime),
+            startDateTime: traffic.departureTime,
+            endDateTime: traffic.arrivalTargetTime,
+            organization: "",
+            isTravelItem: true,
+            isLecture: false,
+            googleColorId: "8",
+            colorPresetId: "gray-travel",
+            relatedLectureId: targetItem.id,
+            travelMinutes: traffic.travelMinutes,
+            departureTime: traffic.departureTime,
+            arrivalTargetTime: traffic.arrivalTargetTime,
+            notes: `[권장 출발시간]\n출발지: ${effectiveOrigin}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)} (${traffic.arrivalBufferMinutes}분 전 도착)\n소요시간: ${traffic.travelMinutes}분`,
+          };
 
-        // 2. primaryTravel을 제외한 나머지 모든 중복/누적된 기존 출발 일정 식별 및 삭제
-        const duplicateTravels = relatedTravels.filter((t) => t.id !== primaryTravel.id);
-        const duplicateIds = new Set(duplicateTravels.map((t) => t.id));
+          // 2. primaryTravel을 제외한 나머지 모든 중복/누적된 기존 출발 일정 식별 및 삭제
+          const duplicateTravels = relatedTravels.filter((t) => t.id !== primaryTravel.id);
+          const duplicateIds = new Set(duplicateTravels.map((t) => t.id));
 
-        nextList = nextList
-          .filter((it) => !duplicateIds.has(it.id))
-          .map((it) => (it.id === primaryTravel.id ? updatedTravel : it));
-        saveToLocal(nextList);
+          nextList = nextList
+            .filter((it) => !duplicateIds.has(it.id))
+            .map((it) => (it.id === primaryTravel.id ? updatedTravel : it));
+          saveToLocal(nextList);
 
-        // 중복 출발 일정들은 구글 캘린더에서도 즉시 삭제
-        for (const dup of duplicateTravels) {
-          if (dup.id && !dup.id.startsWith("travel_")) {
-            fetch(`/api/calendar/events?id=${encodeURIComponent(dup.id)}`, {
-              method: "DELETE",
-            }).catch((err) => console.warn("중복 출발일정 구글 캘린더 삭제 실패:", err));
+          // 중복 출발 일정들은 구글 캘린더에서도 즉시 삭제
+          for (const dup of duplicateTravels) {
+            if (dup.id && !dup.id.startsWith("travel_")) {
+              fetch(`/api/calendar/events?id=${encodeURIComponent(dup.id)}`, {
+                method: "DELETE",
+              }).catch((err) => console.warn("중복 출발일정 구글 캘린더 삭제 실패:", err));
+            }
           }
-        }
 
-        // 3. 메인 출발 일정 구글 캘린더 업데이트 전송
-        try {
-          if ((updatedTravel.id || "").startsWith("travel_")) {
+          // 3. 메인 출발 일정 구글 캘린더 업데이트 전송
+          try {
+            if ((updatedTravel.id || "").startsWith("travel_")) {
+              const res = await fetch("/api/calendar/events", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ items: [updatedTravel] }),
+              });
+              const data = await res.json();
+              if (data.success && data.items && data.items[0]) {
+                const savedTravel: LectureItem = {
+                  ...updatedTravel,
+                  ...data.items[0],
+                  isTravelItem: true,
+                  isLecture: false,
+                  relatedLectureId: targetItem.id,
+                };
+                const latest = lecturesRef.current;
+                const lecStillActive = latest.some((it) => it.id === targetItem.id && it.isLecture && !it.isTravelItem);
+                if (lecStillActive) {
+                  saveToLocal(
+                    latest
+                      .filter((it) => !duplicateIds.has(it.id))
+                      .map((it) => (it.id === updatedTravel.id ? savedTravel : it))
+                  );
+                } else if (savedTravel.id && !savedTravel.id.startsWith("travel_")) {
+                  fetch(`/api/calendar/events?id=${encodeURIComponent(savedTravel.id)}`, {
+                    method: "DELETE",
+                  }).catch(() => {});
+                }
+              }
+            } else {
+              await fetch("/api/calendar/events", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ item: updatedTravel }),
+              });
+            }
+          } catch (err) {
+            console.warn("기존 출발일정 구글 캘린더 수정 실패:", err);
+          }
+        } else {
+          // 기존 출발 일정이 없으면 신규 회색 출발 일정 생성 및 기록
+          const newTravelItem = createTravelScheduleItem(targetItem, effectiveOrigin, savedRules);
+          nextList = [newTravelItem, ...nextList];
+          saveToLocal(nextList);
+
+          try {
             const res = await fetch("/api/calendar/events", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ items: [updatedTravel] }),
+              body: JSON.stringify({ items: [newTravelItem] }),
             });
             const data = await res.json();
             if (data.success && data.items && data.items[0]) {
               const savedTravel: LectureItem = {
-                ...updatedTravel,
+                ...newTravelItem,
                 ...data.items[0],
                 isTravelItem: true,
                 isLecture: false,
                 relatedLectureId: targetItem.id,
               };
+              // 임시 travel_ ID를 실제 구글 캘린더 이벤트 ID로 교체하여 추후 강의OFF/삭제 시 삭제 가능하도록 보장
               const latest = lecturesRef.current;
-              const stillExists = latest.some((it) => it.id === updatedTravel.id);
-              if (stillExists) {
-                saveToLocal(
-                  latest
-                    .filter((it) => !duplicateIds.has(it.id))
-                    .map((it) => (it.id === updatedTravel.id ? savedTravel : it))
-                );
+              const lecStillActive = latest.some((it) => it.id === targetItem.id && it.isLecture && !it.isTravelItem);
+              if (lecStillActive) {
+                saveToLocal(latest.map((it) => (it.id === newTravelItem.id ? savedTravel : it)));
               } else if (savedTravel.id && !savedTravel.id.startsWith("travel_")) {
+                // 생성 도중 사용자가 강의ON을 해제하거나 삭제한 경우 구글 캘린더에서도 즉시 삭제
                 fetch(`/api/calendar/events?id=${encodeURIComponent(savedTravel.id)}`, {
                   method: "DELETE",
                 }).catch(() => {});
               }
             }
-          } else {
-            await fetch("/api/calendar/events", {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ item: updatedTravel }),
-            });
+          } catch (err) {
+            console.warn("신규 출발일정 구글 캘린더 등록 실패:", err);
           }
-        } catch (err) {
-          console.warn("기존 출발일정 구글 캘린더 수정 실패:", err);
         }
-      } else {
-        // 기존 출발 일정이 없으면 신규 회색 출발 일정 생성 및 기록
-        const newTravelItem = createTravelScheduleItem(targetItem, effectiveOrigin, savedRules);
-        nextList = [newTravelItem, ...nextList];
-        saveToLocal(nextList);
-
-        try {
-          const res = await fetch("/api/calendar/events", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ items: [newTravelItem] }),
-          });
-          const data = await res.json();
-          if (data.success && data.items && data.items[0]) {
-            const savedTravel: LectureItem = {
-              ...newTravelItem,
-              ...data.items[0],
-              isTravelItem: true,
-              isLecture: false,
-              relatedLectureId: targetItem.id,
-            };
-            // 임시 travel_ ID를 실제 구글 캘린더 이벤트 ID로 교체하여 추후 강의OFF 시 삭제 가능하도록 보장
-            const latest = lecturesRef.current;
-            const stillExists = latest.some((it) => it.id === newTravelItem.id);
-            if (stillExists) {
-              saveToLocal(latest.map((it) => (it.id === newTravelItem.id ? savedTravel : it)));
-            } else if (savedTravel.id && !savedTravel.id.startsWith("travel_")) {
-              // 생성 도중 사용자가 강의ON을 해제한 경우 구글 캘린더에서도 즉시 삭제
-              fetch(`/api/calendar/events?id=${encodeURIComponent(savedTravel.id)}`, {
-                method: "DELETE",
-              }).catch(() => {});
-            }
-          }
-        } catch (err) {
-          console.warn("신규 출발일정 구글 캘린더 등록 실패:", err);
-        }
+      } finally {
+        inFlightTravelSyncIdsRef.current.delete(targetItem.id);
       }
     } else if (!targetItem.isLecture) {
       // 2. '강의ON'이 해제(일반OFF)된 경우 -> 연관되어 있던 출발시간 일정표를 즉시 삭제!
@@ -1645,13 +1669,34 @@ export default function HomePage() {
     // 본 일정 구글 캘린더 저장 (신규 생성이 아닌 기존 일정인 경우 PATCH)
     if (!isNewItem) {
       try {
-        await fetch("/api/calendar/events", {
+        const patchRes = await fetch("/api/calendar/events", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ item: targetItem }),
         });
+        const patchData = await patchRes.json();
+        if (patchData.success && patchData.item?.updatedAt) {
+          const serverUpdatedAt = patchData.item.updatedAt;
+          const latest = lecturesRef.current;
+          saveToLocal(
+            latest.map((it) => {
+              if (it.id === targetItem.id) {
+                const updatedObj = { ...it, updatedAt: serverUpdatedAt };
+                delete (updatedObj as any).pendingLocalSync;
+                return updatedObj;
+              }
+              return it;
+            })
+          );
+        }
       } catch (e) {
         console.warn("본 강의 구글 캘린더 저장 실패:", e);
+        const latest = lecturesRef.current;
+        saveToLocal(
+          latest.map((it) =>
+            it.id === targetItem.id ? ({ ...it, pendingLocalSync: true } as LectureItem) : it
+          )
+        );
       }
     }
   };
@@ -1660,31 +1705,35 @@ export default function HomePage() {
    * 단일 일정 삭제 (구글 캘린더 동기 삭제 및 연관 출발 일정 정리)
    */
   const handleDeleteLecture = async (item: LectureItem) => {
+    const currentList = lecturesRef.current && lecturesRef.current.length > 0 ? lecturesRef.current : lectures;
+
     // 삭제 전 현재 상태를 버전 스냅샷으로 자동 백업
-    if (lecturesRef.current && lecturesRef.current.length > 0) {
-      saveVersionSnapshot(`일정 삭제 전: ${item.summary || "일정"}`, "delete", lecturesRef.current, currentYM);
+    if (currentList.length > 0) {
+      saveVersionSnapshot(`일정 삭제 전: ${item.summary || "일정"}`, "delete", currentList, currentYM);
     }
 
-    const relatedTravels = lectures.filter((it) => isRelatedTravelEvent(it, item));
+    const relatedTravels = currentList.filter((it) => isRelatedTravelEvent(it, item));
     const relatedIds = new Set(relatedTravels.map((t) => t.id));
 
-    // 1. 상태 및 로컬 스토리지에서 삭제
-    const nextList = lectures.filter((it) => it.id !== item.id && !relatedIds.has(it.id));
+    // 1. 상태 및 로컬 스토리지에서 삭제 (saveToLocal 내부에서 잔여 출발일정 추가 검증 및 정리)
+    const nextList = currentList.filter((it) => it.id !== item.id && !relatedIds.has(it.id));
     saveToLocal(nextList);
 
     // 2. 구글 캘린더 API 호출 (DELETE)
     try {
-      const res = await fetch(`/api/calendar/events?id=${encodeURIComponent(item.id)}`, {
-        method: "DELETE",
-      });
-      const data = await res.json();
-      if (!data.success) {
-        throw new Error(data.message || "구글 캘린더 삭제 실패");
+      if (item.id && !item.id.startsWith("travel_") && !item.id.startsWith("local_") && !item.id.startsWith("new_")) {
+        const res = await fetch(`/api/calendar/events?id=${encodeURIComponent(item.id)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (!data.success) {
+          throw new Error(data.message || "구글 캘린더 삭제 실패");
+        }
       }
 
       // 연관된 출발 일정이 구글 캘린더에 별도로 있을 경우 함께 삭제
       for (const relatedTravel of relatedTravels) {
-        if (relatedTravel.id && !relatedTravel.id.startsWith("travel_")) {
+        if (relatedTravel.id && !relatedTravel.id.startsWith("travel_") && !relatedTravel.id.startsWith("local_")) {
           fetch(`/api/calendar/events?id=${encodeURIComponent(relatedTravel.id)}`, {
             method: "DELETE",
           }).catch((err) => console.warn("연관 출발일정 삭제 실패:", err));
@@ -1708,15 +1757,18 @@ export default function HomePage() {
 
   const handleBatchImport = async (rawItems: Partial<LectureItem>[]) => {
     try {
+      // 연속강의(10~20분 차이)가 남아있을 경우 1개의 긴 일정으로 병합 보장
+      const mergedRawItems = mergeConsecutiveLectures(rawItems, { maxGapMinutes: 30 });
+
       // 일괄 추가 전 현재 상태를 버전 스냅샷으로 자동 백업
       if (lecturesRef.current && lecturesRef.current.length > 0) {
-        saveVersionSnapshot(`일정 일괄 추가 전 백업 (${rawItems.length}건)`, "batch_import", lecturesRef.current, currentYM);
+        saveVersionSnapshot(`일정 일괄 추가 전 백업 (${mergedRawItems.length}건)`, "batch_import", lecturesRef.current, currentYM);
       }
 
       const currentBufferRules = getSavedArrivalBufferRules();
       const lecturesToCreate: Partial<LectureItem>[] = [];
 
-      for (const it of rawItems) {
+      for (const it of mergedRawItems) {
         const parsedStart = it.startDateTime ? new Date(it.startDateTime) : new Date();
         const safeStart = isNaN(parsedStart.getTime()) ? new Date() : parsedStart;
         const parsedEnd = it.endDateTime ? new Date(it.endDateTime) : new Date(safeStart.getTime() + 3600000);
@@ -1821,9 +1873,39 @@ export default function HomePage() {
           ? travelData.items
           : travelItemsToCreate;
 
-      const nextList = [...savedTravels, ...savedLectures, ...lectures];
+      // 만약 기존 캘린더에 동일한 날짜·동일한 기관의 겹치는(분할 등록되어 있던) 구버전 강의가 있었다면 자동 대체 정리
+      const obsoleteIds = new Set<string>();
+      for (const savedLec of savedLectures) {
+        const sStart = new Date(savedLec.startDateTime).getTime();
+        const sEnd = new Date(savedLec.endDateTime).getTime();
+        const sOrg = resolveShortLocationName((savedLec.organization || "").trim()).replace(/\s+/g, "");
+        if (isNaN(sStart) || isNaN(sEnd)) continue;
+
+        for (const oldItem of lectures) {
+          if (oldItem.isTravelItem || !oldItem.isLecture || oldItem.id === savedLec.id) continue;
+          const oStart = new Date(oldItem.startDateTime).getTime();
+          const oEnd = new Date(oldItem.endDateTime).getTime();
+          const oOrg = resolveShortLocationName((oldItem.organization || "").trim()).replace(/\s+/g, "");
+          if (isNaN(oStart) || isNaN(oEnd)) continue;
+
+          if (sOrg && oOrg && sOrg === oOrg && oStart < sEnd && oEnd > sStart) {
+            obsoleteIds.add(oldItem.id);
+            if (oldItem.id && !oldItem.id.startsWith("lec_") && !oldItem.id.startsWith("local_") && !oldItem.id.startsWith("new_")) {
+              fetch(`/api/calendar/events?id=${encodeURIComponent(oldItem.id)}`, {
+                method: "DELETE",
+              }).catch(() => {});
+            }
+          }
+        }
+      }
+
+      const cleanedOldLectures = lectures.filter(
+        (it) => !obsoleteIds.has(it.id) && !(it.relatedLectureId && obsoleteIds.has(it.relatedLectureId))
+      );
+
+      const nextList = [...savedTravels, ...savedLectures, ...cleanedOldLectures];
       saveToLocal(nextList);
-      alert(`총 ${rawItems.length}건의 강의와 출발 일정이 구글 캘린더에 성공적으로 등록되었습니다.`);
+      alert(`총 ${savedLectures.length}건의 강의와 출발 일정이 구글 캘린더에 성공적으로 등록되었습니다.`);
     } catch (e: any) {
       alert("일괄 등록 중 오류가 발생했습니다: " + (e?.message || e));
     }
@@ -2084,7 +2166,7 @@ export default function HomePage() {
           onOpenVersionHistory={() => setIsVersionModalOpen(true)}
           originAddress={originAddress}
         />
-        <div className="max-w-7xl mx-auto px-4 lg:px-8 pb-2 pt-0.5 border-t border-slate-100">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8 pb-1.5 sm:pb-2 pt-0.5 border-t border-slate-100">
           <MonthNavigator
             currentDate={currentDate}
             viewMode={viewMode}
@@ -2101,8 +2183,143 @@ export default function HomePage() {
             }
           />
         </div>
-        {/* 필터 탭 및 새 강의 등록 바 (상단 영역에 함께 고정) */}
-        <div className="max-w-7xl mx-auto px-4 lg:px-8 pb-2.5 pt-1.5 border-t border-slate-100/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+
+        {/* 📱 모바일 전용 컴팩트 툴바 (스마트폰 화면 가림 방지용 접이식 바) */}
+        <div className="sm:hidden px-2.5 pb-1.5 pt-1 border-t border-slate-100/80 space-y-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <FilterTabs
+              currentDate={currentDate}
+              onPrevMonth={handlePrevMonth}
+              onNextMonth={handleNextMonth}
+              onResetToday={() => setCurrentDate(new Date())}
+              paidCount={stats.paidCount}
+              totalCount={stats.totalCount}
+              onOpenStats={() => setIsStatsModalOpen(true)}
+            />
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsMobileToolsOpen((prev) => !prev)}
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                  isMobileToolsOpen || monthlyLectureOnly || searchQuery
+                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                    : "bg-slate-100 text-slate-700 border-slate-200/80"
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>도구</span>
+                {isMobileToolsOpen ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+
+              <button
+                onClick={() => {
+                  const newItem: LectureItem = {
+                    id: "new_" + Date.now(),
+                    summary: "",
+                    startDateTime: new Date().toISOString(),
+                    endDateTime: new Date(Date.now() + 3600000).toISOString(),
+                    organization: "",
+                    orgAddress: "",
+                    contactPerson: "",
+                    contactPhone1: "",
+                    contactPhone2: "",
+                    visitLocation: "",
+                    lectureLocation: "",
+                    fee: 0,
+                    parking: "",
+                    supplies: "",
+                    notes: "",
+                    isCompleted: false,
+                    isPaid: false,
+                    colorPresetId: "blue-modern",
+                    isLecture: true,
+                    hasTravelEvent: true,
+                    travelMinutes: 45,
+                  };
+                  setSelectedLecture(newItem);
+                  setIsDetailModalOpen(true);
+                }}
+                className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-white bg-blue-600 active:scale-95 transition-all shrink-0 shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>등록</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 모바일에서 [도구 ▾] 버튼을 눌렀을 때만 펼쳐지는 확장 패널 */}
+          {isMobileToolsOpen && (
+            <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2 animate-in fade-in duration-150">
+              <ScheduleSearchBar
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                lectures={lectures}
+                onSelectLecture={(item) => {
+                  const itemDate = new Date(item.startDateTime);
+                  if (!isNaN(itemDate.getTime())) {
+                    setCurrentDate(itemDate);
+                  }
+                  setSelectedLecture(item);
+                  setIsDetailModalOpen(true);
+                  setIsMobileToolsOpen(false);
+                }}
+              />
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <label
+                  className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer select-none transition-all ${
+                    monthlyLectureOnly
+                      ? "bg-blue-600 text-white border-blue-600"
+                      : "bg-white text-slate-700 border-slate-200"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={monthlyLectureOnly}
+                    onChange={(e) => handleToggleMonthlyLectureOnly(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded accent-blue-600"
+                  />
+                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                  <span>강의만 보기</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={handleBatchRecalculateTmap}
+                  disabled={isBatchCalculatingTmap}
+                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-700 bg-white border border-blue-300 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
+                  <span>T맵 출발시간 계산</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleBatchAutoParseAll}
+                  disabled={isBatchParsing}
+                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-indigo-700 bg-white border border-indigo-300 disabled:opacity-50"
+                >
+                  <Sparkles className={`w-3.5 h-3.5 text-indigo-600 ${isBatchParsing ? "animate-spin" : ""}`} />
+                  <span>전체 자동 파싱</span>
+                </button>
+
+                <ImageParserDropzone
+                  onParsed={handleImageParsed}
+                  geminiApiKey={geminiApiKey}
+                  compact
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 💻 PC 데스크톱 전용 필터 탭 및 새 강의 등록 바 (sm 이상에서 기존과 100% 동일하게 표시) */}
+        <div className="hidden sm:flex max-w-7xl mx-auto px-4 lg:px-8 pb-2.5 pt-1.5 border-t border-slate-100/80 flex-row items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <FilterTabs
               currentDate={currentDate}
@@ -2234,7 +2451,7 @@ export default function HomePage() {
         )}
       </div>
 
-      <main className="max-w-7xl mx-auto px-4 lg:px-8 pt-4 space-y-5">
+      <main className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 pt-2 sm:pt-4 space-y-3 sm:space-y-5">
 
         {/* 주간 캘린더 또는 월간 캘린더 표시 */}
         {viewMode === "week" ? (

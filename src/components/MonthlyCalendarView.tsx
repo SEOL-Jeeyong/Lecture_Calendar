@@ -70,8 +70,6 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   const weeksCount = Math.ceil(calendarDays.length / 7);
 
   // 시작 시간 순으로 정렬된 유효 일정 목록
-  // - 월간 캘린더에서는 출발 일정표(🚗)를 필수적으로 제외
-  // - '강의 일정만 보기(onlyLectures)' 체크 시 강의 일정(isLecture)만 필터링
   const sortedLectures = useMemo(() => {
     return [...(lectures || [])]
       .filter((it) => {
@@ -94,7 +92,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
         {WEEKDAYS.map((dayName, idx) => (
           <div
             key={dayName}
-            className={`py-2.5 text-center text-xs font-extrabold border-r last:border-r-0 border-slate-200 ${
+            className={`py-2 sm:py-2.5 text-center text-xs font-extrabold border-r last:border-r-0 border-slate-200 ${
               idx === 0
                 ? "text-rose-500"
                 : idx === 6
@@ -107,11 +105,11 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
         ))}
       </div>
 
-      {/* 2. 월간 날짜 그리드 */}
+      {/* 2. 월간 날짜 그리드 (7열 고정 너비 보장) */}
       <div
-        className="grid grid-cols-7"
+        className="grid grid-cols-[repeat(7,minmax(0,1fr))]"
         style={{
-          gridTemplateRows: `repeat(${weeksCount}, minmax(135px, auto))`,
+          gridTemplateRows: `repeat(${weeksCount}, minmax(105px, auto))`,
         }}
       >
         {calendarDays.map((day, idx) => {
@@ -128,7 +126,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
           return (
             <div
               key={idx}
-              className={`min-h-[135px] p-1.5 border-b border-r last:border-r-0 border-slate-200/80 flex flex-col transition-colors ${
+              className={`min-h-[105px] sm:min-h-[135px] p-0.5 sm:p-1.5 border-b border-r last:border-r-0 border-slate-200/80 flex flex-col min-w-0 transition-colors ${
                 (idx + 1) % 7 === 0 ? "border-r-0" : ""
               } ${
                 isCurrentMonth
@@ -139,9 +137,9 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
               }`}
             >
               {/* 날짜 숫자 헤더 */}
-              <div className="flex items-center justify-between px-1 mb-1">
+              <div className="flex items-center justify-between px-0.5 sm:px-1 mb-0.5 sm:mb-1">
                 <span
-                  className={`text-xs font-extrabold inline-flex items-center justify-center w-6 h-6 rounded-full ${
+                  className={`text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 rounded-full ${
                     isCurrentToday
                       ? "bg-blue-600 text-white shadow-xs"
                       : !isCurrentMonth
@@ -157,14 +155,14 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                 </span>
 
                 {dayEvents.length > 0 && (
-                  <span className="text-[10px] font-bold text-slate-400">
+                  <span className="hidden sm:inline text-[10px] font-bold text-slate-400">
                     {dayEvents.length}건
                   </span>
                 )}
               </div>
 
               {/* 해당 날짜의 일정 목록 */}
-              <div className="space-y-1 flex-1 overflow-y-auto max-h-[160px] pr-0.5 scrollbar-thin">
+              <div className="space-y-0.5 sm:space-y-1 flex-1 overflow-y-auto max-h-[140px] sm:max-h-[160px] pr-0 sm:pr-0.5 scrollbar-thin">
                 {dayEvents.map((item) => {
                   const colors = resolveEventColors(item);
                   const sDate = parseSafeDate(item.startDateTime);
@@ -185,20 +183,20 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                         borderColor: colors.border,
                       }}
                       title={`${item.summary}${startTimeStr ? ` (${startTimeStr})` : ""}`}
-                      className="px-1.5 py-1 rounded-md text-[11px] leading-tight cursor-pointer shadow-2xs hover:brightness-105 transition-all select-none border font-bold"
+                      className="px-1 sm:px-1.5 py-0.5 sm:py-1 rounded sm:rounded-md text-[10px] sm:text-[11px] leading-tight cursor-pointer shadow-2xs hover:brightness-105 transition-all select-none border font-bold"
                     >
-                      <div className="flex items-start gap-1">
+                      <div className="flex items-start gap-0.5 sm:gap-1 min-w-0">
                         {item.isLecture ? (
-                          <GraduationCap className="w-3 h-3 shrink-0 mt-0.5 opacity-95" />
+                          <GraduationCap className="hidden sm:block w-3 h-3 shrink-0 mt-0.5 opacity-95" />
                         ) : null}
 
                         <div className="min-w-0 flex-1">
                           {startTimeStr && (
-                            <span className="font-extrabold opacity-90 mr-1">
+                            <span className="hidden sm:inline font-extrabold opacity-90 mr-1">
                               {startTimeStr}
                             </span>
                           )}
-                          <span className="whitespace-pre-line break-words font-bold">
+                          <span className="whitespace-pre-line break-all sm:break-words font-bold line-clamp-2 sm:line-clamp-none">
                             {item.summary || item.organization || "일정"}
                           </span>
                         </div>

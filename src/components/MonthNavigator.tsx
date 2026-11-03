@@ -35,72 +35,74 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
   const weekRangeText = `${format(weekStart, "M.d", { locale: ko })} ~ ${format(weekEnd, "M.d", { locale: ko })}`;
 
   return (
-    <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 bg-white rounded-xl px-4 py-2 border border-slate-200/80 shadow-xs">
+    <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 sm:gap-3 bg-white rounded-xl px-2.5 sm:px-4 py-1.5 sm:py-2 border border-slate-200/80 shadow-xs">
       {/* 1. 좌측 영역: 날짜 제목 및 주간 범위 */}
-      <div className="flex items-center space-x-2.5 shrink-0">
-        <div className="flex items-center space-x-2">
-          <CalIcon className="w-5 h-5 text-blue-600" />
-          <h2 suppressHydrationWarning className="text-base sm:text-lg font-bold text-slate-800 tracking-tight whitespace-nowrap">
+      <div className="flex items-center space-x-1.5 sm:space-x-2.5 shrink-0">
+        <div className="flex items-center space-x-1.5 sm:space-x-2">
+          <CalIcon className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 shrink-0" />
+          <h2 suppressHydrationWarning className="text-sm sm:text-lg font-bold text-slate-800 tracking-tight whitespace-nowrap">
             {year}년 {month}월
           </h2>
         </div>
         {viewMode === "week" && (
-          <span suppressHydrationWarning className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-100 whitespace-nowrap">
-            주간: {weekRangeText}
+          <span suppressHydrationWarning className="text-[11px] sm:text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100 whitespace-nowrap">
+            {weekRangeText}
           </span>
         )}
       </div>
 
       {/* 2. 중앙 영역: 뷰 모드 토글(주간 캘린더/월간 캘린더), 오늘 버튼, 이전/다음 화살표 */}
-      <div className="flex items-center justify-center space-x-2 shrink-0 mx-auto">
+      <div className="flex items-center justify-between sm:justify-center gap-1.5 sm:space-x-2 w-full sm:w-auto sm:mx-auto">
         {/* 주간 캘린더 vs 월간 캘린더 토글 */}
-        <div className="flex bg-slate-100 p-1 rounded-xl h-9 items-center text-xs font-semibold border border-slate-200/50">
+        <div className="flex bg-slate-100 p-0.5 sm:p-1 rounded-xl h-8 sm:h-9 items-center text-[11px] sm:text-xs font-semibold border border-slate-200/50">
           <button
             type="button"
             onClick={() => onChangeViewMode("week")}
-            className={`flex items-center space-x-1.5 px-3 h-full rounded-lg transition-all ${
+            className={`flex items-center space-x-1 px-2.5 sm:px-3 h-full rounded-lg transition-all whitespace-nowrap ${
               viewMode === "week"
                 ? "bg-white text-blue-600 shadow-xs font-bold"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            <CalendarRange className="w-4 h-4" />
-            <span>주간 캘린더</span>
+            <CalendarRange className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span>주간</span>
+            <span className="hidden sm:inline">캘린더</span>
           </button>
           <button
             type="button"
             onClick={() => onChangeViewMode("month")}
-            className={`flex items-center space-x-1.5 px-3 h-full rounded-lg transition-all ${
+            className={`flex items-center space-x-1 px-2.5 sm:px-3 h-full rounded-lg transition-all whitespace-nowrap ${
               viewMode === "month"
                 ? "bg-white text-blue-600 shadow-xs font-bold"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            <LayoutGrid className="w-4 h-4" />
-            <span>월간 캘린더</span>
+            <LayoutGrid className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <span>월간</span>
+            <span className="hidden sm:inline">캘린더</span>
           </button>
         </div>
 
-        {/* 오늘 버튼 */}
-        <button
-          onClick={onToday}
-          className="px-3.5 h-9 text-xs sm:text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all active:scale-95 border border-slate-200/50"
-        >
-          오늘
-        </button>
-
-        {/* 이전 / 다음 화살표 버튼 ('+ 새 강의 등록'과 동일한 파란색 배경 적용) */}
         <div className="flex items-center space-x-1">
+          {/* 오늘 버튼 */}
+          <button
+            onClick={onToday}
+            className="px-2.5 sm:px-3.5 h-8 sm:h-9 text-xs sm:text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all active:scale-95 border border-slate-200/50 whitespace-nowrap"
+          >
+            오늘
+          </button>
+
+          {/* 이전 / 다음 화살표 버튼 */}
           <button
             onClick={onPrev}
-            className="w-10 sm:w-11 h-9 flex items-center justify-center text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all active:scale-95 shadow-sm shadow-blue-500/20 group"
+            className="w-8 sm:w-11 h-8 sm:h-9 flex items-center justify-center text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all active:scale-95 shadow-sm shadow-blue-500/20 group"
             title={viewMode === "week" ? "이전 주" : "이전 달"}
           >
             <ChevronLeft className="w-4 h-4 stroke-[2.5] group-hover:-translate-x-0.5 transition-transform" />
           </button>
           <button
             onClick={onNext}
-            className="w-10 sm:w-11 h-9 flex items-center justify-center text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all active:scale-95 shadow-sm shadow-blue-500/20 group"
+            className="w-8 sm:w-11 h-8 sm:h-9 flex items-center justify-center text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all active:scale-95 shadow-sm shadow-blue-500/20 group"
             title={viewMode === "week" ? "다음 주" : "다음 달"}
           >
             <ChevronRight className="w-4 h-4 stroke-[2.5] group-hover:translate-x-0.5 transition-transform" />
@@ -108,9 +110,9 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
         </div>
       </div>
 
-      {/* 3. 우측 영역: 캡처 이미지 파싱 창 슬롯 */}
+      {/* 3. 우측 영역: 캡처 이미지 파싱 창 슬롯 (데스크톱에서 표시, 모바일은 접이식 도구함으로 이동) */}
       {rightAction && (
-        <div className="flex items-center justify-end shrink-0">
+        <div className="hidden sm:flex items-center justify-end shrink-0">
           {rightAction}
         </div>
       )}

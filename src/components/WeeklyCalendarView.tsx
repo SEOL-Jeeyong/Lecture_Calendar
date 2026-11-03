@@ -13,7 +13,7 @@ import {
   isValid,
 } from "date-fns";
 import { ko } from "date-fns/locale";
-import { Car, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Moon } from "lucide-react";
+import { Car, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Moon, Columns3, Grid } from "lucide-react";
 import {
   getSavedAutoDeletePassedTravel,
   getSavedTravelDeleteCriterion,
@@ -162,12 +162,15 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   onSelectLecture,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const horizontalScrollRef = useRef<HTMLDivElement>(null);
   const hasInitializedScrollRef = useRef<boolean>(false);
   // 초기값은 고정 기본값으로 설정하여 SSR과 클라이언트 간 Hydration Mismatch를 방지
   const [hourHeight, setHourHeight] = useState<number>(RESET_HOUR_HEIGHT);
   const [collapseDawn, setCollapseDawn] = useState<boolean>(true);
   const [isSettingsLoaded, setIsSettingsLoaded] = useState<boolean>(false);
   const [scrollbarWidth, setScrollbarWidth] = useState<number>(0);
+  // 모바일 전용 가로 폭 모드: true면 요일 칸을 넓게 펼쳐 좌우 스크롤(가독성 최우선), false면 7일 한 화면 압축
+  const [mobileWideMode, setMobileWideMode] = useState<boolean>(true);
 
   // 실시간 현재 시각 상태 (구글 캘린더 스타일 현재 시각 빨간선 표시용)
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
@@ -204,7 +207,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       if (observer) observer.disconnect();
       window.removeEventListener("resize", updateScrollbarWidth);
     };
-  }, [hourHeight, collapseDawn]);
+  }, [hourHeight, collapseDawn, mobileWideMode]);
 
   // 마운트 후 로컬스토리지에 저장된 사용자 선호 설정 복원
   useEffect(() => {
@@ -219,8 +222,19 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     if (savedDawn !== null) {
       setCollapseDawn(savedDawn === "true");
     }
+    const savedMobileWide = localStorage.getItem("calendar_mobile_wide_mode");
+    if (savedMobileWide !== null) {
+      setMobileWideMode(savedMobileWide === "true");
+    }
     setIsSettingsLoaded(true);
   }, []);
+
+  const handleToggleMobileWideMode = (nextVal: boolean) => {
+    setMobileWideMode(nextVal);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("calendar_mobile_wide_mode", String(nextVal));
+    }
+  };
 
   // 변경 시 로컬 스토리지 저장
   const handleUpdateHourHeight = (newHeight: number) => {
@@ -274,7 +288,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     }
   };
 
-  // 초기화 버튼 (사용자 지정 위치: 68% / 82px 및 오전 8시 위치로 복원)
+  // 초기화 버튼 (사용자 지정 위치: 95% / 114px 및 오전 8시 위치로 복원)
   const handleResetZoom = () => {
     handleUpdateHourHeight(RESET_HOUR_HEIGHT);
     const resetTop = getMorningScrollTop(RESET_HOUR_HEIGHT);
@@ -329,6 +343,16 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       }
     }
   }, [isSettingsLoaded, hourHeight, collapseDawn]);
+
+  // 모바일 넓게 보기(가로 스크롤) 모드일 때 오늘 요일이 화면 중앙에 오도록 자동 가로 스크롤
+  useEffect(() => {
+    if (!mobileWideMode || !horizontalScrollRef.current) return;
+    const todayIdx = weekDays.findIndex((d) => isToday(d));
+    if (todayIdx > 1) {
+      const targetLeft = Math.max(0, (todayIdx - 1) * 96);
+      horizontalScrollRef.current.scrollTo({ left: targetLeft, behavior: "smooth" });
+    }
+  }, [mobileWideMode, weekDays]);
 
   // 유효한 일정만 거르고, 종일 일정과 시간 지정 일정 분리 (지난 강의 출발 일정 실시간 렌더링 배제)
   const { allDayEvents, timedEvents } = useMemo(() => {
@@ -433,10 +457,87 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     return headerOffset + effectiveHours * hourHeight;
   };
 
+  // 그리드 템플릿 클래스: 모바일에서는 시간축을 38px로 줄이고 minmax(0,1fr)로 헤더/본문 열 너비를 100% 일치시킴
+  const gridColsClass =
+    "grid grid-cols-[38px_repeat(7,minmax(0,1fr))] sm:grid-cols-[64px_repeat(7,minmax(0,1fr))]";
+
   return (
-    <div className="flex items-start gap-2.5 sm:gap-3">
-      {/* 🔴 좌측 세로 줌 & 뷰 컨트롤 바 (사용자 지정 1, 2, 3 영역) */}
-      <div className="w-14 sm:w-16 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-2 flex flex-col items-center justify-between h-[850px] select-none shrink-0">
+    <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-2 sm:gap-3">
+      {/* 📱 모바일 전용 상단 초슬림 컨트롤 바 (스마트폰에서 좌측 64px 공간을 차지하지 않도록 상단 배치) */}
+      <div className="flex sm:hidden items-center justify-between gap-1.5 bg-white rounded-xl border border-slate-200/90 px-2.5 py-1.5 shadow-2xs select-none">
+        {/* 모바일 보기 방식 토글: 넓게(가로 스크롤) vs 7일 한눈에 */}
+        <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200/60 text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => handleToggleMobileWideMode(true)}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md transition-all ${
+              mobileWideMode
+                ? "bg-blue-600 text-white shadow-2xs"
+                : "text-slate-600"
+            }`}
+          >
+            <Columns3 className="w-3 h-3" />
+            <span>크게보기(좌우이동)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleMobileWideMode(false)}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md transition-all ${
+              !mobileWideMode
+                ? "bg-blue-600 text-white shadow-2xs"
+                : "text-slate-600"
+            }`}
+          >
+            <Grid className="w-3 h-3" />
+            <span>7일한눈에</span>
+          </button>
+        </div>
+
+        {/* 모바일 새벽접힘 & 줌 버튼 */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={handleToggleCollapseDawn}
+            className={`px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center gap-1 transition-all ${
+              collapseDawn
+                ? "bg-indigo-600 text-white border-indigo-700"
+                : "bg-slate-50 text-slate-600 border-slate-200"
+            }`}
+            title="0~6시 새벽 시간대 접기/펼치기"
+          >
+            <Moon className="w-3 h-3" />
+            <span>0~6시</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleUpdateHourHeight(hourHeight - 15)}
+            className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 border border-slate-200"
+            title="세로 축소"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleResetZoom}
+            className="px-1.5 h-6 rounded-lg bg-blue-50 text-blue-700 font-bold text-[10px] border border-blue-200"
+            title="기본 배율 복원"
+          >
+            {Math.round((hourHeight / DEFAULT_HOUR_HEIGHT) * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => handleUpdateHourHeight(hourHeight + 15)}
+            className="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 border border-slate-200"
+            title="세로 확대"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* 🔴 PC 데스크톱 전용 좌측 세로 줌 & 뷰 컨트롤 바 (sm 이상에서만 노출) */}
+      <div className="hidden sm:flex w-16 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-2 flex-col items-center justify-between h-[850px] select-none shrink-0">
         {/* 상단 컨트롤 영역: 1번 자리에 [자정~6시 접기/펼치기], 그 바로 밑에 [초기화] */}
         <div className="flex flex-col items-center gap-2 pt-1 w-full">
           {/* 1번 자리: 자정~오전6시 접기/펼치기 토글 버튼 */}
@@ -494,14 +595,14 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
           <button
             type="button"
             onClick={() => handleUpdateHourHeight(hourHeight + 15)}
-            className="w-10 sm:w-11 h-20 rounded-2xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex items-center justify-center transition-all active:scale-95 shadow-2xs group"
+            className="w-11 h-20 rounded-2xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex items-center justify-center transition-all active:scale-95 shadow-2xs group"
             title="확대 (+)"
           >
             <ZoomIn className="w-6 h-6 group-hover:scale-110 transition-transform stroke-[2.4]" />
           </button>
 
           {/* 세로 슬라이더 바: 기존 너비(10px) 대비 3배 크기(28~32px)로 확대 */}
-          <div className="h-52 sm:h-60 flex items-center justify-center relative my-1">
+          <div className="h-60 flex items-center justify-center relative my-1">
             <input
               type="range"
               min={MIN_HOUR_HEIGHT}
@@ -509,7 +610,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
               step={2}
               value={hourHeight}
               onChange={(e) => handleUpdateHourHeight(Number(e.target.value))}
-              className="h-44 sm:h-52 w-7 sm:w-8 accent-blue-600 cursor-pointer appearance-none bg-slate-200 hover:bg-slate-300 rounded-full transition-colors border border-slate-300/60 shadow-inner"
+              className="h-52 w-8 accent-blue-600 cursor-pointer appearance-none bg-slate-200 hover:bg-slate-300 rounded-full transition-colors border border-slate-300/60 shadow-inner"
               style={{
                 writingMode: "vertical-lr",
                 direction: "rtl",
@@ -522,7 +623,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
           <button
             type="button"
             onClick={() => handleUpdateHourHeight(hourHeight - 15)}
-            className="w-10 sm:w-11 h-20 rounded-2xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex items-center justify-center transition-all active:scale-95 shadow-2xs group"
+            className="w-11 h-20 rounded-2xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex items-center justify-center transition-all active:scale-95 shadow-2xs group"
             title="축소 (-)"
           >
             <ZoomOut className="w-6 h-6 group-hover:scale-110 transition-transform stroke-[2.4]" />
@@ -544,299 +645,306 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       </div>
 
       {/* 우측 주간 캘린더 타임테이블 */}
-      <div className="flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col h-[850px] min-w-0">
-      {/* 1. 상단 요일 & 날짜 헤더 (7열 - 한 줄 형식: 12(목), 13(금)) */}
-      <div className="flex border-b border-slate-200 bg-slate-50/95 sticky top-0 z-20">
-        <div className="flex-1 grid grid-cols-[64px_repeat(7,1fr)] min-w-0">
-          <div className="py-2.5 text-[11px] font-bold text-slate-400 flex items-center justify-center border-r border-slate-200">
-            GMT+9
-          </div>
+      <div
+        ref={horizontalScrollRef}
+        className="flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-x-auto sm:overflow-hidden flex flex-col h-[72vh] sm:h-[850px] min-w-0"
+      >
+        <div
+          className={`flex flex-col flex-1 min-h-0 ${
+            mobileWideMode ? "min-w-[680px] sm:min-w-0" : "min-w-0"
+          }`}
+        >
+          {/* 1. 상단 요일 & 날짜 헤더 (7열 정렬 고정) */}
+          <div className="flex border-b border-slate-200 bg-slate-50/95 sticky top-0 z-20">
+            <div className={`flex-1 ${gridColsClass} min-w-0`}>
+              <div className="py-1.5 sm:py-2.5 text-[9px] sm:text-[11px] font-bold text-slate-400 flex items-center justify-center border-r border-slate-200">
+                <span className="hidden sm:inline">GMT+9</span>
+                <span className="sm:hidden">시간</span>
+              </div>
 
-          {weekDays.map((day, idx) => {
-            const isCurrentToday = isToday(day);
-            const dayName = format(day, "E", { locale: ko });
-            const dayNumber = format(day, "d");
+              {weekDays.map((day, idx) => {
+                const isCurrentToday = isToday(day);
+                const dayName = format(day, "E", { locale: ko });
+                const dayNumber = format(day, "d");
 
-            return (
-              <div
-                key={idx}
-                className={`py-2 px-1 text-center border-r border-slate-200 flex items-center justify-center ${
-                  isCurrentToday ? "bg-blue-50/70" : ""
-                }`}
-              >
-                <div
-                  className={`inline-flex items-center justify-center px-3 py-1 rounded-full text-base sm:text-lg font-black transition-colors ${
-                    isCurrentToday
-                      ? "bg-blue-600 text-white shadow-xs"
-                      : idx === 0
-                      ? "text-rose-600"
-                      : idx === 6
-                      ? "text-blue-600"
-                      : "text-slate-800"
-                  }`}
-                >
-                  <span>{dayNumber}</span>
-                  <span
-                    className={`text-xs sm:text-sm ml-1 font-bold ${
-                      isCurrentToday
-                        ? "text-blue-100"
-                        : idx === 0
-                        ? "text-rose-500"
-                        : idx === 6
-                        ? "text-blue-500"
-                        : "text-slate-500"
+                return (
+                  <div
+                    key={idx}
+                    className={`py-1.5 sm:py-2 px-0.5 sm:px-1 text-center border-r border-slate-200 flex items-center justify-center min-w-0 ${
+                      isCurrentToday ? "bg-blue-50/70" : ""
                     }`}
                   >
-                    ({dayName})
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {/* 오른쪽 스크롤바 여백: 스크롤bar가 표 오른쪽으로 튀어나와 날짜 세로줄과 일정표 세로줄이 완벽히 일치하도록 보정 */}
-        {scrollbarWidth > 0 && (
-          <div
-            style={{ width: `${scrollbarWidth}px` }}
-            className="shrink-0 bg-slate-50/95"
-          />
-        )}
-      </div>
-
-      {/* 2. 종일 일정 섹션 (주간 이동 시 타임테이블 상단 위치가 흔들리지 않도록 고정 높이 유지) */}
-      <div className="flex border-b border-slate-200 bg-slate-50/40 text-xs">
-        <div className="flex-1 grid grid-cols-[64px_repeat(7,1fr)] min-w-0">
-          <div className="p-2 text-[10px] font-bold text-slate-400 text-center border-r border-slate-200 flex items-center justify-center">
-            종일
-          </div>
-          {weekDays.map((day, dIdx) => {
-            const dayEvents = allDayEvents.filter((e) => {
-              const d = parseSafeDate(e.startDateTime);
-              return d ? isSameDay(d, day) : false;
-            });
-            return (
-              <div
-                key={dIdx}
-                className="p-1 border-r border-slate-200 space-y-1 min-h-[38px]"
-              >
-                {dayEvents.map((ev) => {
-                  const colors = resolveEventColors(ev);
-                  return (
                     <div
-                      key={ev.id}
-                      onClick={() => onSelectLecture(ev)}
-                      style={{
-                        backgroundColor: colors.bg,
-                        color: colors.text,
-                      }}
-                      className="px-2.5 py-1 rounded-md font-bold text-[11px] truncate cursor-pointer shadow-xs hover:brightness-105 transition-all"
-                    >
-                      {ev.summary}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-        {/* 오른쪽 스크롤바 여백 */}
-        {scrollbarWidth > 0 && (
-          <div
-            style={{ width: `${scrollbarWidth}px` }}
-            className="shrink-0 bg-slate-50/40"
-          />
-        )}
-      </div>
-
-      {/* 3. 24시간 타임테이블 스크롤 영역 (세로 2배 확대: 1시간 = 120px) */}
-      <div
-        ref={scrollContainerRef}
-        onScroll={handleScroll}
-        className="flex-1 overflow-y-auto relative scrollbar-thin scrollbar-thumb-slate-200"
-      >
-        <div className="grid grid-cols-[64px_repeat(7,1fr)] relative">
-          {/* 시간축 라벨 열 */}
-          <div className="border-r border-slate-200 bg-white select-none">
-            {collapseDawn && (
-              <button
-                type="button"
-                onClick={handleToggleCollapseDawn}
-                title="자정~오전6시 펼치기"
-                className="w-full h-7 bg-slate-100 hover:bg-slate-200 border-b border-slate-200/80 flex items-center justify-center text-[10px] font-bold text-slate-500 hover:text-indigo-600 transition-colors"
-              >
-                0~6시 ↕
-              </button>
-            )}
-            {displayedHours.map((hour) => {
-              const displayHour = `${String(hour).padStart(2, "0")}시`;
-
-              return (
-                <div
-                  key={hour}
-                  style={{ height: `${hourHeight}px` }}
-                  className="relative border-b border-slate-200/80 flex justify-end pr-2.5 pt-1.5"
-                >
-                  {/* 시간 라벨: 가로선과 겹치지 않도록 상단 여백 및 배경 처리 */}
-                  <span className="text-xs sm:text-sm font-extrabold text-slate-700 select-none tracking-tight bg-white">
-                    {displayHour}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* 7개 요일 타임 슬롯 열 */}
-          {weekDays.map((day, dayIndex) => {
-            const isCurrentToday = isToday(day);
-            const dayEvents = timedEvents.filter((item) => {
-              const d = parseSafeDate(item.startDateTime);
-              return d ? isSameDay(d, day) : false;
-            });
-
-            return (
-              <div
-                key={dayIndex}
-                className="relative border-r border-slate-200/80 bg-white"
-              >
-                {collapseDawn && (
-                  <div
-                    onClick={handleToggleCollapseDawn}
-                    title="클릭 시 자정~오전6시 펼치기"
-                    className="h-7 bg-slate-50/80 hover:bg-indigo-50/60 border-b border-slate-200/80 flex items-center justify-center cursor-pointer transition-colors group"
-                  >
-                    <span className="text-[10px] font-semibold text-slate-400 group-hover:text-indigo-600 tracking-wider">
-                      ··· 자정~오전6시 접힘 ···
-                    </span>
-                  </div>
-                )}
-                {displayedHours.map((h) => (
-                  <div
-                    key={h}
-                    style={{ height: `${hourHeight}px` }}
-                    className="border-b border-slate-200/80 relative pointer-events-none"
-                  >
-                    <div className="absolute top-1/2 left-0 right-0 border-b border-dashed border-slate-100" />
-                  </div>
-                ))}
-
-                {/* 해당 요일의 일정 블록들 렌더링 (시간 중첩 시 가로 N등분 분할) */}
-                {layoutDayEvents(dayEvents, calculatePosition).map((posEvent) => {
-                  const item = posEvent.item;
-                  const isTravelBlock = posEvent.isTravelBlock;
-                  const isMultiColumn = posEvent.totalColumns > 1;
-
-                  const colors = resolveEventColors(item);
-
-                  const sDate = parseSafeDate(item.startDateTime) || new Date();
-                  const eDate = parseSafeDate(item.endDateTime);
-
-                  const startTimeFormatted = format(sDate, "HH:mm");
-                  const endTimeFormatted = eDate ? format(eDate, "HH:mm") : "";
-                  const endTimeFullFormatted = eDate ? format(eDate, "HH:mm") : "";
-
-                  // 구글 캘린더 스타일 가로 N등분 분할 위치 계산
-                  const colWidthPercent = 100 / posEvent.totalColumns;
-                  const leftPercent = posEvent.colIndex * colWidthPercent;
-                  const leftStyle = isMultiColumn ? `calc(${leftPercent}% + 2px)` : "4px";
-                  const widthStyle = isMultiColumn
-                    ? `calc(${colWidthPercent}% - 4px)`
-                    : "calc(100% - 8px)";
-
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => onSelectLecture(item)}
-                      style={{
-                        top: `${posEvent.top}px`,
-                        height: `${posEvent.height}px`,
-                        left: leftStyle,
-                        width: widthStyle,
-                        backgroundColor: colors.bg,
-                        color: colors.text,
-                        borderColor: colors.border,
-                      }}
-                      className={`absolute rounded-xl cursor-pointer shadow-sm hover:shadow-lg transition-all select-none overflow-hidden z-10 hover:z-30 border ${
-                        isTravelBlock
-                          ? "px-2 py-1.5 border-dashed opacity-95 ring-1 ring-slate-400 flex flex-col justify-start gap-0.5 min-h-[50px]"
-                          : isMultiColumn
-                          ? "p-1.5 sm:p-2"
-                          : "p-2"
+                      className={`inline-flex flex-col sm:flex-row items-center justify-center px-1.5 sm:px-3 py-0.5 sm:py-1 rounded-xl sm:rounded-full text-xs sm:text-lg font-black transition-colors leading-tight ${
+                        isCurrentToday
+                          ? "bg-blue-600 text-white shadow-xs"
+                          : idx === 0
+                          ? "text-rose-600"
+                          : idx === 6
+                          ? "text-blue-600"
+                          : "text-slate-800"
                       }`}
-                      title={`${item.summary} (${startTimeFormatted} ~ ${endTimeFullFormatted})`}
                     >
-                      {isTravelBlock ? (
-                        <>
-                          {/* 1줄: (자동차아이콘) */}
-                          <div className="flex items-center">
-                            <Car className="w-3.5 h-3.5 text-white shrink-0" />
-                          </div>
-                          {/* 2줄: 출발시간 */}
-                          <div className="text-[10px] sm:text-[11px] font-extrabold leading-tight truncate whitespace-nowrap">
-                            {startTimeFormatted}
-                          </div>
-                          {/* 3줄: 도착시간 */}
-                          <div className="text-[10px] sm:text-[11px] font-extrabold leading-tight truncate whitespace-nowrap opacity-95">
-                            {endTimeFullFormatted}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="flex items-start space-x-1.5 mb-1">
-                            {item.isLecture ? (
-                              <div className="p-0.5 bg-black/20 rounded mt-0.5 shrink-0">
-                                <GraduationCap className="w-3.5 h-3.5 text-white shrink-0" />
-                              </div>
-                            ) : null}
-                            <span
-                              className={`font-black whitespace-pre-line break-words leading-tight ${
-                                isMultiColumn ? "text-[11px]" : "text-xs"
-                              }`}
-                            >
-                              {item.summary || item.organization || "제목 없음"}
-                            </span>
-                          </div>
+                      <span>{dayNumber}</span>
+                      <span
+                        className={`text-[10px] sm:text-sm sm:ml-1 font-bold ${
+                          isCurrentToday
+                            ? "text-blue-100"
+                            : idx === 0
+                            ? "text-rose-500"
+                            : idx === 6
+                            ? "text-blue-500"
+                            : "text-slate-500"
+                        }`}
+                      >
+                        ({dayName})
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {/* 오른쪽 스크롤바 여백 */}
+            {scrollbarWidth > 0 && (
+              <div
+                style={{ width: `${scrollbarWidth}px` }}
+                className="shrink-0 bg-slate-50/95"
+              />
+            )}
+          </div>
 
-                          <div
-                            className={`opacity-95 truncate flex items-center gap-1 font-semibold ${
-                              isMultiColumn ? "text-[10px]" : "text-[11px]"
-                            }`}
-                          >
-                            <Clock className="w-3 h-3 shrink-0 opacity-80" />
-                            <span>
-                              {startTimeFormatted} ~ {endTimeFormatted}
-                            </span>
-                          </div>
+          {/* 2. 종일 일정 섹션 */}
+          <div className="flex border-b border-slate-200 bg-slate-50/40 text-xs">
+            <div className={`flex-1 ${gridColsClass} min-w-0`}>
+              <div className="p-1 sm:p-2 text-[9px] sm:text-[10px] font-bold text-slate-400 text-center border-r border-slate-200 flex items-center justify-center">
+                종일
+              </div>
+              {weekDays.map((day, dIdx) => {
+                const dayEvents = allDayEvents.filter((e) => {
+                  const d = parseSafeDate(e.startDateTime);
+                  return d ? isSameDay(d, day) : false;
+                });
+                return (
+                  <div
+                    key={dIdx}
+                    className="p-0.5 sm:p-1 border-r border-slate-200 space-y-1 min-h-[30px] sm:min-h-[38px] min-w-0"
+                  >
+                    {dayEvents.map((ev) => {
+                      const colors = resolveEventColors(ev);
+                      return (
+                        <div
+                          key={ev.id}
+                          onClick={() => onSelectLecture(ev)}
+                          style={{
+                            backgroundColor: colors.bg,
+                            color: colors.text,
+                          }}
+                          className="px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md font-bold text-[10px] sm:text-[11px] truncate cursor-pointer shadow-xs hover:brightness-105 transition-all"
+                        >
+                          {ev.summary}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+            {/* 오른쪽 스크롤바 여백 */}
+            {scrollbarWidth > 0 && (
+              <div
+                style={{ width: `${scrollbarWidth}px` }}
+                className="shrink-0 bg-slate-50/40"
+              />
+            )}
+          </div>
 
-                          {posEvent.height > 50 && (
-                            <div className="text-[10px] opacity-85 truncate mt-1 font-medium">
-                              {item.lectureLocation || item.visitLocation || item.orgAddress || ""}
-                            </div>
-                          )}
-                        </>
-                      )}
+          {/* 3. 24시간 타임테이블 스크롤 영역 */}
+          <div
+            ref={scrollContainerRef}
+            onScroll={handleScroll}
+            className="flex-1 overflow-y-auto relative scrollbar-thin scrollbar-thumb-slate-200"
+          >
+            <div className={`${gridColsClass} relative min-w-0`}>
+              {/* 시간축 라벨 열 */}
+              <div className="border-r border-slate-200 bg-white select-none">
+                {collapseDawn && (
+                  <button
+                    type="button"
+                    onClick={handleToggleCollapseDawn}
+                    title="자정~오전6시 펼치기"
+                    className="w-full h-7 bg-slate-100 hover:bg-slate-200 border-b border-slate-200/80 flex items-center justify-center text-[9px] sm:text-[10px] font-bold text-slate-500 hover:text-indigo-600 transition-colors"
+                  >
+                    0~6↕
+                  </button>
+                )}
+                {displayedHours.map((hour) => {
+                  const displayHour = `${String(hour).padStart(2, "0")}시`;
+
+                  return (
+                    <div
+                      key={hour}
+                      style={{ height: `${hourHeight}px` }}
+                      className="relative border-b border-slate-200/80 flex justify-center sm:justify-end sm:pr-2.5 pt-1"
+                    >
+                      <span className="text-[10px] sm:text-sm font-extrabold text-slate-700 select-none tracking-tight bg-white">
+                        {displayHour}
+                      </span>
                     </div>
                   );
                 })}
-
-                {/* 🔴 구글 캘린더 스타일 현재 시각 표시 인디케이터 (빨간 점 & 빨간 가로선) */}
-                {isCurrentToday && currentTime && (
-                  <div
-                    style={{ top: `${getCurrentTimeTop(currentTime)}px` }}
-                    className="absolute left-0 right-0 z-20 pointer-events-none -translate-y-1/2 flex items-center"
-                    title={`현재 시각: ${format(currentTime, "a h:mm", { locale: ko })}`}
-                  >
-                    {/* 빨간색 원 (Dot) - 요일 컬럼 좌측 경계선에 걸치도록 정렬 */}
-                    <div className="w-3 h-3 rounded-full bg-red-500 -ml-1.5 shadow-xs shrink-0 ring-2 ring-white" />
-                    {/* 빨간색 가로선 (Line) - 요일 컬럼 우측 끝까지 관통 */}
-                    <div className="flex-1 h-[2px] bg-red-500 shadow-xs" />
-                  </div>
-                )}
               </div>
-            );
-          })}
+
+              {/* 7개 요일 타임 슬롯 열 */}
+              {weekDays.map((day, dayIndex) => {
+                const isCurrentToday = isToday(day);
+                const dayEvents = timedEvents.filter((item) => {
+                  const d = parseSafeDate(item.startDateTime);
+                  return d ? isSameDay(d, day) : false;
+                });
+
+                return (
+                  <div
+                    key={dayIndex}
+                    className="relative border-r border-slate-200/80 bg-white min-w-0"
+                  >
+                    {collapseDawn && (
+                      <div
+                        onClick={handleToggleCollapseDawn}
+                        title="클릭 시 자정~오전6시 펼치기"
+                        className="h-7 bg-slate-50/80 hover:bg-indigo-50/60 border-b border-slate-200/80 flex items-center justify-center cursor-pointer transition-colors group"
+                      >
+                        <span className="text-[9px] sm:text-[10px] font-semibold text-slate-400 group-hover:text-indigo-600 tracking-wider truncate">
+                          ···
+                        </span>
+                      </div>
+                    )}
+                    {displayedHours.map((h) => (
+                      <div
+                        key={h}
+                        style={{ height: `${hourHeight}px` }}
+                        className="border-b border-slate-200/80 relative pointer-events-none"
+                      >
+                        <div className="absolute top-1/2 left-0 right-0 border-b border-dashed border-slate-100" />
+                      </div>
+                    ))}
+
+                    {/* 해당 요일의 일정 블록들 렌더링 (시간 중첩 시 가로 N등분 분할) */}
+                    {layoutDayEvents(dayEvents, calculatePosition).map((posEvent) => {
+                      const item = posEvent.item;
+                      const isTravelBlock = posEvent.isTravelBlock;
+                      const isMultiColumn = posEvent.totalColumns > 1;
+
+                      const colors = resolveEventColors(item);
+
+                      const sDate = parseSafeDate(item.startDateTime) || new Date();
+                      const eDate = parseSafeDate(item.endDateTime);
+
+                      const startTimeFormatted = format(sDate, "HH:mm");
+                      const endTimeFormatted = eDate ? format(eDate, "HH:mm") : "";
+                      const endTimeFullFormatted = eDate ? format(eDate, "HH:mm") : "";
+
+                      // 구글 캘린더 스타일 가로 N등분 분할 위치 계산
+                      const colWidthPercent = 100 / posEvent.totalColumns;
+                      const leftPercent = posEvent.colIndex * colWidthPercent;
+                      const leftStyle = isMultiColumn ? `calc(${leftPercent}% + 1px)` : "2px";
+                      const widthStyle = isMultiColumn
+                        ? `calc(${colWidthPercent}% - 2px)`
+                        : "calc(100% - 4px)";
+
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => onSelectLecture(item)}
+                          style={{
+                            top: `${posEvent.top}px`,
+                            height: `${posEvent.height}px`,
+                            left: leftStyle,
+                            width: widthStyle,
+                            backgroundColor: colors.bg,
+                            color: colors.text,
+                            borderColor: colors.border,
+                          }}
+                          className={`absolute rounded-lg sm:rounded-xl cursor-pointer shadow-sm hover:shadow-lg transition-all select-none overflow-hidden z-10 hover:z-30 border ${
+                            isTravelBlock
+                              ? "px-1 sm:px-2 py-1 border-dashed opacity-95 ring-1 ring-slate-400 flex flex-col justify-start gap-0.5 min-h-[48px]"
+                              : isMultiColumn
+                              ? "p-1 sm:p-2"
+                              : "p-1 sm:p-2"
+                          }`}
+                          title={`${item.summary} (${startTimeFormatted} ~ ${endTimeFullFormatted})`}
+                        >
+                          {isTravelBlock ? (
+                            <>
+                              {/* 1줄: (자동차아이콘) */}
+                              <div className="flex items-center">
+                                <Car className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-white shrink-0" />
+                              </div>
+                              {/* 2줄: 출발시간 */}
+                              <div className="text-[9px] sm:text-[11px] font-extrabold leading-tight truncate whitespace-nowrap">
+                                {startTimeFormatted}
+                              </div>
+                              {/* 3줄: 도착시간 */}
+                              <div className="text-[9px] sm:text-[11px] font-extrabold leading-tight truncate whitespace-nowrap opacity-95">
+                                {endTimeFullFormatted}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="flex items-start gap-1 mb-0.5 sm:mb-1">
+                                {item.isLecture ? (
+                                  <div className="hidden sm:block p-0.5 bg-black/20 rounded mt-0.5 shrink-0">
+                                    <GraduationCap className="w-3.5 h-3.5 text-white shrink-0" />
+                                  </div>
+                                ) : null}
+                                <span
+                                  className={`font-black whitespace-pre-line break-all sm:break-words leading-tight ${
+                                    isMultiColumn ? "text-[10px] sm:text-[11px]" : "text-[11px] sm:text-xs"
+                                  }`}
+                                >
+                                  {item.summary || item.organization || "제목 없음"}
+                                </span>
+                              </div>
+
+                              <div
+                                className={`opacity-95 truncate flex items-center gap-0.5 sm:gap-1 font-semibold ${
+                                  isMultiColumn ? "text-[9px] sm:text-[10px]" : "text-[9.5px] sm:text-[11px]"
+                                }`}
+                              >
+                                <Clock className="hidden sm:block w-3 h-3 shrink-0 opacity-80" />
+                                <span>
+                                  {startTimeFormatted}~{endTimeFormatted}
+                                </span>
+                              </div>
+
+                              {posEvent.height > 50 && (
+                                <div className="text-[9px] sm:text-[10px] opacity-85 truncate mt-0.5 sm:mt-1 font-medium">
+                                  {item.lectureLocation || item.visitLocation || item.orgAddress || ""}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {/* 🔴 구글 캘린더 스타일 현재 시각 표시 인디케이터 */}
+                    {isCurrentToday && currentTime && (
+                      <div
+                        style={{ top: `${getCurrentTimeTop(currentTime)}px` }}
+                        className="absolute left-0 right-0 z-20 pointer-events-none -translate-y-1/2 flex items-center"
+                        title={`현재 시각: ${format(currentTime, "a h:mm", { locale: ko })}`}
+                      >
+                        <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-red-500 -ml-1.5 shadow-xs shrink-0 ring-2 ring-white" />
+                        <div className="flex-1 h-[2px] bg-red-500 shadow-xs" />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
     </div>
-  </div>
   );
 };
