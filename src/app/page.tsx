@@ -86,6 +86,88 @@ export default function HomePage() {
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false);
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
 
+  // 스마트폰/브라우저 뒤로가기 버튼 터치 시 앱이 종료되지 않고 열려있는 팝업창(수납확인 등)만 닫히도록 History API 연동
+  const pushedModalDepthRef = useRef<number>(0);
+  const ignorePopStateCountRef = useRef<number>(0);
+  const modalStateRef = useRef({
+    isSettingsOpen,
+    isDetailModalOpen,
+    isBatchModalOpen,
+    isVersionModalOpen,
+    isStatsModalOpen,
+  });
+  modalStateRef.current = {
+    isSettingsOpen,
+    isDetailModalOpen,
+    isBatchModalOpen,
+    isVersionModalOpen,
+    isStatsModalOpen,
+  };
+
+  const openModalCount =
+    (isStatsModalOpen ? 1 : 0) +
+    (isVersionModalOpen ? 1 : 0) +
+    (isBatchModalOpen ? 1 : 0) +
+    (isDetailModalOpen ? 1 : 0) +
+    (isSettingsOpen ? 1 : 0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    // 팝업창이 열릴 때 브라우저 히스토리 스택에 상태 추가
+    while (pushedModalDepthRef.current < openModalCount) {
+      pushedModalDepthRef.current += 1;
+      window.history.pushState(
+        { lectureCalendarModalDepth: pushedModalDepthRef.current },
+        ""
+      );
+    }
+
+    // 닫기(X) 버튼이나 배경 터치로 팝업창을 닫았을 때 남아있는 히스토리 스택 정리
+    while (pushedModalDepthRef.current > openModalCount) {
+      pushedModalDepthRef.current -= 1;
+      ignorePopStateCountRef.current += 1;
+      window.history.back();
+    }
+  }, [openModalCount]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const handlePopState = () => {
+      // 닫기(X) 버튼 클릭으로 인해 코드에서 호출한 history.back()인 경우 무시
+      if (ignorePopStateCountRef.current > 0) {
+        ignorePopStateCountRef.current -= 1;
+        return;
+      }
+
+      const current = modalStateRef.current;
+      // 가장 위에 열려 있는 팝업창부터 순서대로 닫기 (앱 종료 방지)
+      if (current.isSettingsOpen) {
+        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setIsSettingsOpen(false);
+      } else if (current.isDetailModalOpen) {
+        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setIsDetailModalOpen(false);
+        setSelectedLecture(null);
+      } else if (current.isBatchModalOpen) {
+        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setIsBatchModalOpen(false);
+        setBatchItems([]);
+        setBatchParseMeta(null);
+      } else if (current.isVersionModalOpen) {
+        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setIsVersionModalOpen(false);
+      } else if (current.isStatsModalOpen) {
+        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setIsStatsModalOpen(false);
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
   // 사용자 기본 출발지 주소 (자택/연구실) 및 T맵/Gemini API 키
   const [originAddress, setOriginAddress] = useState<string>(DEFAULT_ORIGIN_ADDRESS);
   const [tmapApiKey, setTmapApiKey] = useState<string>(DEFAULT_TMAP_API_KEY);
@@ -606,8 +688,22 @@ export default function HomePage() {
             }
           }
 
-          // 출발 일정은 연관 강의를 바탕으로 자동 계산되므로 구글 버전 채택
+          // 출발 일정은 연관 강의를 바탕으로 자동 계산되므로 구글 버전 채택 (단, 제목의 시간 숫자가 강의캘린더 KST 시간 숫자와 다르면 즉시 구글 캘린더에 정정 복사)
           if (localItem.isTravelItem || googleItem.isTravelItem) {
+            if (googleItem.startDateTime && googleItem.endDateTime) {
+              const expectedTravelSummary = formatTravelSummary(
+                googleItem.startDateTime,
+                googleItem.endDateTime
+              );
+              if (
+                (googleItem.summary || "").trim() !== expectedTravelSummary.trim() ||
+                (googleItem.summary || "").replace(/\s+/g, " ").trim() !==
+                  expectedTravelSummary.replace(/\s+/g, " ").trim()
+              ) {
+                googleItem.summary = expectedTravelSummary;
+                toPatchToGoogle.push(googleItem);
+              }
+            }
             mergedLecturesMap.set(googleItem.id, googleItem);
             continue;
           }
