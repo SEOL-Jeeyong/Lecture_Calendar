@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getCalendarClient, mapEventToLectureItem, formatLectureToPrivateProps, checkIfTravelEvent, formatLectureDescription } from "@/lib/googleCalendar";
 import { formatTravelSummary, isRelatedTravelEventCommon, isLectureTimePassed } from "@/lib/traffic";
+import { mergeConsecutiveLectures } from "@/lib/parser";
 import { LectureItem } from "@/types/lecture";
 
 export async function GET(req: NextRequest) {
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
       timeMax: timeMax || new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0, 23, 59, 59).toISOString(),
       singleEvents: true,
       orderBy: "startTime",
-      maxResults: 250,
+      maxResults: 2500,
     });
 
     const items = response.data.items || [];
@@ -285,22 +286,9 @@ export async function GET(req: NextRequest) {
           shouldDelete = true;
         }
       } else {
-        // 연관 강의를 명시적으로 찾지 못한 고아 출발 일정의 경우:
-        // 출발 일정 자체의 도착/시작 시간이 지났고 당일 이후의 다른 강의가 없다면 정리
-        const travelEnd = new Date(travelItem.endDateTime || travelItem.startDateTime);
-        if (!isNaN(travelEnd.getTime()) && travelEnd.getTime() < now.getTime()) {
-          const sameDayFutureLectures = validLectures.filter((lec) => {
-            const lStart = new Date(lec.startDateTime);
-            return (
-              !isNaN(lStart.getTime()) &&
-              lStart.toDateString() === travelEnd.toDateString() &&
-              lStart.getTime() > now.getTime()
-            );
-          });
-          if (sameDayFutureLectures.length === 0) {
-            shouldDelete = true;
-          }
-        }
+        // 연관 강의가 존재하지 않는 잔여 출발 일정(본 강의가 삭제되었거나 일반 일정으로 전환된 경우):
+        // 과거/미래 날짜 여부와 무관하게 즉시 구글 캘린더에서 자동 삭제!
+        shouldDelete = true;
       }
 
       if (shouldDelete) {
@@ -387,7 +375,7 @@ export async function GET(req: NextRequest) {
       console.log(`[Google Sync] 출발일정 표준화 동기화 완료: ${patchedCount}/${autoPatchPromises.length}개 성공.`);
     }
 
-    const mappedLectures: LectureItem[] = activeValidItems.map((ev) => {
+    const rawMappedLectures: LectureItem[] = activeValidItems.map((ev) => {
       const it = mapEventToLectureItem(ev);
       // 구글 캘린더에서 별도 colorId를 지정하지 않은 일정은 사용자의 주 캘린더 색상(진한 남색 #3f51b5) 100% 일치 적용
       if (!it.googleColorId && !it.isTravelItem) {
@@ -395,6 +383,69 @@ export async function GET(req: NextRequest) {
       }
       return it;
     });
+
+    // 🔗 동일 날짜·동일 기관에서 10분~20분(최대 30분) 간격으로 연속 진행되는 분할 강의들을
+    // 1개의 긴 강의 일정으로 자동 병합하고 제목 뒤에 (N) 표시 (병합된 나머지 분할 강의는 구글 캘린더에서도 자동 정리)
+    const mergeSyncPromises: Promise<any>[] = [];
+    const mappedLectures = mergeConsecutiveLectures(rawMappedLectures, {
+      maxGapMinutes: 30,
+      onMergedAway: (mergedAwayItems, mergedPrimaryItems) => {
+        for (const away of mergedAwayItems) {
+          if (away.id && !away.id.startsWith("travel_") && !away.id.startsWith("local_")) {
+            mergeSyncPromises.push(
+              calendar.events
+                .delete({
+                  calendarId: "primary",
+                  eventId: away.id,
+                })
+                .catch((err) => {
+                  console.warn(`[Google Sync] 연속강의 병합으로 분할 일정(${away.id}) 삭제 실패:`, err?.message || err);
+                })
+            );
+          }
+        }
+
+        for (const primary of mergedPrimaryItems) {
+          if (primary.id && !primary.id.startsWith("travel_") && !primary.id.startsWith("local_")) {
+            const privateProps = formatLectureToPrivateProps(primary);
+            const dStart = new Date(primary.startDateTime);
+            const dEnd = new Date(primary.endDateTime);
+            mergeSyncPromises.push(
+              calendar.events
+                .patch({
+                  calendarId: "primary",
+                  eventId: primary.id,
+                  requestBody: {
+                    summary: primary.summary,
+                    location: primary.orgAddress || primary.organization || "",
+                    description: formatLectureDescription(primary),
+                    start: {
+                      dateTime: isNaN(dStart.getTime()) ? primary.startDateTime : dStart.toISOString(),
+                      timeZone: "Asia/Seoul",
+                    },
+                    end: {
+                      dateTime: isNaN(dEnd.getTime()) ? primary.endDateTime : dEnd.toISOString(),
+                      timeZone: "Asia/Seoul",
+                    },
+                    extendedProperties: {
+                      private: {
+                        lectureData: JSON.stringify(privateProps),
+                      },
+                    },
+                  },
+                })
+                .catch((err) => {
+                  console.warn(`[Google Sync] 연속강의 병합 대표 일정(${primary.id}) 패치 실패:`, err?.message || err);
+                })
+            );
+          }
+        }
+      },
+    });
+
+    if (mergeSyncPromises.length > 0) {
+      await Promise.allSettled(mergeSyncPromises);
+    }
 
     return NextResponse.json({
       success: true,
@@ -455,20 +506,36 @@ export async function PATCH(req: NextRequest) {
         },
       };
 
-      // 시간 수정 (출발시간 덮어쓰기 등) - 타임존 없는 문자열도 RFC3339 표준 ISO로 안전 변환
+      // 시간 수정 (출발시간 덮어쓰기 등) - 종일 일정(YYYY-MM-DD)과 시간 지정 일정 전환 시에도 400 오류가 발생하지 않도록 date/dateTime 상호 초기화
       if (item.startDateTime) {
-        const dStart = new Date(item.startDateTime);
-        patchPayload.start = {
-          dateTime: isNaN(dStart.getTime()) ? item.startDateTime : dStart.toISOString(),
-          timeZone: "Asia/Seoul",
-        };
+        if (/^\d{4}-\d{2}-\d{2}$/.test(item.startDateTime.trim())) {
+          patchPayload.start = {
+            date: item.startDateTime.trim(),
+            dateTime: null,
+          };
+        } else {
+          const dStart = new Date(item.startDateTime);
+          patchPayload.start = {
+            date: null,
+            dateTime: isNaN(dStart.getTime()) ? item.startDateTime : dStart.toISOString(),
+            timeZone: "Asia/Seoul",
+          };
+        }
       }
       if (item.endDateTime) {
-        const dEnd = new Date(item.endDateTime);
-        patchPayload.end = {
-          dateTime: isNaN(dEnd.getTime()) ? item.endDateTime : dEnd.toISOString(),
-          timeZone: "Asia/Seoul",
-        };
+        if (/^\d{4}-\d{2}-\d{2}$/.test(item.endDateTime.trim())) {
+          patchPayload.end = {
+            date: item.endDateTime.trim(),
+            dateTime: null,
+          };
+        } else {
+          const dEnd = new Date(item.endDateTime);
+          patchPayload.end = {
+            date: null,
+            dateTime: isNaN(dEnd.getTime()) ? item.endDateTime : dEnd.toISOString(),
+            timeZone: "Asia/Seoul",
+          };
+        }
       }
 
       // 구글 캘린더 색상 변경 (1~11번) 또는 기본 색상으로 복원
@@ -673,12 +740,59 @@ export async function DELETE(req: NextRequest) {
       });
     }
 
-    // 구글 캘린더에서 실제 삭제
+    // 구글 캘린더에서 실제 삭제 (이미 삭제된 404/410 상태는 정상 성공으로 처리)
     const calendar = getCalendarClient(session.accessToken);
-    await calendar.events.delete({
-      calendarId: "primary",
-      eventId,
-    });
+    try {
+      await calendar.events.delete({
+        calendarId: "primary",
+        eventId,
+      });
+    } catch (delErr: any) {
+      const status = delErr?.code || delErr?.status || delErr?.response?.status;
+      if (status !== 404 && status !== 410) {
+        throw delErr;
+      }
+    }
+
+    // 삭제된 일정이 강의 일정인 경우, 구글 캘린더에 남아있을 수 있는 연관 출발 일정(relatedLectureId === eventId)도 함께 검색하여 삭제
+    try {
+      const travelSearchRes = await calendar.events.list({
+        calendarId: "primary",
+        q: "🚗",
+        singleEvents: true,
+        maxResults: 250,
+      });
+      const travelEvents = travelSearchRes.data.items || [];
+      const linkedTravelDeletes: Promise<any>[] = [];
+
+      for (const ev of travelEvents) {
+        if (!ev.id || ev.id === eventId) continue;
+        try {
+          const rawProps = ev.extendedProperties?.private?.lectureData;
+          if (rawProps) {
+            const parsed = JSON.parse(rawProps);
+            if (parsed?.relatedLectureId === eventId) {
+              linkedTravelDeletes.push(
+                calendar.events
+                  .delete({
+                    calendarId: "primary",
+                    eventId: ev.id,
+                  })
+                  .catch(() => {})
+              );
+            }
+          }
+        } catch {
+          // JSON 파싱 실패 무시
+        }
+      }
+
+      if (linkedTravelDeletes.length > 0) {
+        await Promise.allSettled(linkedTravelDeletes);
+      }
+    } catch (searchErr) {
+      console.warn("[DELETE] 연관 출발 일정 검색 및 정리 중 오류:", searchErr);
+    }
 
     return NextResponse.json({
       success: true,

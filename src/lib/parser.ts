@@ -1159,8 +1159,328 @@ export function mergeNotesWithReparsed(
 }
 
 /**
+ * 일정 제목(summary) 끝에 표시된 강의 개수 `(N)` 추출 (없으면 기본값 1)
+ * 예: "[강의] 동탄초등학교 (4)" -> 4, "동탄초등학교(2)" -> 2, "[강의] 동탄초등학교" -> 1
+ */
+export function extractLectureCountFromSummary(summary?: string): number {
+  if (!summary) return 1;
+  const match = summary.trim().match(/\((\d+)\)\s*$/);
+  if (match && match[1]) {
+    const num = parseInt(match[1], 10);
+    if (num >= 1 && num <= 30) {
+      return num;
+    }
+  }
+  return 1;
+}
+
+/**
+ * 일정 제목(summary) 끝에 연속강의 개수 `(N)`을 부착/갱신하는 헬퍼
+ * - count가 2 이상이면 제목 끝에 ` (N)` 표시 (예: "[강의] 동탄초등학교 (4)")
+ * - 이미 끝에 `(숫자)`가 있었다면 중복 부착하지 않고 새 숫자로 교체
+ */
+export function applyLectureCountToSummary(baseSummary: string, count: number): string {
+  const cleaned = (baseSummary || "")
+    .trim()
+    .replace(/\s*\(\d+\)\s*$/, "")
+    .trim();
+  if (!cleaned) {
+    return count > 1 ? `[강의] 출강 (${count})` : "[강의] 출강";
+  }
+  return count > 1 ? `${cleaned} (${count})` : cleaned;
+}
+
+/**
+ * 날짜/시간 문자열에서 한국 시간(KST) 기준 YYYY-MM-DD 날짜 문자열과 시각(HH:mm) 추출 헬퍼
+ */
+function parseLectureDateTimeInfo(dt?: string): {
+  dateStr: string;
+  timeStr: string;
+  ms: number;
+} | null {
+  if (!dt) return null;
+  const trimmed = dt.trim();
+  const parsed = new Date(trimmed);
+  if (isNaN(parsed.getTime())) return null;
+
+  // 타임존 표기(Z 또는 +09:00)가 없는 로컬 ISO 형태("YYYY-MM-DDTHH:mm...")인 경우 문자열에서 직접 추출
+  const localMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+  if (localMatch && !trimmed.endsWith("Z")) {
+    return {
+      dateStr: localMatch[1],
+      timeStr: localMatch[2],
+      ms: parsed.getTime(),
+    };
+  }
+
+  // UTC("...Z") 등인 경우 한국 시간(UTC+9) 기준으로 날짜/시각 계산
+  const kstDate = new Date(parsed.getTime() + 9 * 60 * 60 * 1000);
+  const iso = kstDate.toISOString();
+  return {
+    dateStr: iso.substring(0, 10),
+    timeStr: iso.substring(11, 16),
+    ms: parsed.getTime(),
+  };
+}
+
+/**
+ * 강의 일정 객체에서 정규화된 유효 기관명(학교/기관)을 추출하는 헬퍼
+ * - 약칭(예: '동탄초' -> '동탄초등학교')을 정식 명칭으로 변환 후 유효성 검증 수행
+ */
+function extractCanonicalOrganization(item: Partial<LectureItem>): string {
+  let rawOrg = (item.organization || "").trim();
+  if (!rawOrg && (item.summary || item.orgAddress)) {
+    const parsed = parseLectureText({
+      title: (item.summary || "").replace(/\s*\(\d+\)\s*$/, "").trim(),
+      description: "",
+      location: item.orgAddress || "",
+    });
+    rawOrg = (parsed.organization || "").trim();
+  }
+  if (!rawOrg) return "";
+  const resolved = resolveShortLocationName(rawOrg).trim();
+  if (!isValidOrganizationName(resolved)) return "";
+  return resolved.replace(/\s+/g, "");
+}
+
+/**
+ * 두 강의 일정이 '같은 기관(학교/기관)'의 강의인지 엄격히 판별
+ * - 반드시 두 일정 모두 유효한 기관명이 존재하고, 정규화된 기관명이 일치해야 함
+ * - 두 일정 모두 기관주소가 있는 경우 주소도 서로 충돌하지 않아야 함
+ */
+function isSameOrganization(
+  a: Partial<LectureItem>,
+  b: Partial<LectureItem>
+): boolean {
+  const orgA = extractCanonicalOrganization(a);
+  const orgB = extractCanonicalOrganization(b);
+
+  // 두 일정 모두 명확한 기관명이 있어야 하며, 같은 기관일 때만 true
+  if (!orgA || !orgB || orgA !== orgB) {
+    return false;
+  }
+
+  // 만약 두 일정 모두 도로명/지번 주소가 명시되어 있는데 주소가 서로 다르다면 다른 기관(동명이교 등)으로 간주
+  const addrA = sanitizeAddressField(a.orgAddress || "").replace(/\s+/g, "");
+  const addrB = sanitizeAddressField(b.orgAddress || "").replace(/\s+/g, "");
+  if (addrA && addrB && addrA !== addrB) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * 동일한 날짜·동일한 기관에서 10분~20분(최대 30분 이내) 간격으로 연속 진행되는 강의 일정들을
+ * 1개의 긴 강의 일정으로 병합하고, 제목 뒤에 `(N)` 강의 개수를 표시하는 함수
+ * - 예: 09:00~09:40, 09:50~10:30, 10:40~11:20, 11:30~12:10 (4건)
+ *   -> 09:00~12:10 (1건), 제목: "[강의] 동탄초등학교 (4)"
+ */
+export function mergeConsecutiveLectures<T extends Partial<LectureItem>>(
+  items: T[],
+  options?: {
+    maxGapMinutes?: number;
+    onMergedAway?: (mergedAwayItems: T[], mergedPrimaryItems: T[]) => void;
+  }
+): T[] {
+  if (!items || items.length <= 1) return items;
+
+  const maxGapMinutes = options?.maxGapMinutes ?? 30; // 기본 최대 30분 간격(0분~30분 쉬는시간 연속강의) 병합
+
+  // 출발/이동 일정이나 비강의 일정은 병합 대상에서 제외하고 그대로 보존
+  const targetLectures: { item: T; originalIndex: number }[] = [];
+  const passthroughItems: { item: T; originalIndex: number }[] = [];
+
+  items.forEach((it, idx) => {
+    const s = (it.summary || "").trim();
+    const isTravel =
+      Boolean(it.isTravelItem) ||
+      (it.id || "").startsWith("travel_") ||
+      s.startsWith("🚗") ||
+      s.startsWith("[출발]") ||
+      s.includes("출발 (권장)");
+    const isExplicitNonLecture = it.isLecture === false;
+    const startInfo = parseLectureDateTimeInfo(it.startDateTime);
+    const endInfo = parseLectureDateTimeInfo(it.endDateTime);
+
+    if (!isTravel && !isExplicitNonLecture && startInfo && endInfo) {
+      targetLectures.push({ item: it, originalIndex: idx });
+    } else {
+      passthroughItems.push({ item: it, originalIndex: idx });
+    }
+  });
+
+  if (targetLectures.length <= 1) return items;
+
+  // 시작 시간 오름차순 정렬 (동일 시작 시간이면 종료 시간 오름차순)
+  const sortedTargets = [...targetLectures].sort((a, b) => {
+    const sA = parseLectureDateTimeInfo(a.item.startDateTime)!.ms;
+    const sB = parseLectureDateTimeInfo(b.item.startDateTime)!.ms;
+    if (sA !== sB) return sA - sB;
+    const eA = parseLectureDateTimeInfo(a.item.endDateTime)!.ms;
+    const eB = parseLectureDateTimeInfo(b.item.endDateTime)!.ms;
+    return eA - eB;
+  });
+
+  const groups: { item: T; originalIndex: number }[][] = [];
+
+  for (const entry of sortedTargets) {
+    const curr = entry.item;
+    const currStart = parseLectureDateTimeInfo(curr.startDateTime)!;
+    const currEnd = parseLectureDateTimeInfo(curr.endDateTime)!;
+
+    // 기존 그룹들 중 병합 가능한(동일 날짜 + 동일 기관 + 종료~시작 간격이 maxGapMinutes 이내) 그룹 탐색
+    let matchedGroup: { item: T; originalIndex: number }[] | null = null;
+
+    for (let gIdx = groups.length - 1; gIdx >= 0; gIdx--) {
+      const grp = groups[gIdx];
+      const firstInGrp = grp[0].item;
+      const lastInGrp = grp[grp.length - 1].item;
+      const firstStart = parseLectureDateTimeInfo(firstInGrp.startDateTime)!;
+      const lastEnd = parseLectureDateTimeInfo(lastInGrp.endDateTime)!;
+
+      if (currStart.dateStr !== firstStart.dateStr) continue;
+      // 반드시 '같은 기관'인 연속강의일 때만 병합
+      if (!isSameOrganization(firstInGrp, curr)) continue;
+
+      const gapMinutes = (currStart.ms - lastEnd.ms) / (60 * 1000);
+      // 연속된 차시(예: 09:40 종료 후 09:50 시작 -> gap 10분, 또는 0분~30분 사이 간격)인 경우 병합
+      if (gapMinutes >= -5 && gapMinutes <= maxGapMinutes && currEnd.ms > lastEnd.ms) {
+        matchedGroup = grp;
+        break;
+      }
+    }
+
+    if (matchedGroup) {
+      matchedGroup.push(entry);
+    } else {
+      groups.push([entry]);
+    }
+  }
+
+  const mergedAwayAll: T[] = [];
+  const mergedPrimaryAll: T[] = [];
+  const resultEntries: { item: T; originalIndex: number }[] = [...passthroughItems];
+
+  for (const grp of groups) {
+    if (grp.length === 1) {
+      resultEntries.push(grp[0]);
+      continue;
+    }
+
+    const first = grp[0].item;
+    const last = grp[grp.length - 1].item;
+
+    // 합쳐진 총 강의 차시(개수) 산출
+    const totalCount = grp.reduce(
+      (sum, entry) => sum + extractLectureCountFromSummary(entry.item.summary),
+      0
+    );
+
+    const org =
+      grp.map((e) => (e.item.organization || "").trim()).find(Boolean) || "";
+    const baseTitle =
+      first.summary ||
+      (org ? `[강의] ${org}` : "[강의] 추출된 강의 일정");
+    const mergedSummary = applyLectureCountToSummary(baseTitle, totalCount);
+
+    // 개별 시간대 요약 (예: "09:00~09:40, 09:50~10:30, 10:40~11:20, 11:30~12:10")
+    const timeSlotsText = grp
+      .map((e) => {
+        const s = parseLectureDateTimeInfo(e.item.startDateTime);
+        const en = parseLectureDateTimeInfo(e.item.endDateTime);
+        return s && en ? `${s.timeStr}~${en.timeStr}` : "";
+      })
+      .filter(Boolean)
+      .join(", ");
+
+    // 강의장소 중복 제거 병합
+    const uniqueRooms = Array.from(
+      new Set(
+        grp
+          .map((e) => (e.item.lectureLocation || "").trim())
+          .filter(Boolean)
+      )
+    );
+
+    // 참고사항(notes) 병합
+    const noteLines: string[] = [];
+    if (timeSlotsText) {
+      noteLines.push(`연속강의(${totalCount}): ${timeSlotsText}`);
+    }
+    for (const e of grp) {
+      const n = (e.item.notes || "").trim();
+      if (n && !noteLines.includes(n) && !n.startsWith("연속강의(")) {
+        noteLines.push(n);
+      }
+    }
+
+    // 강사료 합산
+    const totalFee = grp.reduce((sum, e) => sum + (e.item.fee || 0), 0);
+
+    const mergedItem: T = {
+      ...first,
+      summary: mergedSummary,
+      startDateTime: first.startDateTime,
+      endDateTime: last.endDateTime,
+      organization: org || first.organization || "",
+      orgAddress:
+        grp.map((e) => (e.item.orgAddress || "").trim()).find(Boolean) ||
+        first.orgAddress ||
+        "",
+      contactPerson:
+        grp.map((e) => (e.item.contactPerson || "").trim()).find(Boolean) ||
+        first.contactPerson ||
+        "",
+      contactPhone1:
+        grp.map((e) => (e.item.contactPhone1 || "").trim()).find(Boolean) ||
+        first.contactPhone1 ||
+        "",
+      contactPhone2:
+        grp.map((e) => (e.item.contactPhone2 || "").trim()).find(Boolean) ||
+        first.contactPhone2 ||
+        "",
+      visitLocation:
+        grp.map((e) => (e.item.visitLocation || "").trim()).find(Boolean) ||
+        first.visitLocation ||
+        "",
+      lectureLocation: uniqueRooms.join(", ") || first.lectureLocation || "",
+      fee: totalFee,
+      parking:
+        grp.map((e) => (e.item.parking || "").trim()).find(Boolean) ||
+        first.parking ||
+        "",
+      supplies:
+        grp.map((e) => (e.item.supplies || "").trim()).find(Boolean) ||
+        first.supplies ||
+        "",
+      notes: noteLines.join("\n"),
+    };
+
+    resultEntries.push({
+      item: mergedItem,
+      originalIndex: grp[0].originalIndex,
+    });
+
+    mergedPrimaryAll.push(mergedItem);
+    for (let i = 1; i < grp.length; i++) {
+      mergedAwayAll.push(grp[i].item);
+    }
+  }
+
+  if (mergedAwayAll.length > 0 && options?.onMergedAway) {
+    options.onMergedAway(mergedAwayAll, mergedPrimaryAll);
+  }
+
+  // 원래 순서대로 정렬하여 반환
+  resultEntries.sort((a, b) => a.originalIndex - b.originalIndex);
+  return resultEntries.map((e) => e.item);
+}
+
+/**
  * OCR 추출 텍스트나 클립보드 복사 텍스트(여러 행의 표 데이터 또는 단일 행)에서
  * 복수의 강의 일정 배열(Partial<LectureItem>[])을 추출하는 파서
+ * - 10분~20분(최대 30분) 차이의 연속강의는 1개의 긴 일정으로 자동 병합하고 제목 뒤에 (N) 표시
  */
 export function parseScheduleRowsFromText(rawText: string): Partial<LectureItem>[] {
   if (!rawText || !rawText.trim()) return [];
@@ -1185,21 +1505,31 @@ export function parseScheduleRowsFromText(rawText: string): Partial<LectureItem>
   // 각 줄에 날짜(YYYY-MM-DD, YYYY.MM.DD, MM/DD, M월 D일 등)나 시간(HH:MM) 또는 학교명이 있는지 확인하여
   // 여러 일정이 줄 단위로 나뉘어 있는지 판단
   const datePattern = /(20\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*일?|(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*일?/;
-  const timeRangePattern = /(\d{1,2}:\d{2})\s*[~\-–—]\s*(\d{1,2}:\d{2})/;
-  const singleTimePattern = /(\d{1,2}:\d{2})/;
+  const timeRangePattern = /(?:오전|오후)?\s*\d{1,2}\s*(?::|시)\s*\d{0,2}\s*분?\s*[~\-–—]\s*(?:오전|오후)?\s*\d{1,2}\s*(?::|시)\s*\d{0,2}\s*분?/;
 
   // 날짜나 시간 범위가 포함된 줄의 개수 확인
   const scheduleRowLines = linesToProcess.filter(
     (line) => datePattern.test(line) || timeRangePattern.test(line)
   );
+  const timeRangeLines = linesToProcess.filter((line) => timeRangePattern.test(line));
 
-  // 만약 여러 줄이 각각 독립된 행(일정) 형태라면 줄별로 파싱, 아니면 전체를 하나로 묶거나 블록으로 분리
+  // 여러 줄이 각각 시간 범위(또는 날짜+시간)를 가진 표의 행(Row) 형태라면 노이즈 줄이 섞여 있더라도 각 행별로 파싱
   const chunks: string[] =
-    scheduleRowLines.length >= 1 && linesToProcess.length <= 15
-      ? scheduleRowLines.length === linesToProcess.length
-        ? linesToProcess
-        : [linesToProcess.join("\n")]
-      : [linesToProcess.join("\n")];
+    timeRangeLines.length >= 2
+      ? timeRangeLines
+      : scheduleRowLines.length >= 2
+        ? scheduleRowLines
+        : [linesToProcess.join("\n")];
+
+  // 전체 텍스트에서 공통 기관명/기관주소/날짜 백업 추출 (OCR 시 일부 행에서 학교명이나 날짜가 깨진 경우 보완용)
+  const globalParsed = parseLectureText({
+    title: "",
+    description: linesToProcess.join("\n"),
+    location: "",
+  });
+  const globalFullDateMatch = cleanedText.match(
+    /(20\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})/
+  );
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -1212,10 +1542,10 @@ export function parseScheduleRowsFromText(rawText: string): Partial<LectureItem>
       location: "",
     });
 
-    // 날짜 추출
-    let year = currentYear;
-    let month = now.getMonth() + 1;
-    let day = now.getDate();
+    // 날짜 추출 (현재 행에 날짜가 없으면 전체 텍스트의 날짜 fallback 적용)
+    let year = globalFullDateMatch ? parseInt(globalFullDateMatch[1], 10) : currentYear;
+    let month = globalFullDateMatch ? parseInt(globalFullDateMatch[2], 10) : now.getMonth() + 1;
+    let day = globalFullDateMatch ? parseInt(globalFullDateMatch[3], 10) : now.getDate();
 
     const fullDateMatch = chunk.match(/(20\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})/);
     if (fullDateMatch) {
@@ -1274,7 +1604,7 @@ export function parseScheduleRowsFromText(rawText: string): Partial<LectureItem>
     const startDateTime = `${datePrefix}T${pad(startHour)}:${pad(startMin)}:00`;
     const endDateTime = `${datePrefix}T${pad(endHour)}:${pad(endMin)}:00`;
 
-    // 기관명 보완 추출: 명확한 학교/초/중/고/대/유/기관 패턴이 있을 때만 추출 (정보가 없으면 빈 값 유지)
+    // 기관명 보완 추출: 명확한 학교/초/중/고/대/유/기관 패턴이 있을 때만 추출 (행에 없으면 전체 텍스트 공통 기관명 보완)
     let organization = baseParsed.organization || "";
     if (!organization) {
       const tokens = chunk.split(/\s+/).filter(Boolean);
@@ -1295,9 +1625,14 @@ export function parseScheduleRowsFromText(rawText: string): Partial<LectureItem>
         }
       }
     }
+    if (!organization && chunks.length === 1 && globalParsed.organization) {
+      organization = globalParsed.organization;
+    }
 
     // 주소 및 강의장소 정밀 분리 (예: "(18438) 경기 화성시 동탄구 동탄문화센터로 13 (반송동, 금곡초등학교) 3층 각 반교실 (3학년)")
-    let orgAddress = baseParsed.orgAddress || "";
+    let orgAddress =
+      baseParsed.orgAddress ||
+      (chunks.length === 1 ? globalParsed.orgAddress || "" : "");
     let lectureLocation = baseParsed.lectureLocation || "";
 
     // 우편번호 제거 후 도로명/지번 주소 추출
@@ -1334,17 +1669,18 @@ export function parseScheduleRowsFromText(rawText: string): Partial<LectureItem>
       endDateTime,
       organization,
       orgAddress,
-      contactPerson: baseParsed.contactPerson || "",
-      contactPhone1: baseParsed.contactPhone1 || "",
-      contactPhone2: baseParsed.contactPhone2 || "",
-      visitLocation: baseParsed.visitLocation || "",
+      contactPerson: baseParsed.contactPerson || globalParsed.contactPerson || "",
+      contactPhone1: baseParsed.contactPhone1 || globalParsed.contactPhone1 || "",
+      contactPhone2: baseParsed.contactPhone2 || globalParsed.contactPhone2 || "",
+      visitLocation: baseParsed.visitLocation || globalParsed.visitLocation || "",
       lectureLocation,
       fee: baseParsed.fee || 0,
-      parking: baseParsed.parking || "",
-      supplies: baseParsed.supplies || "",
+      parking: baseParsed.parking || globalParsed.parking || "",
+      supplies: baseParsed.supplies || globalParsed.supplies || "",
       notes: baseParsed.notes || chunk.replace(/\s+/g, " ").trim(),
     });
   }
 
-  return items;
+  // 10분~20분(최대 30분 이내) 간격의 연속강의는 1개의 긴 일정으로 통합하고 제목 뒤에 (강의개수) 부착
+  return mergeConsecutiveLectures(items);
 }

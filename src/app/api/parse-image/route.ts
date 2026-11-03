@@ -3,7 +3,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { LectureItem } from "@/types/lecture";
-import { parseScheduleRowsFromText, isValidContactPerson } from "@/lib/parser";
+import { parseScheduleRowsFromText, isValidContactPerson, mergeConsecutiveLectures } from "@/lib/parser";
 import { resolveShortLocationName, normalizeGeminiApiKey } from "@/lib/traffic";
 import { resolveAvailableGeminiModels } from "@/lib/geminiModelResolver";
 
@@ -182,19 +182,20 @@ export async function POST(req: NextRequest) {
 
       const prompt = `
 이 데이터는 강사에게 전달된 강의 배정표, 엑셀 화면 캡처, 카카오톡 또는 문자 내역입니다.
-이미지(또는 텍스트) 안에 있는 실제 강의 일정 행(Row)의 개수만큼만 정확히 분석하여 다음 JSON 스키마를 만족하는 배열 형태([ { ... } ])로만 응답해 주세요.
+이미지(또는 텍스트) 안에 있는 실제 강의 일정을 분석하여 다음 JSON 스키마를 만족하는 배열 형태([ { ... } ])로만 응답해 주세요.
 주의사항:
 - 이미지에 일정이 1건뿐이라면 반드시 1개의 객체만 담긴 배열([ { ... } ])을 반환하세요. 절대 예시나 임의의 일정을 지어내어 추가하지 마세요.
+- [같은 기관 연속강의 병합 규칙] 반드시 '같은 기관(동일한 학교/기관)'에서 동일한 날짜에 10분~20분(최대 30분 이내) 간격으로 연속 진행되는 강의가 N개 행으로 나뉘어 있는 경우에만, 개별 일정으로 나누어 생성하지 말고 첫 강의 시작시간부터 마지막 강의 종료시간까지 1개의 긴 일정으로 통합하여 생성하고, summary(제목) 맨 뒤에 공백 후 실제 합쳐진 연속강의 개수 "(N)"이 표시되도록 하세요 (연속강의가 2개면 "(2)", 3개면 "(3)", 4개면 "(4)" 표시. 예: 2개 연속 시 "[강의] 동탄초등학교 (2)", 4개 연속 시 "[강의] 동탄초등학교 (4)", 단독 1개 강의일 때는 숫자를 붙이지 않음). 단, 서로 다른 기관(다른 학교)의 강의는 시간이 인접하더라도 절대 하나로 합치지 마세요.
 - 주소와 강의장소(예: "3층 각 반교실 (3학년)")가 한 칸에 함께 적혀 있다면 orgAddress에는 도로명/지번 주소만 넣고, lectureLocation에 층/교실/학년 정보를 분리해서 넣어주세요.
 - 강의장소(lectureLocation): '4학년', '1~6학년'과 같은 학년이나 교육 대상은 강의장소가 아닙니다(대상 정보는 notes에 넣으세요). '본교 3층 강당', '시청각실', '각 반 교실', '4층 컴퓨터실'과 같이 강의가 진행되는 실제 물리적 실내 공간 명칭을 추출하세요. 안내문에 '장소: 본교 3층 강당'처럼 기재되어 있다면 반드시 해당 장소('본교 3층 강당')를 lectureLocation으로 추출하세요.
 - 설명이나 마크다운 백틱 없이 순수 JSON 배열만 출력하세요:
 
 [
   {
-    "summary": "일정 제목 (예: [강의] 화성금곡초)",
+    "summary": "일정 제목 (단독 강의 예: [강의] 화성금곡초등학교 / 연속강의 N건 병합 시 실제 개수 표기: 2건이면 [강의] 동탄초등학교 (2), 4건이면 [강의] 동탄초등학교 (4))",
     "startDateTime": "YYYY-MM-DDTHH:mm:ss (날짜/시간이 명시되어 있다면 해당 시작 시간, 연도가 없으면 ${currentYear}년 기준)",
-    "endDateTime": "YYYY-MM-DDTHH:mm:ss (종료시간, 예: 09:00~09:40이면 09:40:00)",
-    "organization": "1. 기관명/학교명 (예: 화성금곡초)",
+    "endDateTime": "YYYY-MM-DDTHH:mm:ss (종료시간, 예: 09:00~09:40이면 09:40:00, 연속강의 병합 시 마지막 차시 종료시간 12:10:00)",
+    "organization": "1. 기관명/학교명 (예: 화성금곡초등학교)",
     "orgAddress": "2. 기관주소 (우편번호 제외한 도로명 또는 지번 주소, 예: 경기 화성시 동탄구 동탄문화센터로 13 (반송동, 금곡초등학교))",
     "contactPerson": "3. 담당자 성함 및 직함/호칭 (예: '도준호 경사님', '박민혜 선생님', '김철수 주무관'. '여청과 청소년보호계 도준호 경사님께서 나가신다고 합니다'와 같은 문맥인 경우 담당자는 '도준호 경사님'입니다. 학교명(예: '림중학교')이나 기관명, 단독 직함('교사', '담당자')을 절대 담당자에 넣지 마세요. 없으면 빈 문자열)",
     "contactPhone1": "4. 담당자연락처1 (없으면 빈 문자열)",
@@ -204,7 +205,7 @@ export async function POST(req: NextRequest) {
     "fee": 0,
     "parking": "9. 주차 정보 (없으면 빈 문자열)",
     "supplies": "10. 준비물 (없으면 빈 문자열)",
-    "notes": "11. 참고사항 (교시, 차시, 학년, 주제 등)"
+    "notes": "11. 참고사항 (교시, 차시, 학년, 주제, 연속강의인 경우 각 차시 시간대 등)"
   }
 ]
 `;
@@ -252,9 +253,11 @@ export async function POST(req: NextRequest) {
               if (p1 && p2 && p1.replace(/\D/g, "") === p2.replace(/\D/g, "")) {
                 p2 = "";
               }
+              const resolvedOrg = resolveShortLocationName(it.organization || "");
               return {
                 ...it,
-                organization: resolveShortLocationName(it.organization || ""),
+                summary: it.summary || (resolvedOrg ? `[강의] ${resolvedOrg}` : "[강의] 출강"),
+                organization: resolvedOrg,
                 contactPerson: isValidContactPerson(it.contactPerson) ? it.contactPerson : "",
                 contactPhone1: p1,
                 contactPhone2: p2,
@@ -264,13 +267,15 @@ export async function POST(req: NextRequest) {
                 hasTravelEvent: true,
               };
             });
+            // 만약 LLM이 연속강의를 개별 행으로 나누어 반환한 경우에도 10~20분(최대 30분) 간격 연속강의를 1개의 긴 일정으로 병합 및 제목 뒤에 (N) 표시 보장
+            const mergedList = mergeConsecutiveLectures(normalizedList);
             return NextResponse.json({
               success: true,
-              items: normalizedList,
+              items: mergedList,
               source: "gemini-vision",
               hasApiKey: true,
               model: modelName,
-              count: normalizedList.length,
+              count: mergedList.length,
             });
           }
         } catch (err: any) {

@@ -995,14 +995,19 @@ export function isRelatedTravelEventCommon(
     return true;
   }
 
-  // 2. 다른 유효한 강의에 명시적으로 연결된 출발 일정이면 제외
-  if (
-    travelItem.relatedLectureId &&
-    travelItem.relatedLectureId !== targetLecture.id &&
-    otherLectureIds &&
-    otherLectureIds.has(travelItem.relatedLectureId)
-  ) {
-    return false;
+  // 2. 다른 강의 ID에 명시적으로 연결된 출발 일정이면 제외
+  // - 실제 구글 캘린더 이벤트 ID(lec_, new_, local_ 로 시작하지 않는 ID)가 relatedLectureId에 기록되어 있는데
+  //   targetLecture.id와 다르다면, 해당 출발 일정은 다른 강의(또는 이미 삭제된 강의)의 출발 일정이므로 절대 다른 강의에 매칭하지 않음!
+  if (travelItem.relatedLectureId && travelItem.relatedLectureId !== targetLecture.id) {
+    const relId = travelItem.relatedLectureId.trim();
+    const isTempLocalId =
+      relId.startsWith("lec_") || relId.startsWith("new_") || relId.startsWith("local_");
+    if (!isTempLocalId) {
+      return false;
+    }
+    if (otherLectureIds && otherLectureIds.has(relId)) {
+      return false;
+    }
   }
 
   // 3. 출발 일정인지 제목/플래그 체크
@@ -1030,17 +1035,50 @@ export function isRelatedTravelEventCommon(
     itStart.getDate() === lecStart.getDate();
   if (!isSameLocalDay) return false;
 
-  // 5. 메모/설명에 목적지나 기관명이 일치하는 경우 바로 매칭
-  const noteText = `${travelItem.notes || ""} ${travelItem.rawDescription || ""}`;
+  const travelOrgAddr = (travelItem.orgAddress || "").trim();
+  const targetOrgAddr = (targetLecture.orgAddress || "").trim();
   const destOrg = (targetLecture.organization || "").trim();
-  if (destOrg && noteText.includes(destOrg)) {
-    return true;
+  const noteText = `${travelItem.notes || ""} ${travelItem.rawDescription || ""}`;
+
+  // 5. 출발 일정에 기록된 기관주소(목적지 주소)와 대상 강의의 기관주소가 서로 둘 다 존재하는데 다르면 다른 강의의 출발 일정이므로 제외
+  if (
+    travelOrgAddr &&
+    targetOrgAddr &&
+    !travelOrgAddr.includes(targetOrgAddr) &&
+    !targetOrgAddr.includes(travelOrgAddr)
+  ) {
+    return false;
   }
 
-  // 6. 강의 시작시간(lecStart) 기준 도착 시간(itEnd)이 유효 범위 내에 있는지 판별
+  // 6. 출발 일정의 '출발지:'가 대상 강의의 주소나 기관명과 같다면, 대상 강의는 직전 강의(출발지)이지 목적지 강의가 아니므로 제외
+  const originLineMatch = noteText.match(/출발지\s*:\s*([^\n\r]+)/);
+  if (originLineMatch && originLineMatch[1]) {
+    const originVal = originLineMatch[1].trim();
+    if (
+      originVal &&
+      ((targetOrgAddr && (originVal.includes(targetOrgAddr) || targetOrgAddr.includes(originVal))) ||
+        (destOrg && originVal.includes(destOrg))) &&
+      (!travelOrgAddr || (targetOrgAddr && !travelOrgAddr.includes(targetOrgAddr)))
+    ) {
+      return false;
+    }
+  }
+
+  // 7. 강의 시작시간(lecStart) 기준 도착 시간(itEnd)이 유효 범위 내에 있는지 판별
   // (강의 시작 전 -10분 ~ 240분 사이에 도착하는지 판별)
   const minutesBeforeLecture = (lecStart.getTime() - itEnd.getTime()) / (60 * 1000);
   if (minutesBeforeLecture >= -10 && minutesBeforeLecture <= 240) {
+    return true;
+  }
+
+  // 8. 도착 시간이 약간 벗어나더라도 목적지 주소(orgAddress)가 정확히 일치하는 경우 매칭
+  if (
+    travelOrgAddr &&
+    targetOrgAddr &&
+    (travelOrgAddr.includes(targetOrgAddr) || targetOrgAddr.includes(travelOrgAddr)) &&
+    minutesBeforeLecture >= -60 &&
+    minutesBeforeLecture <= 300
+  ) {
     return true;
   }
 

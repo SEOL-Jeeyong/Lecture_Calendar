@@ -3,6 +3,11 @@
 import React, { useState } from "react";
 import { LectureItem } from "@/types/lecture";
 import { formatCurrency, formatDateTimeRange } from "@/lib/utils";
+import {
+  mergeConsecutiveLectures,
+  extractLectureCountFromSummary,
+  applyLectureCountToSummary,
+} from "@/lib/parser";
 import { ParseImageMeta } from "@/components/ImageParserDropzone";
 import {
   X,
@@ -79,14 +84,17 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
     return `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
   };
 
-  // 모달이 열릴 때 items 동기화 (종료 일시가 비어있으면 시작 일시 +1시간으로 기본값 보완)
+  // 모달이 열릴 때 items 동기화 (종료 일시가 비어있으면 시작 일시 +1시간으로 기본값 보완, 연속강의 자동 병합 적용)
   React.useEffect(() => {
-    const normalized = items.map((it) => ({
-      ...it,
-      endDateTime: it.endDateTime || getDefaultEndDateTime(it.startDateTime),
-    }));
+    const normalized = mergeConsecutiveLectures(
+      items.map((it) => ({
+        ...it,
+        summary: it.summary || `[강의] ${it.organization || "출강"}`,
+        endDateTime: it.endDateTime || getDefaultEndDateTime(it.startDateTime),
+      }))
+    );
     setEditingItems(normalized);
-    setSelectedIndices(items.map((_, i) => i));
+    setSelectedIndices(normalized.map((_, i) => i));
   }, [items]);
 
   // Esc 키로 닫기
@@ -118,7 +126,20 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
   const handleFieldChange = (index: number, field: keyof LectureItem, value: any) => {
     setEditingItems((prev) => {
       const copy = [...prev];
-      copy[index] = { ...copy[index], [field]: value };
+      const current = copy[index];
+      const nextItem: Partial<LectureItem> = { ...current, [field]: value };
+
+      // 기관명 수정 시 일정 제목(summary)에도 반영하되, 연속강의 개수 표시 `(2)`, `(4)` 등은 그대로 유지
+      if (field === "organization") {
+        const count = extractLectureCountFromSummary(current.summary);
+        const newOrg = String(value || "").trim();
+        nextItem.summary = applyLectureCountToSummary(
+          `[강의] ${newOrg || "출강"}`,
+          count
+        );
+      }
+
+      copy[index] = nextItem;
       return copy;
     });
   };
@@ -331,7 +352,21 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                   </button>
 
                   <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-3">
-                    {/* 기관명 & 일정 요약 */}
+                    {/* 일정 제목 (연속강의 개수 표시 포함) */}
+                    <div className="sm:col-span-4">
+                      <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                        일정 제목
+                      </label>
+                      <input
+                        type="text"
+                        value={it.summary || ""}
+                        onChange={(e) => handleFieldChange(idx, "summary", e.target.value)}
+                        placeholder="[강의] 기관명 (연속 시 (2), (4) 등)"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-blue-700"
+                      />
+                    </div>
+
+                    {/* 기관명 & 학교 */}
                     <div className="sm:col-span-3">
                       <label className="text-[11px] font-bold text-slate-500 block mb-1">
                         기관명 / 학교
@@ -346,9 +381,9 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                     </div>
 
                     {/* 시작 일시 */}
-                    <div className="sm:col-span-4">
+                    <div className="sm:col-span-3">
                       <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                        시작 일시 (YYYY-MM-DDTHH:mm)
+                        시작 일시
                       </label>
                       <input
                         type="datetime-local"
@@ -359,7 +394,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                     </div>
 
                     {/* 종료 시간 */}
-                    <div className="sm:col-span-3">
+                    <div className="sm:col-span-2">
                       <label className="text-[11px] font-bold text-slate-500 block mb-1">
                         종료 시간
                       </label>
@@ -371,24 +406,8 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                       />
                     </div>
 
-                    {/* 강사료 */}
+                    {/* 담당자 & 연락처 & 강사료 & 주소 */}
                     <div className="sm:col-span-2">
-                      <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                        강사료 (원)
-                      </label>
-                      <input
-                        type="number"
-                        value={it.fee || ""}
-                        onChange={(e) =>
-                          handleFieldChange(idx, "fee", parseInt(e.target.value, 10) || 0)
-                        }
-                        placeholder="0"
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-emerald-700"
-                      />
-                    </div>
-
-                    {/* 담당자 & 연락처 */}
-                    <div className="sm:col-span-3">
                       <label className="text-[11px] font-bold text-slate-500 block mb-1">
                         담당자
                       </label>
@@ -415,7 +434,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                     </div>
 
                     {/* 장소 / 주소 */}
-                    <div className="sm:col-span-6">
+                    <div className="sm:col-span-5">
                       <label className="text-[11px] font-bold text-slate-500 block mb-1">
                         주소 / 장소
                       </label>
@@ -425,6 +444,22 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                         onChange={(e) => handleFieldChange(idx, "orgAddress", e.target.value)}
                         placeholder="장소 또는 주소"
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+
+                    {/* 강사료 */}
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                        강사료 (원)
+                      </label>
+                      <input
+                        type="number"
+                        value={it.fee || ""}
+                        onChange={(e) =>
+                          handleFieldChange(idx, "fee", parseInt(e.target.value, 10) || 0)
+                        }
+                        placeholder="0"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-emerald-700"
                       />
                     </div>
                   </div>

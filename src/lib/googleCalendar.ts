@@ -46,16 +46,34 @@ export function mapEventToLectureItem(event: any): LectureItem {
       const parsed = JSON.parse(privateProps.lectureData);
       const savedUpdatedAt = parsed.updatedAt || "";
 
-      // 구글 캘린더 웹/앱에서 직접 수정되었는지 판별 (구글 서버의 updated 타임스탬프가 우리 앱이 저장했던 updatedAt보다 3초 이상 최신인 경우)
+      // 구글 캘린더 웹/앱에서 직접 수정되었는지 판별:
+      // 1) 구글 서버의 updated 타임스탬프가 저장된 updatedAt보다 3초 이상 최신이거나
+      // 2) 구글 캘린더의 실제 시작/종료 시각 또는 제목이 저장 당시의 값과 달라진 경우 (PC 시스템 시계 오차 무관)
+      const startChangedInGoogle = Boolean(
+        parsed.startDateTime &&
+        startDateTime &&
+        new Date(startDateTime).getTime() !== new Date(parsed.startDateTime).getTime()
+      );
+      const endChangedInGoogle = Boolean(
+        parsed.endDateTime &&
+        endDateTime &&
+        new Date(endDateTime).getTime() !== new Date(parsed.endDateTime).getTime()
+      );
+      const summaryChangedInGoogle = Boolean(
+        parsed.summary &&
+        parsed.summary.replace(/\s+/g, " ").trim() !== summary.replace(/\s+/g, " ").trim()
+      );
       const isUpdatedInGoogleDirectly = Boolean(
-        googleEventUpdated &&
-        savedUpdatedAt &&
-        new Date(googleEventUpdated).getTime() - new Date(savedUpdatedAt).getTime() > 3000
+        startChangedInGoogle ||
+        endChangedInGoogle ||
+        summaryChangedInGoogle ||
+        (googleEventUpdated &&
+          savedUpdatedAt &&
+          new Date(googleEventUpdated).getTime() - new Date(savedUpdatedAt).getTime() > 3000)
       );
 
-      const effectiveUpdatedAt = isUpdatedInGoogleDirectly
-        ? googleEventUpdated
-        : (savedUpdatedAt || googleEventUpdated || "");
+      // 항상 구글 서버의 실제 updated 시각을 우선 사용하여 PC 시계 오차(예: 2026년 설정 등)로 인해 구글 수정본이 무시되는 현상 방지
+      const effectiveUpdatedAt = googleEventUpdated || savedUpdatedAt || "";
 
       const isLec =
         isTravel ? false : parsed.isLecture !== undefined
@@ -247,6 +265,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
 export function formatLectureToPrivateProps(item: LectureItem) {
   return {
     summary: item.summary,
+    startDateTime: item.startDateTime,
+    endDateTime: item.endDateTime,
     isLecture: item.isLecture,
     manualLectureOverride: item.manualLectureOverride,
     isTravelItem: item.isTravelItem,
