@@ -4,7 +4,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getCalendarClient, mapEventToLectureItem, formatLectureToPrivateProps, checkIfTravelEvent, formatLectureDescription } from "@/lib/googleCalendar";
-import { formatTravelSummary, isRelatedTravelEventCommon, isLectureTimePassed } from "@/lib/traffic";
+import {
+  formatTravelSummary,
+  format24HourTime,
+  formatKstIsoString,
+  parseKstDate,
+  getKstDateString,
+  isRelatedTravelEventCommon,
+  isLectureTimePassed,
+} from "@/lib/traffic";
 import { mergeConsecutiveLectures } from "@/lib/parser";
 import { LectureItem } from "@/types/lecture";
 
@@ -118,7 +126,7 @@ export async function GET(req: NextRequest) {
 
       if (isTravel) {
         const startDt = event.start?.dateTime || event.start?.date || "";
-        const dateStr = startDt.split("T")[0] || startDt.substring(0, 10);
+        const dateStr = getKstDateString(startDt) || startDt.split("T")[0] || startDt.substring(0, 10);
         if (!travelEventsByDate.has(dateStr)) {
           travelEventsByDate.set(dateStr, []);
         }
@@ -176,6 +184,7 @@ export async function GET(req: NextRequest) {
     });
 
     // 🚗 전체 기간에서도 '🚗' 출발 일정을 검색하여 혹시 다른 달에 있는 중복도 일괄 정리
+    let globalTravelEvents: any[] = [];
     try {
       const travelSearchRes = await calendar.events.list({
         calendarId: "primary",
@@ -184,12 +193,13 @@ export async function GET(req: NextRequest) {
         maxResults: 250,
       });
       const allTravelEvents = travelSearchRes.data.items || [];
+      globalTravelEvents = allTravelEvents;
       const globalTravelByDate = new Map<string, any[]>();
 
       allTravelEvents.forEach((ev: any) => {
         if (!ev.id || duplicateTravelIds.has(ev.id)) return;
         const startDt = ev.start?.dateTime || ev.start?.date || "";
-        const dateStr = startDt.split("T")[0] || startDt.substring(0, 10);
+        const dateStr = getKstDateString(startDt) || startDt.split("T")[0] || startDt.substring(0, 10);
         if (!globalTravelByDate.has(dateStr)) {
           globalTravelByDate.set(dateStr, []);
         }
@@ -319,60 +329,132 @@ export async function GET(req: NextRequest) {
     const activeValidItems = nonDuplicateItems.filter((event: any) => !passedTravelIds.has(event.id));
 
     // ⚡ 구글 캘린더의 기존 모든 출발 일정들을 일일이 수동 수정할 필요 없이,
-    // 표준 포맷 (목적지 제거, 소요시간 표기, 구글 캘린더 공식 회색 8번)으로 자동 일괄 규격화 동기화
-    const autoPatchPromises: Promise<any>[] = [];
+    // 표준 포맷 (강의캘린더의 KST 숫자 그대로 🚗\nHH:mm\nHH:mm, 목적지 제거, 소요시간 표기, 구글 캘린더 공식 회색 8번)으로 자동 일괄 규격화 동기화
+    const autoPatchTasks: Array<() => Promise<boolean>> = [];
+    const patchedTravelEventIds = new Set<string>();
 
-    activeValidItems.forEach((event: any) => {
+    const candidatesForTravelPatch = [...activeValidItems];
+    for (const gev of globalTravelEvents) {
+      if (
+        gev &&
+        gev.id &&
+        !duplicateTravelIds.has(gev.id) &&
+        !passedTravelIds.has(gev.id) &&
+        !candidatesForTravelPatch.some((a) => a.id === gev.id)
+      ) {
+        candidatesForTravelPatch.push(gev);
+      }
+    }
+
+    candidatesForTravelPatch.forEach((event: any) => {
+      if (!event?.id || patchedTravelEventIds.has(event.id)) return;
       const summary = (event.summary || "").trim();
+      const desc = (event.description || "").trim();
       const isTravelSummary =
-        summary.startsWith("🚗") ||
+        summary.includes("🚗") ||
         summary.startsWith("[출발]") ||
         summary.includes("[출발]") ||
+        desc.includes("[권장 출발시간]") ||
+        checkIfTravelEvent(summary, desc) ||
         (summary.includes("출발") && (summary.includes("권장") || summary.includes("소요") || summary.includes("출강") || summary.includes("이동")));
 
       if (isTravelSummary) {
+        patchedTravelEventIds.add(event.id);
         const startDt = event.start?.dateTime || event.start?.date || "";
         const endDt = event.end?.dateTime || event.end?.date || "";
         const standardSummary = formatTravelSummary(startDt, endDt);
-        const needsSummaryPatch = summary !== standardSummary;
+        const depStr = format24HourTime(startDt);
+        const arrStr = format24HourTime(endDt);
+        const rawDesc = event.description || "";
+        const normalizedDesc =
+          rawDesc && depStr && arrStr
+            ? rawDesc
+                .replace(/출발\s*:\s*\d{2}:\d{2}/, `출발: ${depStr}`)
+                .replace(/도착\s*:\s*\d{2}:\d{2}/, `도착: ${arrStr}`)
+            : rawDesc;
+
+        // 줄바꿈이 공백으로 치환된 경우("🚗 22:41 23:20")까지 포함하여 KST 표준 제목과 비교
+        const needsSummaryPatch =
+          summary !== standardSummary ||
+          summary.replace(/\s+/g, " ") !== standardSummary.replace(/\s+/g, " ");
+        const needsDescPatch = normalizedDesc !== rawDesc;
         const needsColorPatch = event.colorId !== "8";
         const needsLocationPatch = Boolean(event.location);
 
-        if (needsSummaryPatch || needsColorPatch || needsLocationPatch) {
+        if (needsSummaryPatch || needsDescPatch || needsColorPatch || needsLocationPatch) {
           // 메모리 객체 즉시 업데이트
           event.summary = standardSummary;
+          event.description = normalizedDesc;
           event.colorId = "8";
           event.location = "";
 
-          // 구글 캘린더 원본 서버에 자동 일괄 PATCH 동기화 전송
-          autoPatchPromises.push(
-            calendar.events
-              .patch({
+          const patchRequestBody: any = {
+            summary: standardSummary,
+            description: normalizedDesc,
+            colorId: "8",
+            location: "",
+          };
+
+          // extendedProperties 내부에 과거 UTC 오차 제목이 저장되어 있다면 함께 갱신
+          if (event.extendedProperties?.private?.lectureData) {
+            try {
+              const parsedData = JSON.parse(event.extendedProperties.private.lectureData);
+              parsedData.summary = standardSummary;
+              if (parsedData.notes && depStr && arrStr) {
+                parsedData.notes = String(parsedData.notes)
+                  .replace(/출발\s*:\s*\d{2}:\d{2}/, `출발: ${depStr}`)
+                  .replace(/도착\s*:\s*\d{2}:\d{2}/, `도착: ${arrStr}`);
+              }
+              const updatedJson = JSON.stringify(parsedData);
+              event.extendedProperties.private.lectureData = updatedJson;
+              patchRequestBody.extendedProperties = {
+                private: {
+                  lectureData: updatedJson,
+                },
+              };
+            } catch {}
+          }
+
+          // 구글 캘린더 원본 서버에 자동 일괄 PATCH 동기화 태스크 등록 (Rate Limit 방지를 위해 순차/소규모 배치 실행)
+          autoPatchTasks.push(async () => {
+            try {
+              await calendar.events.patch({
                 calendarId: "primary",
                 eventId: event.id,
-                requestBody: {
-                  summary: standardSummary,
-                  colorId: "8",
-                  location: "",
-                },
-              })
-              .then(() => {
-                console.log(`[Google Sync] 출발일정(${event.id}) 표준화 완료 -> ${standardSummary}`);
-              })
-              .catch((err) => {
-                console.error(`[Google Sync] 출발일정(${event.id}) 패치 실패:`, err?.response?.data || err?.message || err);
-              })
-          );
+                requestBody: patchRequestBody,
+              });
+              console.log(`[Google Sync] 출발일정(${event.id}) 표준화 완료 -> ${standardSummary}`);
+              return true;
+            } catch (err: any) {
+              console.error(`[Google Sync] 출발일정(${event.id}) 1차 패치 실패, 재시도:`, err?.message || err);
+              try {
+                await new Promise((r) => setTimeout(r, 250));
+                await calendar.events.patch({
+                  calendarId: "primary",
+                  eventId: event.id,
+                  requestBody: patchRequestBody,
+                });
+                return true;
+              } catch (retryErr: any) {
+                console.error(`[Google Sync] 출발일정(${event.id}) 최종 패치 실패:`, retryErr?.message || retryErr);
+                return false;
+              }
+            }
+          });
         }
       }
     });
 
     let patchedCount = 0;
-    if (autoPatchPromises.length > 0) {
-      console.log(`[Google Sync] ${autoPatchPromises.length}개 출발일정 구글 캘린더 표준화 동기화 시작...`);
-      const results = await Promise.allSettled(autoPatchPromises);
-      patchedCount = results.filter((r) => r.status === "fulfilled").length;
-      console.log(`[Google Sync] 출발일정 표준화 동기화 완료: ${patchedCount}/${autoPatchPromises.length}개 성공.`);
+    if (autoPatchTasks.length > 0) {
+      console.log(`[Google Sync] ${autoPatchTasks.length}개 출발일정 구글 캘린더 표준화 동기화 시작...`);
+      const BATCH_SIZE = 4;
+      for (let i = 0; i < autoPatchTasks.length; i += BATCH_SIZE) {
+        const batch = autoPatchTasks.slice(i, i + BATCH_SIZE);
+        const batchResults = await Promise.all(batch.map((fn) => fn()));
+        patchedCount += batchResults.filter(Boolean).length;
+      }
+      console.log(`[Google Sync] 출발일정 표준화 동기화 완료: ${patchedCount}/${autoPatchTasks.length}개 성공.`);
     }
 
     const rawMappedLectures: LectureItem[] = activeValidItems.map((ev) => {
@@ -488,17 +570,26 @@ export async function PATCH(req: NextRequest) {
     const updatedResults: LectureItem[] = [];
 
     for (const item of validItems) {
-      const privateProps = formatLectureToPrivateProps(item);
-
       const isTravel =
         Boolean(item.isTravelItem) ||
         (item.summary || "").startsWith("🚗") ||
         (item.summary || "").includes("출발");
 
+      const effectiveSummary =
+        isTravel && item.startDateTime && item.endDateTime
+          ? formatTravelSummary(item.startDateTime, item.endDateTime)
+          : item.summary;
+
+      const normalizedPatchItem: LectureItem = {
+        ...item,
+        summary: effectiveSummary,
+      };
+      const privateProps = formatLectureToPrivateProps(normalizedPatchItem);
+
       const patchPayload: any = {
-        summary: item.summary,
+        summary: effectiveSummary,
         location: isTravel ? "" : (item.orgAddress || item.organization || ""),
-        description: formatLectureDescription(item),
+        description: formatLectureDescription(normalizedPatchItem),
         extendedProperties: {
           private: {
             lectureData: JSON.stringify(privateProps),
@@ -514,10 +605,10 @@ export async function PATCH(req: NextRequest) {
             dateTime: null,
           };
         } else {
-          const dStart = new Date(item.startDateTime);
+          const dStart = parseKstDate(item.startDateTime);
           patchPayload.start = {
             date: null,
-            dateTime: isNaN(dStart.getTime()) ? item.startDateTime : dStart.toISOString(),
+            dateTime: isNaN(dStart.getTime()) ? item.startDateTime : formatKstIsoString(dStart),
             timeZone: "Asia/Seoul",
           };
         }
@@ -529,10 +620,10 @@ export async function PATCH(req: NextRequest) {
             dateTime: null,
           };
         } else {
-          const dEnd = new Date(item.endDateTime);
+          const dEnd = parseKstDate(item.endDateTime);
           patchPayload.end = {
             date: null,
-            dateTime: isNaN(dEnd.getTime()) ? item.endDateTime : dEnd.toISOString(),
+            dateTime: isNaN(dEnd.getTime()) ? item.endDateTime : formatKstIsoString(dEnd),
             timeZone: "Asia/Seoul",
           };
         }
@@ -627,32 +718,28 @@ export async function POST(req: NextRequest) {
 
     for (const it of items) {
       const isTravel = Boolean(it.isTravelItem) || (it.summary || "").startsWith("🚗") || (it.summary || "").includes("출발");
-      const summary =
-        it.summary ||
-        (isTravel
-          ? formatTravelSummary(
-              it.startDateTime || new Date().toISOString(),
-              it.endDateTime || new Date(Date.now() + 2700000).toISOString()
-            )
-          : `[강의] ${it.organization || "출강"}`);
 
-      // 날짜/시간 문자열을 RFC3339 표준 ISO 형식(타임존 포함)으로 안전하게 변환
-      // (예: "2026-11-03T09:00" 또는 "2026-11-03T09:00:00" -> "2026-11-03T00:00:00.000Z")
-      const parsedStart = it.startDateTime ? new Date(it.startDateTime) : new Date();
+      // 날짜/시간 문자열을 한국 표준시(KST) 기준 RFC3339 표준 ISO 형식(+09:00 타임존 포함)으로 안전하게 변환
+      const parsedStart = it.startDateTime ? parseKstDate(it.startDateTime) : new Date();
       const safeStartDate = isNaN(parsedStart.getTime()) ? new Date() : parsedStart;
-      const safeStartIso = safeStartDate.toISOString();
+      const safeStartIso = formatKstIsoString(safeStartDate) || safeStartDate.toISOString();
 
-      const parsedEnd = it.endDateTime ? new Date(it.endDateTime) : new Date(safeStartDate.getTime() + 3600000);
+      const parsedEnd = it.endDateTime ? parseKstDate(it.endDateTime) : new Date(safeStartDate.getTime() + 3600000);
       const safeEndDate =
         isNaN(parsedEnd.getTime()) || parsedEnd.getTime() <= safeStartDate.getTime()
           ? new Date(safeStartDate.getTime() + 3600000)
           : parsedEnd;
-      const safeEndIso = safeEndDate.toISOString();
+      const safeEndIso = formatKstIsoString(safeEndDate) || safeEndDate.toISOString();
+
+      const summary = isTravel
+        ? formatTravelSummary(safeStartIso, safeEndIso)
+        : it.summary || `[강의] ${it.organization || "출강"}`;
 
       const description = formatLectureDescription(it);
 
       const normalizedItem: LectureItem = {
         ...(it as LectureItem),
+        summary,
         startDateTime: safeStartIso,
         endDateTime: safeEndIso,
       };

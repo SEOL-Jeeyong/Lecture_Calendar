@@ -9,28 +9,42 @@ export function formatCurrency(amount: number): string {
 }
 
 /**
- * ISO 일시 문자열을 읽기 쉬운 한국어 일시로 포맷
+ * ISO 일시 문자열을 읽기 쉬운 한국어 일시(KST, Asia/Seoul 기준 24시간제)로 포맷
  * 예: 2026.11.03(화) 09:00 ~ 09:40
  */
 export function formatDateTimeRange(startIso: string, endIso: string): string {
   if (!startIso) return "";
-  const start = new Date(startIso);
-  const end = endIso ? new Date(endIso) : null;
+  const parseKst = (raw: string): Date => {
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(trimmed)) {
+      return new Date(`${trimmed}+09:00`);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return new Date(`${trimmed}T00:00:00+09:00`);
+    }
+    return new Date(trimmed);
+  };
 
+  const start = parseKst(startIso);
+  if (isNaN(start.getTime())) return "";
+  const end = endIso ? parseKst(endIso) : null;
+
+  const startKst = new Date(start.getTime() + 9 * 60 * 60 * 1000);
   const days = ["일", "월", "화", "수", "목", "금", "토"];
-  const year = start.getFullYear();
-  const month = start.getMonth() + 1;
-  const date = start.getDate();
-  const dayName = days[start.getDay()];
+  const year = startKst.getUTCFullYear();
+  const month = startKst.getUTCMonth() + 1;
+  const date = startKst.getUTCDate();
+  const dayName = days[startKst.getUTCDay()];
 
-  const startHour = String(start.getHours()).padStart(2, "0");
-  const startMin = String(start.getMinutes()).padStart(2, "0");
+  const startHour = String(startKst.getUTCHours()).padStart(2, "0");
+  const startMin = String(startKst.getUTCMinutes()).padStart(2, "0");
 
   let result = `${year}.${month}.${date}(${dayName}) ${startHour}:${startMin}`;
 
-  if (end) {
-    const endHour = String(end.getHours()).padStart(2, "0");
-    const endMin = String(end.getMinutes()).padStart(2, "0");
+  if (end && !isNaN(end.getTime())) {
+    const endKst = new Date(end.getTime() + 9 * 60 * 60 * 1000);
+    const endHour = String(endKst.getUTCHours()).padStart(2, "0");
+    const endMin = String(endKst.getUTCMinutes()).padStart(2, "0");
     result += ` ~ ${endHour}:${endMin}`;
   }
 

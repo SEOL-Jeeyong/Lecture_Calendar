@@ -3,7 +3,7 @@
 import { google } from "googleapis";
 import { LectureItem } from "@/types/lecture";
 import { parseLectureText, mergeNotesWithReparsed, isValidContactPerson, sortContactPhones, isValidOrganizationName } from "@/lib/parser";
-import { sanitizeAddressField, isLikelyAddress, resolveShortLocationName } from "@/lib/traffic";
+import { sanitizeAddressField, isLikelyAddress, resolveShortLocationName, formatTravelSummary, format24HourTime } from "@/lib/traffic";
 import { cleanHtmlToPlainText } from "@/lib/utils";
 import {
   checkIfTravelEvent,
@@ -37,6 +37,22 @@ export function mapEventToLectureItem(event: any): LectureItem {
 
   // 출발/이동 일정 여부 체크
   const isTravel = checkIfTravelEvent(summary, rawDescription);
+
+  // 출발/이동 일정인 경우 항상 한국 표준시(KST) 24시간제 제목(🚗\nHH:mm\nHH:mm)으로 정규화하여
+  // 서버(UTC)와 브라우저(KST) 간 9시간 시차로 낮/밤이 바뀌는 현상을 원천 차단
+  const canonicalTravelSummary =
+    isTravel && startDateTime && endDateTime
+      ? formatTravelSummary(startDateTime, endDateTime)
+      : "";
+  const normalizeTravelNotes = (rawNote: string): string => {
+    if (!isTravel || !startDateTime || !endDateTime || !rawNote) return rawNote;
+    const depStr = format24HourTime(startDateTime);
+    const arrStr = format24HourTime(endDateTime);
+    if (!depStr || !arrStr) return rawNote;
+    return rawNote
+      .replace(/출발\s*:\s*\d{2}:\d{2}/, `출발: ${depStr}`)
+      .replace(/도착\s*:\s*\d{2}:\d{2}/, `도착: ${arrStr}`);
+  };
 
   // 1. 기존에 저장된 extendedProperties 확인
   const googleEventUpdated = event.updated || "";
@@ -81,11 +97,13 @@ export function mapEventToLectureItem(event: any): LectureItem {
           : checkIfLectureEvent(summary, rawDescription, parsed.fee || 0, parsed.organization || "");
 
       // 구글 캘린더에서 직접 수정된 경우 원본 summary를 우선, 그렇지 않고 동일한 제목이면 줄바꿈 복원
-      const restoredSummary =
-        !isUpdatedInGoogleDirectly &&
-        parsed.summary &&
-        parsed.summary.includes("\n") &&
-        parsed.summary.replace(/\s+/g, " ").trim() === summary.replace(/\s+/g, " ").trim()
+      // (단, 출발 일정은 항상 KST 24시간제 표준 제목을 최우선 적용)
+      const restoredSummary = isTravel
+        ? canonicalTravelSummary || summary
+        : !isUpdatedInGoogleDirectly &&
+          parsed.summary &&
+          parsed.summary.includes("\n") &&
+          parsed.summary.replace(/\s+/g, " ").trim() === summary.replace(/\s+/g, " ").trim()
           ? parsed.summary
           : summary;
 
@@ -174,12 +192,14 @@ export function mapEventToLectureItem(event: any): LectureItem {
         fee: finalFee,
         parking: parsed.parking || "",
         supplies: parsed.supplies || "",
-        notes: cleanHtmlToPlainText(
-          mergeNotesWithReparsed(
-            parsed.notes,
-            fallbackParsed.notes,
-            parsed.parking,
-            parsed.supplies
+        notes: normalizeTravelNotes(
+          cleanHtmlToPlainText(
+            mergeNotesWithReparsed(
+              parsed.notes,
+              fallbackParsed.notes,
+              parsed.parking,
+              parsed.supplies
+            )
           )
         ),
         isCompleted: Boolean(parsed.isCompleted),
@@ -231,7 +251,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
 
   return {
     id,
-    summary,
+    summary: isTravel ? canonicalTravelSummary || summary : summary,
     startDateTime,
     endDateTime,
     rawLocation,
@@ -249,7 +269,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
     fee: isTravel ? 0 : autoParsed.fee || 0,
     parking: autoParsed.parking || "",
     supplies: autoParsed.supplies || "",
-    notes: cleanHtmlToPlainText(autoParsed.notes || ""),
+    notes: normalizeTravelNotes(cleanHtmlToPlainText(autoParsed.notes || "")),
     isCompleted: false,
     isPaid: false,
     colorPresetId: isTravel ? "gray-travel" : undefined,

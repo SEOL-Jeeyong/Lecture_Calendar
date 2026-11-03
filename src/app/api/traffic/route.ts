@@ -12,6 +12,8 @@ import {
   isLikelyAddress,
   extractSimpleRegion,
   ArrivalBufferRule,
+  parseKstDate,
+  formatKstIsoString,
 } from "@/lib/traffic";
 
 interface ResolvedPoint {
@@ -648,8 +650,8 @@ export async function POST(req: NextRequest) {
     // 2. 강의 시작 30분 전 도착 목표 시각 및 출발 기준 시각 산출
     let arrivalTargetDate: Date | null = null;
     if (lectureStartDateTime) {
-      const parsedLecture = new Date(lectureStartDateTime);
-      if (!isNaN(parsedLecture.getTime())) {
+      const parsedLecture = parseKstDate(lectureStartDateTime);
+      if (parsedLecture) {
         arrivalTargetDate = new Date(parsedLecture.getTime() - 30 * 60 * 1000);
       }
     }
@@ -676,8 +678,8 @@ export async function POST(req: NextRequest) {
         originAddress: originPoint.address,
         destName: destPoint.name,
         destAddress: destPoint.address,
-        departureTime: computedDep ? computedDep.toISOString() : undefined,
-        arrivalTargetTime: arrivalTargetDate ? arrivalTargetDate.toISOString() : undefined,
+        departureTime: computedDep ? formatKstIsoString(computedDep) : undefined,
+        arrivalTargetTime: arrivalTargetDate ? formatKstIsoString(arrivalTargetDate) : undefined,
         predictionBasisText: "동일 장소 연속 강의",
         routeSummary: `${originLabel} → ${originLabel} (동일 기관 이동 · 5분)`,
       });
@@ -685,8 +687,8 @@ export async function POST(req: NextRequest) {
 
     let explicitDepartureDate: Date | null = null;
     if (departureDateTime) {
-      const parsedDep = new Date(departureDateTime);
-      if (!isNaN(parsedDep.getTime())) {
+      const parsedDep = parseKstDate(departureDateTime);
+      if (parsedDep) {
         explicitDepartureDate = parsedDep;
       }
     }
@@ -842,8 +844,8 @@ export async function POST(req: NextRequest) {
     // 강의 시작 N분 전 실제 도착 목표 시간 산출
     let dynamicArrivalTargetDate: Date | null = null;
     if (lectureStartDateTime) {
-      const parsedLecture = new Date(lectureStartDateTime);
-      if (!isNaN(parsedLecture.getTime())) {
+      const parsedLecture = parseKstDate(lectureStartDateTime);
+      if (parsedLecture) {
         dynamicArrivalTargetDate = new Date(parsedLecture.getTime() - arrivalBufferMinutes * 60 * 1000);
       }
     }
@@ -891,8 +893,8 @@ export async function POST(req: NextRequest) {
       destName: destPoint.name,
       destAddress: destPoint.address,
       destRegion: destSimpleRegion,
-      departureTime: computedDepartureDate ? computedDepartureDate.toISOString() : undefined,
-      arrivalTargetTime: dynamicArrivalTargetDate ? dynamicArrivalTargetDate.toISOString() : undefined,
+      departureTime: computedDepartureDate ? formatKstIsoString(computedDepartureDate) : undefined,
+      arrivalTargetTime: dynamicArrivalTargetDate ? formatKstIsoString(dynamicArrivalTargetDate) : undefined,
       predictionBasisText: basisLabel,
       routeSummary: `${originLabel} → ${destLabel}`,
     });

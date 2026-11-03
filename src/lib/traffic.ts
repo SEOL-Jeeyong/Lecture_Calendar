@@ -94,8 +94,8 @@ export function isLectureTimePassed(
   mode: "start" | "end" = "start"
 ): boolean {
   if (!lecture) return false;
-  const startDt = lecture.startDateTime ? new Date(lecture.startDateTime) : null;
-  const endDt = lecture.endDateTime ? new Date(lecture.endDateTime) : null;
+  const startDt = lecture.startDateTime ? parseKstDate(lecture.startDateTime) : null;
+  const endDt = lecture.endDateTime ? parseKstDate(lecture.endDateTime) : null;
 
   if (mode === "end") {
     const target = endDt || startDt;
@@ -752,6 +752,85 @@ export function extractDestinationQuery(item: Partial<LectureItem>): string {
 }
 
 /**
+ * 일시 문자열을 한국 표준시(KST, UTC+9) 기준으로 안전하게 Date 객체로 파싱하는 헬퍼
+ * - 타임존 오프셋(Z 또는 ±HH:MM)이 없는 로컬 ISO 문자열("2026-11-04T07:41:00")은
+ *   서버(UTC) 환경에서도 한국 시간(+09:00)으로 해석되도록 보정합니다.
+ */
+export function parseKstDate(isoStr?: string | Date | null): Date {
+  if (!isoStr) return new Date(NaN);
+  if (isoStr instanceof Date) return isoStr;
+  const trimmed = String(isoStr).trim();
+  if (!trimmed) return new Date(NaN);
+
+  // YYYY-MM-DDTHH:mm(:ss.sss) 형태인데 끝에 Z나 +09:00 같은 타임존 오프셋이 없는 경우 +09:00 부착
+  if (
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(trimmed)
+  ) {
+    return new Date(`${trimmed}+09:00`);
+  }
+  // YYYY-MM-DD 단독 날짜인 경우 한국 시간 자정으로 파싱
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return new Date(`${trimmed}T00:00:00+09:00`);
+  }
+
+  return new Date(trimmed);
+}
+
+/**
+ * Date 또는 ISO 문자열에서 한국 표준시(KST, Asia/Seoul, UTC+9) 기준 연/월/일/시/분/요일 및 날짜 문자열 추출
+ * - 서버 타임존이 UTC이더라도 항상 한국 시간(KST) 기준으로 일관되게 반환합니다.
+ */
+export function getKstDateParts(isoStr?: string | Date | null): {
+  year: number;
+  month: number; // 0-indexed (0 = 1월)
+  day: number;
+  hours: number; // 0 ~ 23 (KST)
+  minutes: number; // 0 ~ 59 (KST)
+  dayOfWeek: number; // 0(일) ~ 6(토) (KST)
+  dateStr: string; // "YYYY-MM-DD" (KST)
+} | null {
+  const d = parseKstDate(isoStr);
+  if (isNaN(d.getTime())) return null;
+
+  // UTC 타임스탬프에 +9시간을 더해 UTC 메서드로 KST 구성요소 추출
+  const kst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+  const year = kst.getUTCFullYear();
+  const month = kst.getUTCMonth();
+  const day = kst.getUTCDate();
+  const hours = kst.getUTCHours();
+  const minutes = kst.getUTCMinutes();
+  const dayOfWeek = kst.getUTCDay();
+  const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+  return { year, month, day, hours, minutes, dayOfWeek, dateStr };
+}
+
+/**
+ * ISO 일시 문자열을 한국 표준시(KST) 기준 YYYY-MM-DD 날짜 문자열로 변환
+ */
+export function getKstDateString(isoStr?: string | Date | null): string {
+  const parts = getKstDateParts(isoStr);
+  return parts ? parts.dateStr : "";
+}
+
+/**
+ * Date 객체 또는 일시 문자열을 한국 표준시(KST, +09:00) RFC3339 문자열("YYYY-MM-DDTHH:mm:ss+09:00")로 변환
+ * - toISOString()의 UTC('Z') 변환으로 인해 문자열 내부 숫자가 9시간 전(예: 07:41 -> 22:41)으로 바뀌는 현상을 원천 방지합니다.
+ */
+export function formatKstIsoString(input?: string | Date | null): string {
+  const d = parseKstDate(input);
+  if (isNaN(d.getTime())) return "";
+  const kst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+  const yyyy = kst.getUTCFullYear();
+  const mm = String(kst.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(kst.getUTCDate()).padStart(2, "0");
+  const hh = String(kst.getUTCHours()).padStart(2, "0");
+  const min = String(kst.getUTCMinutes()).padStart(2, "0");
+  const ss = String(kst.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}:${ss}+09:00`;
+}
+
+/**
  * 이동 소요시간 및 구간별 도착 여유시간 기준 출발 시간 정확히 계산
  * 예: 16:00 강의 -> 소요시간 84분(60~90분 구간: 50분 전 도착) -> 도착 목표 15:10 -> 출발 13:46
  */
@@ -762,7 +841,7 @@ export function calculateDepartureSchedule(
   customMinutes?: number,
   bufferRules?: ArrivalBufferRule[]
 ): TrafficCalculationResult {
-  const lectureDate = new Date(lectureStartIso);
+  const lectureDate = parseKstDate(lectureStartIso);
 
   // 1. 소요 시간 결정 (T맵 API 또는 사용자 입력값 우선, 없으면 기본 45분)
   let estimatedMinutes = customMinutes && customMinutes > 0 ? customMinutes : 45;
@@ -787,8 +866,8 @@ export function calculateDepartureSchedule(
 
   return {
     travelMinutes: estimatedMinutes,
-    arrivalTargetTime: arrivalTargetDate.toISOString(),
-    departureTime: departureDate.toISOString(),
+    arrivalTargetTime: formatKstIsoString(arrivalTargetDate),
+    departureTime: formatKstIsoString(departureDate),
     distanceKm: estimatedDistanceKm,
     tollFee: 0,
     routeSummary: `${originLabel} → ${destAddress || "강의지"}`,
@@ -798,13 +877,27 @@ export function calculateDepartureSchedule(
 
 
 /**
- * ISO 일시 문자열을 24시간제 HH:mm 형식으로 변환 (오전/오후 제외, 예: 07:45, 13:00)
+ * ISO 일시 문자열을 한국 표준시(KST, Asia/Seoul) 기준 24시간제 HH:mm 형식으로 변환 (오전/오후 제외, 예: 07:41, 13:00)
+ * - 강의캘린더에 표시되는 시간 숫자와 100% 동일하게 KST(+09:00) 시각 숫자를 그대로 반환합니다.
  */
 export function format24HourTime(isoStr: string): string {
-  const d = new Date(isoStr);
-  if (isNaN(d.getTime())) return "";
-  const hours = String(d.getHours()).padStart(2, "0");
-  const mins = String(d.getMinutes()).padStart(2, "0");
+  if (!isoStr) return "";
+  const trimmed = String(isoStr).trim();
+
+  // 1. +09:00 / +0900 오프셋이거나 타임존 표기가 없는 로컬 ISO 문자열("2026-11-04T07:41:00+09:00")이면
+  //    T 뒤의 HH:mm 숫자를 문자열에서 그대로 추출
+  const kstDirectMatch = trimmed.match(
+    /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:\+09:?00)?$/
+  );
+  if (kstDirectMatch && kstDirectMatch[1]) {
+    return kstDirectMatch[1];
+  }
+
+  // 2. UTC('Z') 등 타 타임존 문자열인 경우 한국 표준시(UTC+9)로 변환하여 HH:mm 추출
+  const parts = getKstDateParts(trimmed);
+  if (!parts) return "";
+  const hours = String(parts.hours).padStart(2, "0");
+  const mins = String(parts.minutes).padStart(2, "0");
   return `${hours}:${mins}`;
 }
 
@@ -891,16 +984,13 @@ export function getEffectiveOriginForLecture(
     return { originAddress: fallbackOrigin, prevLecture: null };
   }
 
-  const targetStart = new Date(targetLecture.startDateTime);
-  if (isNaN(targetStart.getTime())) {
+  const targetStart = parseKstDate(targetLecture.startDateTime);
+  const targetParts = getKstDateParts(targetStart);
+  if (isNaN(targetStart.getTime()) || !targetParts) {
     return { originAddress: fallbackOrigin, prevLecture: null };
   }
 
-  const targetYear = targetStart.getFullYear();
-  const targetMonth = targetStart.getMonth();
-  const targetDay = targetStart.getDate();
-
-  // 같은 날짜(로컬 연-월-일 기준)의 강의 일정(isLecture === true, 출발일정 제외) 중
+  // 같은 날짜(한국 표준시 KST 연-월-일 기준)의 강의 일정(isLecture === true, 출발일정 제외) 중
   // 현재 강의보다 시작 시간이 앞선 일정들을 시간순 정렬
   const earlierSameDayLectures = (allItems || [])
     .filter((it) => {
@@ -914,19 +1004,16 @@ export function getEffectiveOriginForLecture(
         s.includes("출발 (권장)");
       if (isTravel || !it.isLecture) return false;
 
-      const d = new Date(it.startDateTime);
-      if (isNaN(d.getTime())) return false;
-      const isSameLocalDay =
-        d.getFullYear() === targetYear &&
-        d.getMonth() === targetMonth &&
-        d.getDate() === targetDay;
-      if (!isSameLocalDay) return false;
+      const d = parseKstDate(it.startDateTime);
+      const dParts = getKstDateParts(d);
+      if (isNaN(d.getTime()) || !dParts) return false;
+      if (dParts.dateStr !== targetParts.dateStr) return false;
 
       return d.getTime() < targetStart.getTime();
     })
     .sort(
       (a, b) =>
-        new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime()
+        parseKstDate(a.startDateTime).getTime() - parseKstDate(b.startDateTime).getTime()
     );
 
   if (earlierSameDayLectures.length === 0) {
@@ -1023,17 +1110,23 @@ export function isRelatedTravelEventCommon(
     return false;
   }
 
-  const itStart = new Date(travelItem.startDateTime);
-  const itEnd = new Date(travelItem.endDateTime);
-  const lecStart = new Date(targetLecture.startDateTime);
-  if (isNaN(itStart.getTime()) || isNaN(itEnd.getTime()) || isNaN(lecStart.getTime())) return false;
+  const itStart = parseKstDate(travelItem.startDateTime);
+  const itEnd = parseKstDate(travelItem.endDateTime);
+  const lecStart = parseKstDate(targetLecture.startDateTime);
+  const itStartParts = getKstDateParts(itStart);
+  const lecStartParts = getKstDateParts(lecStart);
+  if (
+    isNaN(itStart.getTime()) ||
+    isNaN(itEnd.getTime()) ||
+    isNaN(lecStart.getTime()) ||
+    !itStartParts ||
+    !lecStartParts
+  ) {
+    return false;
+  }
 
-  // 4. 같은 로컬 날짜인지 판별
-  const isSameLocalDay =
-    itStart.getFullYear() === lecStart.getFullYear() &&
-    itStart.getMonth() === lecStart.getMonth() &&
-    itStart.getDate() === lecStart.getDate();
-  if (!isSameLocalDay) return false;
+  // 4. 같은 한국 표준시(KST) 날짜인지 판별
+  if (itStartParts.dateStr !== lecStartParts.dateStr) return false;
 
   const travelOrgAddr = (travelItem.orgAddress || "").trim();
   const targetOrgAddr = (targetLecture.orgAddress || "").trim();
