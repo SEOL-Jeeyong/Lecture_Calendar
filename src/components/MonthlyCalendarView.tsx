@@ -8,6 +8,7 @@ import {
   endOfMonth,
   startOfWeek,
   endOfWeek,
+  startOfDay,
   eachDayOfInterval,
   format,
   isSameMonth,
@@ -115,6 +116,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
         {calendarDays.map((day, idx) => {
           const isCurrentMonth = isSameMonth(day, safeCurrentDate);
           const isCurrentToday = isToday(day);
+          const isPastDate = startOfDay(day).getTime() < startOfDay(new Date()).getTime();
           const dayOfWeek = day.getDay();
 
           // 해당 날짜의 일정 필터링
@@ -164,7 +166,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
               {/* 해당 날짜의 일정 목록 */}
               <div className="space-y-0.5 sm:space-y-1 flex-1 overflow-y-auto max-h-[140px] sm:max-h-[160px] pr-0 sm:pr-0.5 scrollbar-thin">
                 {dayEvents.map((item) => {
-                  const colors = resolveEventColors(item);
+                  const colors = resolveEventColors(item, isPastDate);
                   const sDate = parseSafeDate(item.startDateTime);
                   const isAllDay =
                     item.startDateTime.length === 10 ||

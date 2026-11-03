@@ -6,6 +6,7 @@ import { resolveEventColors } from "@/lib/googleColors";
 import {
   startOfWeek,
   endOfWeek,
+  startOfDay,
   eachDayOfInterval,
   format,
   isSameDay,
@@ -15,6 +16,7 @@ import {
 import { ko } from "date-fns/locale";
 import { Car, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Columns3, Grid } from "lucide-react";
 import {
+  format24HourTime,
   getSavedAutoDeletePassedTravel,
   getSavedTravelDeleteCriterion,
   isLectureTimePassed,
@@ -738,6 +740,8 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                   종일
                 </div>
                 {weekDays.map((day, dIdx) => {
+                  const todayStart = startOfDay(currentTime || new Date());
+                  const isPastDate = startOfDay(day).getTime() < todayStart.getTime();
                   const dayEvents = allDayEvents.filter((e) => {
                     const d = parseSafeDate(e.startDateTime);
                     return d ? isSameDay(d, day) : false;
@@ -748,7 +752,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                       className="p-0.5 sm:p-1 border-r border-slate-200 space-y-1 min-h-[30px] sm:min-h-[38px] min-w-0"
                     >
                       {dayEvents.map((ev) => {
-                        const colors = resolveEventColors(ev);
+                        const colors = resolveEventColors(ev, isPastDate);
                         return (
                           <div
                             key={ev.id}
@@ -823,6 +827,8 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
             {/* 7개 요일 타임 슬롯 열 */}
             {weekDays.map((day, dayIndex) => {
               const isCurrentToday = isToday(day);
+              const todayStart = startOfDay(currentTime || new Date());
+              const isPastDate = startOfDay(day).getTime() < todayStart.getTime();
               const dayEvents = timedEvents.filter((item) => {
                 const d = parseSafeDate(item.startDateTime);
                 return d ? isSameDay(d, day) : false;
@@ -854,20 +860,23 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                     </div>
                   ))}
 
-                  {/* 해당 요일의 일정 블록들 렌더링 (얇고 깔끔한 폰트 적용) */}
+                  {/* 해당 요일의 일정 블록들 렌더링 (얇고 깔끔한 폰트 + 날짜가 지난 일정은 흐리게 표시) */}
                   {layoutDayEvents(dayEvents, calculatePosition).map((posEvent) => {
                     const item = posEvent.item;
                     const isTravelBlock = posEvent.isTravelBlock;
                     const isMultiColumn = posEvent.totalColumns > 1;
 
-                    const colors = resolveEventColors(item);
+                    const colors = resolveEventColors(item, isPastDate);
 
                     const sDate = parseSafeDate(item.startDateTime) || new Date();
                     const eDate = parseSafeDate(item.endDateTime);
 
-                    const startTimeFormatted = format(sDate, "HH:mm");
-                    const endTimeFormatted = eDate ? format(eDate, "HH:mm") : "";
-                    const endTimeFullFormatted = eDate ? format(eDate, "HH:mm") : "";
+                    const startTimeFormatted =
+                      format24HourTime(item.startDateTime) || format(sDate, "HH:mm");
+                    const endTimeFormatted = eDate
+                      ? format24HourTime(item.endDateTime || "") || format(eDate, "HH:mm")
+                      : "";
+                    const endTimeFullFormatted = endTimeFormatted;
 
                     // 구글 캘린더 스타일 가로 N등분 분할 위치 계산
                     const colWidthPercent = 100 / posEvent.totalColumns;

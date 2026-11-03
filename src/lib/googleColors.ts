@@ -50,44 +50,79 @@ export const DEFAULT_COLOR_LABELS: Record<string, string> = {
 export const DEFAULT_GOOGLE_COLOR = { bg: "#4b8ffe", text: "#ffffff", name: "캘린더 기본색 (파랑)" };
 
 /**
+ * HEX 색상(#RRGGBB)을 흰색(#ffffff)과 지정 비율로 혼합하여 흐린(파스텔) HEX 색상으로 변환
+ * - 불투명(Opaque) 색상을 유지하므로 타임테이블 배경 가로줄이 비치지 않으면서도 날짜가 지난 일정을 흐리게 표시함
+ */
+function blendHexWithWhite(hex: string, colorRatio: number = 0.48): string {
+  const clean = hex.replace("#", "").trim();
+  if (clean.length !== 6) return hex;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (isNaN(r) || isNaN(g) || isNaN(b)) return hex;
+
+  const mix = (channel: number) =>
+    Math.round(channel * colorRatio + 255 * (1 - colorRatio))
+      .toString(16)
+      .padStart(2, "0");
+
+  return `#${mix(r)}${mix(g)}${mix(b)}`;
+}
+
+/**
  * 구글 캘린더의 실제 색상을 100% 그대로 복원하여 반환
  * - 1순위: 구글 캘린더에 지정된 고유 색상(colorId: 1~11, teal)이 있는 경우 -> 100% 구글 원본 색상 그대로 반영!
  * - 2순위: 시스템 자동생성 출발/이동 안내 블록이고 색상 미지정인 경우 -> 회색 칼럼 (#616161)
- * - 3순위: 기본 색상 -> 구글 캘린더 주 캘린더 기본 색상(진한 남색 #3f51b5) 100% 일치 적용
+ * - 3순위: 기본 색상 -> 구글 캘린더 주 캘린더 기본 색상(#4b8ffe) 100% 일치 적용
+ * - isPastDate가 true(오늘 이전 날짜)인 경우 색상을 흰색과 배합하여 흐리게 반환 (오늘 일정은 시간과 무관하게 선명하게 유지)
  */
-export function resolveEventColors(item: {
-  isTravelItem?: boolean;
-  isLecture?: boolean;
-  googleColorId?: string;
-  summary?: string;
-  calendarDefaultBg?: string;
-}) {
+export function resolveEventColors(
+  item: {
+    isTravelItem?: boolean;
+    isLecture?: boolean;
+    googleColorId?: string;
+    summary?: string;
+    calendarDefaultBg?: string;
+  },
+  isPastDate: boolean = false
+) {
+  let base: { bg: string; border: string; text: string; badge: string };
+
   // 1. 구글 캘린더에 지정된 고유 색상이 있는 경우 -> 무조건 해당 색상 유지! (최우선)
   if (item.googleColorId && GOOGLE_CALENDAR_COLORS[item.googleColorId]) {
     const gc = GOOGLE_CALENDAR_COLORS[item.googleColorId];
-    return {
+    base = {
       bg: gc.bg,
       border: gc.bg,
       text: gc.text,
       badge: item.isTravelItem ? "출발/이동" : item.isLecture ? "강의" : "일정",
     };
-  }
-
-  // 2. 시스템 자동생성 출발/이동 안내 블록이고 고유 색상이 없는 경우 -> 회색 칼럼
-  if (item.isTravelItem) {
-    return {
+  } else if (item.isTravelItem) {
+    // 2. 시스템 자동생성 출발/이동 안내 블록이고 고유 색상이 없는 경우 -> 회색 칼럼
+    base = {
       bg: "#616161",
       border: "#4b5563",
       text: "#ffffff",
       badge: "출발/이동",
     };
+  } else {
+    // 3. 색상 미지정(기본색 선택) 시 -> 팔레트 첫 번째 '캘린더 기본색 (파랑)'(#4b8ffe) 100% 일치 적용
+    base = {
+      bg: DEFAULT_GOOGLE_COLOR.bg,
+      border: DEFAULT_GOOGLE_COLOR.bg,
+      text: DEFAULT_GOOGLE_COLOR.text,
+      badge: item.isLecture ? "강의" : "일정",
+    };
   }
 
-  // 3. 색상 미지정(기본색 선택) 시 -> 팔레트 첫 번째 '캘린더 기본색 (파랑)'(#4b8ffe) 100% 일치 적용
+  if (!isPastDate) {
+    return base;
+  }
+
   return {
-    bg: DEFAULT_GOOGLE_COLOR.bg,
-    border: DEFAULT_GOOGLE_COLOR.bg,
-    text: DEFAULT_GOOGLE_COLOR.text,
-    badge: item.isLecture ? "강의" : "일정",
+    bg: blendHexWithWhite(base.bg, 0.48),
+    border: blendHexWithWhite(base.border, 0.52),
+    text: base.text === "#ffffff" ? "#ffffff" : blendHexWithWhite(base.text, 0.55),
+    badge: base.badge,
   };
 }
