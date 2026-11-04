@@ -86,15 +86,15 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             )}
 
-            {/* 출발지 설정 버튼 */}
+            {/* 사용자 기본정보 설정 버튼 */}
             <button
               onClick={onOpenSettings}
               className="flex items-center space-x-1.5 p-1.5 sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all"
-              title="출발지 주소 설정"
+              title="사용자 기본정보 설정"
             >
               <Navigation className="w-3.5 h-3.5 text-blue-600" />
               <span suppressHydrationWarning className="hidden sm:inline">
-                {originAddress ? "출발지 등록됨" : "출발지 설정"}
+                사용자 기본정보
               </span>
             </button>
 
