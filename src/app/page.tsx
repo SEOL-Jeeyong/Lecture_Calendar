@@ -652,15 +652,23 @@ export default function HomePage() {
           : plainGeneralRawDesc || cleanHtmlToPlainText(existingNotesOnly || "");
         const finalContactPhone2 = it.contactPhone2 || reparsed?.contactPhone2 || "";
 
+        const effectiveOrg = structuredDesc?.isStructured ? (structuredDesc.organization || finalOrganization) : finalOrganization;
+        const effectiveOrgAddr = structuredDesc?.isStructured ? (structuredDesc.orgAddress || finalOrgAddr) : finalOrgAddr;
+        const effectiveContact = structuredDesc?.isStructured ? (structuredDesc.contactPerson || resolvedContact) : resolvedContact;
+        const effectivePhone1 = structuredDesc?.isStructured ? (structuredDesc.contactPhone1 || finalContactPhone1) : finalContactPhone1;
+        const effectivePhone2 = structuredDesc?.isStructured ? (structuredDesc.contactPhone2 || finalContactPhone2) : finalContactPhone2;
+        const effectiveVisitLoc = structuredDesc?.isStructured ? (structuredDesc.visitLocation || finalVisitLoc) : finalVisitLoc;
+        const effectiveLectureLoc = structuredDesc?.isStructured ? (structuredDesc.lectureLocation || finalLectureLoc) : finalLectureLoc;
+
         const formattedRawDescription = resolvedIsLecture
           ? formatStructuredLectureText({
-              organization: structuredDesc?.isStructured ? (structuredDesc.organization || finalOrganization) : finalOrganization,
-              orgAddress: structuredDesc?.isStructured ? (structuredDesc.orgAddress || finalOrgAddr) : finalOrgAddr,
-              contactPerson: structuredDesc?.isStructured ? (structuredDesc.contactPerson || resolvedContact) : resolvedContact,
-              contactPhone1: structuredDesc?.isStructured ? (structuredDesc.contactPhone1 || finalContactPhone1) : finalContactPhone1,
-              contactPhone2: structuredDesc?.isStructured ? (structuredDesc.contactPhone2 || finalContactPhone2) : finalContactPhone2,
-              visitLocation: structuredDesc?.isStructured ? (structuredDesc.visitLocation || finalVisitLoc) : finalVisitLoc,
-              lectureLocation: structuredDesc?.isStructured ? (structuredDesc.lectureLocation || finalLectureLoc) : finalLectureLoc,
+              organization: effectiveOrg,
+              orgAddress: effectiveOrgAddr,
+              contactPerson: effectiveContact,
+              contactPhone1: effectivePhone1,
+              contactPhone2: effectivePhone2,
+              visitLocation: effectiveVisitLoc,
+              lectureLocation: effectiveLectureLoc,
               notes: resolvedNotes,
             })
           : plainGeneralRawDesc;
@@ -674,13 +682,13 @@ export default function HomePage() {
           rawLocation: cleanedRawLocation,
           rawDescription: formattedRawDescription,
           lectureTopic: resolvedIsLecture ? (it.lectureTopic || reparsed?.lectureTopic || "") : "",
-          organization: resolvedIsLecture ? finalOrganization : "",
-          orgAddress: resolvedIsLecture ? finalOrgAddr : "",
-          contactPerson: resolvedIsLecture ? resolvedContact : "",
-          contactPhone1: resolvedIsLecture ? finalContactPhone1 : "",
-          contactPhone2: resolvedIsLecture ? finalContactPhone2 : "",
-          visitLocation: resolvedIsLecture ? finalVisitLoc : "",
-          lectureLocation: resolvedIsLecture ? finalLectureLoc : "",
+          organization: resolvedIsLecture ? effectiveOrg : "",
+          orgAddress: resolvedIsLecture ? effectiveOrgAddr : "",
+          contactPerson: resolvedIsLecture ? effectiveContact : "",
+          contactPhone1: resolvedIsLecture ? effectivePhone1 : "",
+          contactPhone2: resolvedIsLecture ? effectivePhone2 : "",
+          visitLocation: resolvedIsLecture ? effectiveVisitLoc : "",
+          lectureLocation: resolvedIsLecture ? effectiveLectureLoc : "",
           targetAgeOrGrade: resolvedIsLecture ? (it.targetAgeOrGrade || reparsed?.targetAgeOrGrade || "") : "",
           targetHeadcount: resolvedIsLecture ? (it.targetHeadcount || reparsed?.targetHeadcount || "") : "",
           fee: resolvedIsLecture ? finalFee : 0,
@@ -1040,10 +1048,15 @@ export default function HomePage() {
             startDiffers || endDiffers || summaryDiffers || locationDiffers || descriptionDiffers || colorDiffers;
 
           const isPendingLocalSync = Boolean((localItem as any).pendingLocalSync);
-          // 강의 일정인데 강의캘린더의 1~7번 구조화 텍스트와 구글캘린더의 설명 텍스트가 다르면 강의캘린더의 1~7번 양식을 구글캘린더로 동기화
+          // 구글 캘린더 본문이 아직 1~7번 구조화 양식이 아닐 때만 로컬의 1~7번 양식을 구글로 최초 동기화하고,
+          // 이미 1~7번 양식인데 내용이 달라진 경우(PC앱·다른 기기·구글캘린더에서 수정된 경우)에는 구글 캘린더의 최신 내용을 스마트폰/로컬로 가져옴!
+          const googleHasStructuredDesc = Boolean(
+            parseStructuredLectureSections(googleItem.rawDescription || "")?.isStructured
+          );
           const needsLectureDescriptionSyncToGoogle =
             Boolean(localItem.isLecture) &&
             descriptionDiffers &&
+            !googleHasStructuredDesc &&
             !startDiffers &&
             !endDiffers &&
             !summaryDiffers;

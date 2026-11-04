@@ -3,7 +3,7 @@
 import React, { useMemo, useState, useEffect } from "react";
 import { LectureItem } from "@/types/lecture";
 import { resolveEventColors } from "@/lib/googleColors";
-import { getKstNow } from "@/lib/utils";
+import { getKstNow, getEventDateRange } from "@/lib/utils";
 import {
   startOfMonth,
   endOfMonth,
@@ -143,10 +143,12 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
           const isPastDate = startOfDay(day).getTime() < todayStart.getTime();
           const dayOfWeek = day.getDay();
 
-          // 해당 날짜의 일정 필터링
+          // 해당 날짜의 일정 필터링 (다일 일정은 시작일~종료일 모든 날짜에 표시)
+          const dayStr = format(day, "yyyy-MM-dd");
           const dayEvents = sortedLectures.filter((item) => {
-            const d = parseSafeDate(item.startDateTime);
-            return d ? isSameDay(d, day) : false;
+            const range = getEventDateRange(item.startDateTime, item.endDateTime);
+            if (!range) return false;
+            return dayStr >= range.startDayStr && dayStr <= range.endDayStr;
           });
 
           return (

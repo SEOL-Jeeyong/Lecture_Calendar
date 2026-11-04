@@ -717,12 +717,24 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     }
   };
 
+  // YYYY-MM-DD 문자열에 1일을 더한 YYYY-MM-DD 반환 (구글 캘린더 종일 일정의 exclusive end.date 저장용)
+  const addOneDayToDateStr = (dateStr: string): string => {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + 1);
+    const ny = dt.getFullYear();
+    const nm = String(dt.getMonth() + 1).padStart(2, "0");
+    const nd = String(dt.getDate()).padStart(2, "0");
+    return `${ny}-${nm}-${nd}`;
+  };
+
   const handleStartDateChange = (newDateStr: string) => {
     if (!formData || !newDateStr) return;
     const prevStartDate = getDatePart(formData.startDateTime);
     const prevEndDate = getEndDatePart(formData.startDateTime, formData.endDateTime);
     const startTime = getTimePart(formData.startDateTime);
     const endTime = getTimePart(formData.endDateTime);
+    const isAllDayOriginal = /^\d{4}-\d{2}-\d{2}$/.test((formData.startDateTime || "").trim());
 
     // 기존에 시작일과 종료일이 같았거나 새 시작일이 기존 종료일보다 뒤라면 종료일도 새 시작일로 맞춤
     const nextEndDateStr =
@@ -730,8 +742,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         ? newDateStr
         : prevEndDate;
 
-    const newStart = new Date(`${newDateStr}T${startTime}:00`).toISOString();
-    const newEnd = new Date(`${nextEndDateStr}T${endTime}:00`).toISOString();
+    const newStart = isAllDayOriginal
+      ? newDateStr
+      : new Date(`${newDateStr}T${startTime}:00`).toISOString();
+    const newEnd = isAllDayOriginal
+      ? addOneDayToDateStr(nextEndDateStr)
+      : new Date(`${nextEndDateStr}T${endTime}:00`).toISOString();
 
     const updated = { ...formData, startDateTime: newStart, endDateTime: newEnd };
     setFormData(updated);
@@ -746,9 +762,14 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     const targetEndDateStr = !newEndDateStr || newEndDateStr < startDateStr ? startDateStr : newEndDateStr;
     const startTime = getTimePart(formData.startDateTime);
     const endTime = getTimePart(formData.endDateTime);
+    const isAllDayOriginal = /^\d{4}-\d{2}-\d{2}$/.test((formData.startDateTime || "").trim());
 
-    const newStart = new Date(`${startDateStr}T${startTime}:00`).toISOString();
-    const newEnd = new Date(`${targetEndDateStr}T${endTime}:00`).toISOString();
+    const newStart = isAllDayOriginal
+      ? startDateStr
+      : new Date(`${startDateStr}T${startTime}:00`).toISOString();
+    const newEnd = isAllDayOriginal
+      ? addOneDayToDateStr(targetEndDateStr)
+      : new Date(`${targetEndDateStr}T${endTime}:00`).toISOString();
 
     setFormData((prev) =>
       prev ? { ...prev, startDateTime: newStart, endDateTime: newEnd } : null

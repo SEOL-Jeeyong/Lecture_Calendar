@@ -95,10 +95,14 @@ export function mapEventToLectureItem(event: any): LectureItem {
         parsed.summary &&
         parsed.summary.replace(/\s+/g, " ").trim() !== summary.replace(/\s+/g, " ").trim()
       );
+      const descriptionChangedInGoogle = Boolean(
+        rawDescription.trim() !== cleanHtmlToPlainText(parsed.rawDescription || "").trim()
+      );
       const isUpdatedInGoogleDirectly = Boolean(
         startChangedInGoogle ||
         endChangedInGoogle ||
         summaryChangedInGoogle ||
+        descriptionChangedInGoogle ||
         (googleEventUpdated &&
           savedUpdatedAt &&
           new Date(googleEventUpdated).getTime() - new Date(savedUpdatedAt).getTime() > 3000)
@@ -199,6 +203,36 @@ export function mapEventToLectureItem(event: any): LectureItem {
 
       const structuredFromSaved = parseStructuredLectureSections(parsed.rawDescription || "");
       const structuredFromGoogle = parseStructuredLectureSections(rawDescription);
+      const activeStructured = structuredFromGoogle?.isStructured
+        ? structuredFromGoogle
+        : structuredFromSaved?.isStructured
+          ? structuredFromSaved
+          : null;
+
+      // 구글 캘린더 본문(1~7번 양식)이 직접 수정된 경우에는 구글 본문의 1~7번 각 항목 값을 최우선 적용
+      const useGoogleStructuredDirectly = Boolean(
+        structuredFromGoogle?.isStructured && descriptionChangedInGoogle
+      );
+
+      const effectiveOrg = (activeStructured?.organization || finalOrg || "").trim();
+      const effectiveOrgAddr = (activeStructured?.orgAddress || finalOrgAddr || "").trim();
+      const effectiveContactPerson = useGoogleStructuredDirectly
+        ? structuredFromGoogle!.contactPerson.trim()
+        : (activeStructured?.contactPerson || finalContactPerson || "").trim();
+      const { contactPhone1: effectivePhone1, contactPhone2: effectivePhone2 } = sortContactPhones(
+        useGoogleStructuredDirectly
+          ? structuredFromGoogle!.contactPhone1
+          : (activeStructured?.contactPhone1 || finalContactPhone1),
+        useGoogleStructuredDirectly
+          ? structuredFromGoogle!.contactPhone2
+          : (activeStructured?.contactPhone2 || finalContactPhone2)
+      );
+      const effectiveVisitLoc = useGoogleStructuredDirectly
+        ? structuredFromGoogle!.visitLocation.trim()
+        : (activeStructured?.visitLocation || finalVisitLoc || "").trim();
+      const effectiveLectureLoc = useGoogleStructuredDirectly
+        ? structuredFromGoogle!.lectureLocation.trim()
+        : (activeStructured?.lectureLocation || finalLectureLoc || "").trim();
 
       // 이미 등록된 일정도 최신 분류 기준 및 기관명 검증을 소급 적용:
       // 수동 고정(manualLectureOverride)이더라도 명백한 비강의 제외 대상(사후 사진정리 등)이면 비강의로 전환하며,
@@ -209,7 +243,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
         (structuredFromSaved?.isStructured && !structuredFromSaved.organization);
       const isRecoveredSchoolOrg =
         wasMissingStructuredOrg &&
-        Boolean(finalOrg) &&
+        Boolean(effectiveOrg) &&
         evaluatedIsLecture &&
         eligibleColor &&
         !isExcludedRoutineOrDev;
@@ -228,11 +262,11 @@ export function mapEventToLectureItem(event: any): LectureItem {
 
       const finalTopic = isTravel
         ? ""
-        : (parsed.lectureTopic || fallbackParsed.lectureTopic || extractLectureTopic(restoredSummary, rawDescription, finalOrg) || "");
+        : (parsed.lectureTopic || fallbackParsed.lectureTopic || extractLectureTopic(restoredSummary, rawDescription, effectiveOrg) || "");
 
       const finalNotes = isTravel
         ? normalizeTravelNotes(cleanHtmlToPlainText(parsed.notes || fallbackParsed.notes || ""))
-        : structuredFromGoogle?.isStructured && isUpdatedInGoogleDirectly
+        : structuredFromGoogle?.isStructured
           ? structuredFromGoogle.notes
           : structuredFromSaved?.isStructured
             ? structuredFromSaved.notes
@@ -242,25 +276,23 @@ export function mapEventToLectureItem(event: any): LectureItem {
                   fallbackParsed.notes,
                   parsed.parking,
                   parsed.supplies,
-                  finalLectureLoc
+                  effectiveLectureLoc
                 )
               );
 
       const plainGeneralDescription = structuredFromGoogle?.isStructured
         ? (structuredFromGoogle.notes || "")
-        : structuredFromSaved?.isStructured
-          ? (structuredFromSaved.notes || "")
-          : rawDescription;
+        : rawDescription;
 
       const canonicalRawDescription = resolvedIsLecture
         ? formatStructuredLectureText({
-            organization: finalOrg,
-            orgAddress: finalOrgAddr,
-            contactPerson: finalContactPerson,
-            contactPhone1: finalContactPhone1,
-            contactPhone2: finalContactPhone2,
-            visitLocation: finalVisitLoc,
-            lectureLocation: finalLectureLoc,
+            organization: effectiveOrg,
+            orgAddress: effectiveOrgAddr,
+            contactPerson: effectiveContactPerson,
+            contactPhone1: effectivePhone1,
+            contactPhone2: effectivePhone2,
+            visitLocation: effectiveVisitLoc,
+            lectureLocation: effectiveLectureLoc,
             notes: finalNotes,
           })
         : plainGeneralDescription;
@@ -277,13 +309,13 @@ export function mapEventToLectureItem(event: any): LectureItem {
         manualLectureOverride: effectiveManualOverride,
         isTravelItem: isTravel, // 과거에 잘못 저장된 isTravelItem 플래그에 휘둘리지 않고 엄격히 판별
         lectureTopic: resolvedIsLecture ? finalTopic : "",
-        organization: resolvedIsLecture ? finalOrg : "",
-        orgAddress: resolvedIsLecture ? finalOrgAddr : "",
-        contactPerson: resolvedIsLecture ? finalContactPerson : "",
-        contactPhone1: resolvedIsLecture ? finalContactPhone1 : "",
-        contactPhone2: resolvedIsLecture ? finalContactPhone2 : "",
-        visitLocation: resolvedIsLecture ? finalVisitLoc : "",
-        lectureLocation: resolvedIsLecture ? finalLectureLoc : "",
+        organization: resolvedIsLecture ? effectiveOrg : "",
+        orgAddress: resolvedIsLecture ? effectiveOrgAddr : "",
+        contactPerson: resolvedIsLecture ? effectiveContactPerson : "",
+        contactPhone1: resolvedIsLecture ? effectivePhone1 : "",
+        contactPhone2: resolvedIsLecture ? effectivePhone2 : "",
+        visitLocation: resolvedIsLecture ? effectiveVisitLoc : "",
+        lectureLocation: resolvedIsLecture ? effectiveLectureLoc : "",
         targetAgeOrGrade: resolvedIsLecture ? finalTargetAgeOrGrade : "",
         targetHeadcount: resolvedIsLecture ? finalTargetHeadcount : "",
         fee: resolvedIsLecture ? finalFee : 0,

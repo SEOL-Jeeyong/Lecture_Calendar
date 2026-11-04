@@ -13,7 +13,7 @@ import {
   isValid,
 } from "date-fns";
 import { ko } from "date-fns/locale";
-import { getKstNow } from "@/lib/utils";
+import { getKstNow, getEventDateRange } from "@/lib/utils";
 import { Car, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Columns3, Grid, Plus } from "lucide-react";
 import {
   format24HourTime,
@@ -1328,11 +1328,9 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         }
       }
 
-      const isAllDayFormat =
-        it.startDateTime.length === 10 ||
-        (it.startDateTime.includes("T00:00:00") && (it.endDateTime || "").includes("T23:59"));
+      const dateRange = getEventDateRange(it.startDateTime, it.endDateTime);
 
-      if (isAllDayFormat) {
+      if (dateRange && (dateRange.isAllDay || dateRange.isMultiDay)) {
         allDay.push(it);
       } else {
         timed.push(it);
@@ -1648,9 +1646,11 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                   const isCurrentToday = currentTime ? isSameDay(day, currentTime) : false;
                   const todayStart = startOfDay(currentTime || new Date());
                   const isPastDate = startOfDay(day).getTime() < todayStart.getTime();
+                  const dayStr = format(day, "yyyy-MM-dd");
                   const dayEvents = allDayEvents.filter((e) => {
-                    const d = parseSafeDate(e.startDateTime);
-                    return d ? isSameDay(d, day) : false;
+                    const range = getEventDateRange(e.startDateTime, e.endDateTime);
+                    if (!range) return false;
+                    return dayStr >= range.startDayStr && dayStr <= range.endDayStr;
                   });
                   return (
                     <div
