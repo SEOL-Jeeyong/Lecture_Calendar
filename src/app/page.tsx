@@ -507,6 +507,10 @@ export default function HomePage() {
             })
           : cleanedRawDesc;
 
+        const autoCompleted =
+          Boolean(it.isCompleted) ||
+          (resolvedIsLecture && isLectureTimePassed(it, new Date(), "end"));
+
         return {
           ...it,
           rawLocation: cleanedRawLocation,
@@ -523,6 +527,7 @@ export default function HomePage() {
           targetHeadcount: it.targetHeadcount || reparsed?.targetHeadcount || "",
           fee: resolvedIsLecture ? finalFee : 0,
           notes: resolvedNotes,
+          isCompleted: autoCompleted,
           isLecture: resolvedIsLecture,
           manualLectureOverride: it.manualLectureOverride !== undefined ? Boolean(it.manualLectureOverride) : undefined,
           isTravelItem: isActualTravel,
@@ -1273,22 +1278,45 @@ export default function HomePage() {
         }
       });
 
-      if (travelsToDelete.length === 0) return;
+      // 3. 강의 종료시간이 지난 미완료 강의 일정 자동 '강의 완료' 처리
+      const newlyCompletedLectures: LectureItem[] = [];
+      validLectures.forEach((lec) => {
+        if (!lec.isCompleted && isLectureTimePassed(lec, now, "end")) {
+          newlyCompletedLectures.push({ ...lec, isCompleted: true });
+        }
+      });
+
+      if (travelsToDelete.length === 0 && newlyCompletedLectures.length === 0) return;
 
       const deleteIds = new Set(travelsToDelete.map((t) => t.id));
-      const nextList = currentList.filter((it) => !deleteIds.has(it.id));
+      const completedMap = new Map(newlyCompletedLectures.map((l) => [l.id, l]));
+      const nextList = currentList
+        .filter((it) => !deleteIds.has(it.id))
+        .map((it) => completedMap.get(it.id) || it);
 
       // 화면 상태 및 로컬 스토리지 즉시 갱신
       lecturesRef.current = nextList;
       setLectures(nextList);
       localStorage.setItem(`lecture_events_${currentYM}`, JSON.stringify(nextList));
 
-      // 구글 캘린더에 실제 등록되어 있는 일정이면 백그라운드 비동기 DELETE 호출
+      // 구글 캘린더에 실제 등록되어 있는 일정이면 백그라운드 비동기 DELETE / PATCH 호출
       for (const t of travelsToDelete) {
         if (t.id && !t.id.startsWith("travel_") && !t.id.startsWith("local_")) {
           fetch(`/api/calendar/events?id=${encodeURIComponent(t.id)}`, {
             method: "DELETE",
           }).catch((err) => console.warn("실시간 지난 출발일정 구글 캘린더 삭제 실패:", err));
+        }
+      }
+      if (newlyCompletedLectures.length > 0) {
+        const syncTargets = newlyCompletedLectures.filter(
+          (l) => l.id && !l.id.startsWith("travel_") && !l.id.startsWith("local_") && !l.id.startsWith("new_") && !l.id.startsWith("lec_")
+        );
+        if (syncTargets.length > 0) {
+          fetch("/api/calendar/events", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ items: syncTargets }),
+          }).catch((err) => console.warn("강의 종료시간 경과 자동 완료 구글 캘린더 동기화 실패:", err));
         }
       }
     };
@@ -2390,9 +2418,15 @@ export default function HomePage() {
   }, [lectures, filter, viewMode, monthlyLectureOnly, searchQuery]);
 
   return (
-    <div className="min-h-screen pb-16 overflow-x-hidden max-w-full">
+    <div
+      className={`min-h-screen overflow-x-hidden max-w-full flex flex-col ${
+        viewMode === "week"
+          ? "pb-16 sm:pb-0 sm:h-screen sm:overflow-hidden"
+          : "pb-16 sm:pb-3"
+      }`}
+    >
       {/* 🔴 화면 상단 고정 영역: 헤더 + 캘린더 네비게이션 + 필터 탭 및 새 강의 등록 바 (전체 고정) */}
-      <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all">
+      <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all shrink-0">
         <Header
           onRefresh={() => fetchLectures(true)}
           isLoading={isLoading}
@@ -2687,7 +2721,13 @@ export default function HomePage() {
         )}
       </div>
 
-      <main className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 pt-2 sm:pt-4 space-y-3 sm:space-y-5">
+      <main
+        className={`w-full max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 pt-2 sm:pt-3 ${
+          viewMode === "week"
+            ? "sm:pb-2 sm:flex-1 sm:min-h-0 sm:flex sm:flex-col"
+            : "space-y-3 sm:space-y-4 sm:flex-1 sm:flex sm:flex-col"
+        }`}
+      >
 
         {/* 주간 캘린더 또는 월간 캘린더 표시 */}
         {viewMode === "week" ? (

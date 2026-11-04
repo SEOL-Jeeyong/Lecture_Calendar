@@ -110,9 +110,9 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   }, [lectures, onlyLectures]);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden sm:flex-1 sm:flex sm:flex-col">
       {/* 1. 상단 요일 헤더 (일~토) */}
-      <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/95">
+      <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/95 shrink-0">
         {WEEKDAYS.map((dayName, idx) => (
           <div
             key={dayName}
@@ -131,9 +131,9 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
 
       {/* 2. 월간 날짜 그리드 (7열 고정 너비 보장) */}
       <div
-        className="grid grid-cols-[repeat(7,minmax(0,1fr))]"
+        className="grid grid-cols-[repeat(7,minmax(0,1fr))] sm:flex-1"
         style={{
-          gridTemplateRows: `repeat(${weeksCount}, minmax(105px, auto))`,
+          gridTemplateRows: `repeat(${weeksCount}, minmax(105px, 1fr))`,
         }}
       >
         {calendarDays.map((day, idx) => {

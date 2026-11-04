@@ -54,8 +54,8 @@ export const FilterTabs: React.FC<FilterTabsProps> = ({
 
   return (
     <div className="flex items-center space-x-1.5 p-1 bg-slate-100 rounded-xl text-xs font-medium border border-slate-200/70 shadow-2xs select-none">
-      {/* 1. 월 이동 네비게이션 옵션 */}
-      <div className="flex items-center space-x-0.5 bg-white rounded-lg p-0.5 border border-slate-200/80 shadow-2xs">
+      {/* 1. 월 이동 네비게이션 옵션 (수납확인 박스와 동일한 세로 높이 h-9 적용) */}
+      <div className="flex items-center h-9 space-x-0.5 bg-white rounded-lg px-1 border border-slate-200/80 shadow-2xs">
         <button
           type="button"
           onClick={(e) => {
@@ -63,7 +63,7 @@ export const FilterTabs: React.FC<FilterTabsProps> = ({
             onPrevMonth?.();
           }}
           title="이전 달 통계로 이동"
-          className="p-1 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded transition-colors active:scale-90"
+          className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded transition-colors active:scale-90"
         >
           <ChevronLeft className="w-3.5 h-3.5 stroke-[2.5]" />
         </button>
@@ -75,9 +75,9 @@ export const FilterTabs: React.FC<FilterTabsProps> = ({
             onResetToday?.();
           }}
           title="클릭 시 오늘(이번 달)로 이동"
-          className="flex items-center space-x-1 px-2 py-0.5 font-bold text-slate-700 hover:text-blue-600 hover:bg-blue-50/60 rounded transition-colors whitespace-nowrap text-xs active:scale-95"
+          className="flex items-center space-x-1 px-2 py-1 font-bold text-slate-700 hover:text-blue-600 hover:bg-blue-50/60 rounded transition-colors whitespace-nowrap text-xs active:scale-95"
         >
-          <Calendar className="w-3 h-3 text-blue-600 shrink-0" />
+          <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
           <span>{yearMonthText}</span>
         </button>
 
@@ -88,21 +88,21 @@ export const FilterTabs: React.FC<FilterTabsProps> = ({
             onNextMonth?.();
           }}
           title="다음 달 통계로 이동"
-          className="p-1 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded transition-colors active:scale-90"
+          className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded transition-colors active:scale-90"
         >
           <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
         </button>
       </div>
 
       {/* 구분 세로선 */}
-      <div className="h-4 w-px bg-slate-300 mx-0.5 shrink-0" />
+      <div className="h-5 w-px bg-slate-300 mx-0.5 shrink-0" />
 
-      {/* 2. '수납확인 0/23' 요약 뱃지 (클릭 시 상세 모달 오픈) */}
+      {/* 2. '수납확인 0/23' 요약 뱃지 (클릭 시 상세 모달 오픈, 월 표시 박스와 동일한 세로 높이 h-9 및 얇은 빨간색 외곽선 적용) */}
       <button
         type="button"
         onClick={() => onOpenStats?.()}
         title={`클릭하여 ${yearMonthText} 정산 및 강의 현황 상세 팝업 보기`}
-        className="flex items-center space-x-1.5 px-3 py-1.5 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 rounded-lg shadow-2xs border border-slate-200/80 hover:border-blue-300 transition-all font-semibold group cursor-pointer active:scale-95 whitespace-nowrap"
+        className="flex items-center h-9 space-x-1.5 px-3 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 rounded-lg shadow-2xs border border-red-500 hover:border-red-600 transition-all font-semibold group cursor-pointer active:scale-95 whitespace-nowrap"
       >
         <BarChart3 className="w-3.5 h-3.5 text-blue-600 group-hover:scale-110 transition-transform shrink-0" />
         <span className="font-bold">수납확인</span>

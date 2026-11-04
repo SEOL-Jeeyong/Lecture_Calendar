@@ -1159,7 +1159,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     "grid grid-cols-[38px_repeat(7,minmax(0,1fr))] sm:grid-cols-[64px_repeat(7,minmax(0,1fr))]";
 
   return (
-    <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-2 sm:gap-3">
+    <div className="flex flex-col sm:flex-row items-stretch gap-2 sm:gap-3 sm:flex-1 sm:min-h-0">
       {/* 📱 모바일 전용 상단 초슬림 컨트롤 바 */}
       <div className="flex sm:hidden items-center justify-between gap-2 bg-white rounded-xl border border-slate-200/90 px-2.5 py-1.5 shadow-2xs select-none">
         {/* 모바일 보기 방식 토글: 크게보기 / (좌우이동) vs 7일 한눈에 */}
@@ -1223,9 +1223,9 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       </div>
 
       {/* 🔴 PC 데스크톱 전용 좌측 세로 줌 & 뷰 컨트롤 바 */}
-      <div className="hidden sm:flex w-16 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-2 flex-col items-center justify-between h-[850px] select-none shrink-0">
+      <div className="hidden sm:flex w-16 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-2 flex-col items-center justify-between sm:h-full min-h-0 select-none shrink-0">
         {/* 상단 컨트롤 영역: 초기화 버튼 */}
-        <div className="flex flex-col items-center gap-1 pt-1 w-full">
+        <div className="flex flex-col items-center gap-1 pt-1 w-full shrink-0">
           <button
             type="button"
             onClick={handleResetZoom}
@@ -1240,20 +1240,20 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
           </span>
         </div>
 
-        {/* 2번 위치: 세로 bar 슬라이드 기능 */}
-        <div className="flex-1 flex flex-col items-center justify-center my-2 py-1 relative gap-2.5">
+        {/* 2번 위치: 세로 bar 슬라이드 기능 (작은 노트북 화면에서도 비율에 맞춰 자동 축소) */}
+        <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center my-1.5 py-1 relative gap-2">
           {/* 확대 (+) 단추 */}
           <button
             type="button"
             onClick={() => handleUpdateHourHeight(hourHeight + 15)}
-            className="w-11 h-20 rounded-2xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex items-center justify-center transition-all active:scale-95 shadow-2xs group"
+            className="w-11 min-h-[42px] max-h-20 flex-1 rounded-2xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex items-center justify-center transition-all active:scale-95 shadow-2xs group"
             title="확대 (+)"
           >
             <ZoomIn className="w-6 h-6 group-hover:scale-110 transition-transform stroke-[2.4]" />
           </button>
 
           {/* 세로 슬라이더 바 */}
-          <div className="h-60 flex items-center justify-center relative my-1">
+          <div className="flex-[2] min-h-[72px] max-h-60 w-full flex items-center justify-center relative my-0.5">
             <input
               type="range"
               min={MIN_HOUR_HEIGHT}
@@ -1261,7 +1261,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
               step={2}
               value={hourHeight}
               onChange={(e) => handleUpdateHourHeight(Number(e.target.value))}
-              className="h-52 w-8 accent-blue-600 cursor-pointer appearance-none bg-slate-200 hover:bg-slate-300 rounded-full transition-colors border border-slate-300/60 shadow-inner"
+              className="h-full max-h-52 w-8 accent-blue-600 cursor-pointer appearance-none bg-slate-200 hover:bg-slate-300 rounded-full transition-colors border border-slate-300/60 shadow-inner"
               style={{
                 writingMode: "vertical-lr",
                 direction: "rtl",
@@ -1274,7 +1274,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
           <button
             type="button"
             onClick={() => handleUpdateHourHeight(hourHeight - 15)}
-            className="w-11 h-20 rounded-2xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex items-center justify-center transition-all active:scale-95 shadow-2xs group"
+            className="w-11 min-h-[42px] max-h-20 flex-1 rounded-2xl bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-200 hover:border-blue-300 flex items-center justify-center transition-all active:scale-95 shadow-2xs group"
             title="축소 (-)"
           >
             <ZoomOut className="w-6 h-6 group-hover:scale-110 transition-transform stroke-[2.4]" />
@@ -1282,7 +1282,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         </div>
 
         {/* 3번 위치: 전체보기 버튼 */}
-        <div className="flex flex-col items-center gap-1 pb-1">
+        <div className="flex flex-col items-center gap-1 pb-1 shrink-0">
           <button
             type="button"
             onClick={handleFitAllView}
@@ -1299,7 +1299,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className={`flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm h-[72vh] sm:h-[850px] min-w-0 overflow-y-auto relative scrollbar-thin scrollbar-thumb-slate-200 ${
+        className={`flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm h-[72vh] sm:h-full min-w-0 overflow-y-auto relative scrollbar-thin scrollbar-thumb-slate-200 ${
           mobileWideMode
             ? "overflow-x-auto sm:overflow-x-hidden touch-auto"
             : "overflow-x-hidden touch-pan-y"
