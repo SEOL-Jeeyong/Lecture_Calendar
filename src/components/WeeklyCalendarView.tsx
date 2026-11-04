@@ -192,6 +192,43 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     timeLabel: string;
   } | null>(null);
 
+  // 주간 날짜 변경 시 선택된 슬롯 초기화
+  useEffect(() => {
+    setSelectedSlot(null);
+  }, [currentDate]);
+
+  // '+ 일정 생성' 슬롯이 표시된 상태에서 일정표 외곽 클릭 또는 Esc 키 입력 시 표시 해제
+  useEffect(() => {
+    if (!selectedSlot) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedSlot(null);
+      }
+    };
+
+    const handlePointerDown = (e: PointerEvent | MouseEvent | TouchEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // '+ 일정 생성' 박스 또는 시간표 슬롯 셀 클릭 시에는 각 요소의 onClick 동작을 유지
+      if (
+        target.closest("[data-selected-slot-box]") ||
+        target.closest("[data-time-slot]")
+      ) {
+        return;
+      }
+      setSelectedSlot(null);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown, true);
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+    };
+  }, [selectedSlot]);
+
   // 우클릭 강의 ON/OFF 및 드래그 이동 안내 토스트
   const [actionNotice, setActionNotice] = useState<string>("");
   const showActionNotice = (msg: string) => {
@@ -1470,6 +1507,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                     return (
                       <div
                         key={h}
+                        data-time-slot="true"
                         onClick={() => {
                           if (suppressClickRef.current) return;
                           const slotStart = new Date(
@@ -1505,6 +1543,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                   {/* 원클릭으로 선택된 시간 슬롯 박스 표시 -> 원클릭 시 즉시 일정 생성 모달 오픈 */}
                   {selectedSlot && selectedSlot.dayIndex === dayIndex && (
                     <div
+                      data-selected-slot-box="true"
                       onClick={(e) => {
                         e.stopPropagation();
                         const { startIso, endIso } = selectedSlot;
