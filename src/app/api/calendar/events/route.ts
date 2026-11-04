@@ -14,6 +14,7 @@ import {
   isLectureTimePassed,
 } from "@/lib/traffic";
 import { mergeConsecutiveLectures } from "@/lib/parser";
+import { getEventDateRange, addDaysToDateStr } from "@/lib/utils";
 import { LectureItem } from "@/types/lecture";
 
 export async function GET(req: NextRequest) {
@@ -678,14 +679,29 @@ export async function PATCH(req: NextRequest) {
         },
       };
 
-      // 시간 수정 (출발시간 덮어쓰기 등) - 종일 일정(YYYY-MM-DD)과 시간 지정 일정 전환 시에도 400 오류가 발생하지 않도록 date/dateTime 상호 초기화
-      if (item.startDateTime) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(item.startDateTime.trim())) {
-          patchPayload.start = {
-            date: item.startDateTime.trim(),
-            dateTime: null,
-          };
-        } else {
+      // 시간 수정 (출발시간 덮어쓰기 등) - 종일 일정(YYYY-MM-DD 등)과 시간 지정 일정 전환 시에도 400 오류가 발생하지 않도록 date/dateTime 상호 초기화
+      const patchRange = getEventDateRange(item.startDateTime, item.endDateTime);
+      const isAllDayPatch = Boolean(
+        patchRange &&
+        (patchRange.isAllDay ||
+          /^\d{4}-\d{2}-\d{2}$/.test((item.startDateTime || "").trim()) ||
+          ((item.startDateTime || "").includes("T00:00:00") &&
+            ((item.endDateTime || "").includes("T00:00:00") || (item.endDateTime || "").includes("T23:59"))))
+      );
+
+      if (isAllDayPatch && patchRange) {
+        // 구글 캘린더 종일 일정 규격: end.date는 exclusive(+1일)이어야 하므로 항상 endDayStr + 1일
+        const exclusiveEndDate = addDaysToDateStr(patchRange.endDayStr, 1);
+        patchPayload.start = {
+          date: patchRange.startDayStr,
+          dateTime: null,
+        };
+        patchPayload.end = {
+          date: exclusiveEndDate,
+          dateTime: null,
+        };
+      } else {
+        if (item.startDateTime) {
           const dStart = parseKstDate(item.startDateTime);
           patchPayload.start = {
             date: null,
@@ -693,14 +709,7 @@ export async function PATCH(req: NextRequest) {
             timeZone: "Asia/Seoul",
           };
         }
-      }
-      if (item.endDateTime) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(item.endDateTime.trim())) {
-          patchPayload.end = {
-            date: item.endDateTime.trim(),
-            dateTime: null,
-          };
-        } else {
+        if (item.endDateTime) {
           const dEnd = parseKstDate(item.endDateTime);
           patchPayload.end = {
             date: null,
@@ -829,24 +838,46 @@ export async function POST(req: NextRequest) {
       };
       const privateProps = formatLectureToPrivateProps(normalizedItem);
 
+      const range = getEventDateRange(it.startDateTime, it.endDateTime);
+      const isAllDayEvent = Boolean(
+        range &&
+        (range.isAllDay ||
+          /^\d{4}-\d{2}-\d{2}$/.test((it.startDateTime || "").trim()) ||
+          ((it.startDateTime || "").includes("T00:00:00") &&
+            ((it.endDateTime || "").includes("T00:00:00") || (it.endDateTime || "").includes("T23:59"))))
+      );
+
       const requestBody: any = {
         summary,
         location: isTravel ? "" : (it.rawLocation !== undefined ? it.rawLocation : (it.orgAddress || it.organization || "")),
         description,
-        start: {
-          dateTime: safeStartIso,
-          timeZone: "Asia/Seoul",
-        },
-        end: {
-          dateTime: safeEndIso,
-          timeZone: "Asia/Seoul",
-        },
         extendedProperties: {
           private: {
             lectureData: JSON.stringify(privateProps),
           },
         },
       };
+
+      if (isAllDayEvent && range) {
+        // 💡 구글 캘린더 종일 일정(All-day event) 표준 규격:
+        // start.date = "YYYY-MM-DD", end.date = "YYYY-MM-DD" (구글 캘린더 end.date는 exclusive이므로 +1일)
+        const exclusiveEndDate = addDaysToDateStr(range.endDayStr, 1);
+        requestBody.start = {
+          date: range.startDayStr,
+        };
+        requestBody.end = {
+          date: exclusiveEndDate,
+        };
+      } else {
+        requestBody.start = {
+          dateTime: safeStartIso,
+          timeZone: "Asia/Seoul",
+        };
+        requestBody.end = {
+          dateTime: safeEndIso,
+          timeZone: "Asia/Seoul",
+        };
+      }
 
       if (it.googleColorId) {
         requestBody.colorId = it.googleColorId;

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { LectureItem } from "@/types/lecture";
-import { formatCurrency, formatDateTimeRange } from "@/lib/utils";
+import { formatCurrency, formatDateTimeRange, getEventDateRange, addDaysToDateStr } from "@/lib/utils";
 import {
   calculateDepartureSchedule,
   format24HourTime,
@@ -734,7 +734,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     const prevEndDate = getEndDatePart(formData.startDateTime, formData.endDateTime);
     const startTime = getTimePart(formData.startDateTime);
     const endTime = getTimePart(formData.endDateTime);
-    const isAllDayOriginal = /^\d{4}-\d{2}-\d{2}$/.test((formData.startDateTime || "").trim());
+    const range = getEventDateRange(formData.startDateTime, formData.endDateTime);
+    const isAllDayOriginal = Boolean(
+      range?.isAllDay ||
+      /^\d{4}-\d{2}-\d{2}$/.test((formData.startDateTime || "").trim())
+    );
 
     // 기존에 시작일과 종료일이 같았거나 새 시작일이 기존 종료일보다 뒤라면 종료일도 새 시작일로 맞춤
     const nextEndDateStr =
@@ -746,7 +750,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       ? newDateStr
       : new Date(`${newDateStr}T${startTime}:00`).toISOString();
     const newEnd = isAllDayOriginal
-      ? addOneDayToDateStr(nextEndDateStr)
+      ? addDaysToDateStr(nextEndDateStr, 1)
       : new Date(`${nextEndDateStr}T${endTime}:00`).toISOString();
 
     const updated = { ...formData, startDateTime: newStart, endDateTime: newEnd };
@@ -762,13 +766,17 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     const targetEndDateStr = !newEndDateStr || newEndDateStr < startDateStr ? startDateStr : newEndDateStr;
     const startTime = getTimePart(formData.startDateTime);
     const endTime = getTimePart(formData.endDateTime);
-    const isAllDayOriginal = /^\d{4}-\d{2}-\d{2}$/.test((formData.startDateTime || "").trim());
+    const range = getEventDateRange(formData.startDateTime, formData.endDateTime);
+    const isAllDayOriginal = Boolean(
+      range?.isAllDay ||
+      /^\d{4}-\d{2}-\d{2}$/.test((formData.startDateTime || "").trim())
+    );
 
     const newStart = isAllDayOriginal
       ? startDateStr
       : new Date(`${startDateStr}T${startTime}:00`).toISOString();
     const newEnd = isAllDayOriginal
-      ? addOneDayToDateStr(targetEndDateStr)
+      ? addDaysToDateStr(targetEndDateStr, 1)
       : new Date(`${targetEndDateStr}T${endTime}:00`).toISOString();
 
     setFormData((prev) =>
@@ -1182,9 +1190,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         };
       }
 
+      // 💡 [초고속 저장] 모달을 0ms 만에 즉시 닫아 체감 대기 시간을 0초로 단축 (Instant UI)
+      onClose();
       // 강의ON이면 출발시간 일정표를 기록/갱신하고, 해제(강의OFF)이면 출발시간 일정표를 삭제합니다.
       await onSave(finalItem, true);
-      onClose();
     } catch (err) {
       alert("저장 중 오류가 발생했습니다.");
     } finally {
@@ -1200,8 +1209,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     }
     setIsDeleting(true);
     try {
-      await onDelete(formData);
       onClose();
+      await onDelete(formData);
     } catch (e: any) {
       alert("일정 삭제 중 오류가 발생했습니다: " + (e?.message || e));
     } finally {

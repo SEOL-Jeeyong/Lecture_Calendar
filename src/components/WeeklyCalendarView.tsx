@@ -1691,7 +1691,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                               color: colors.text,
                             }}
                             title="좌클릭: 상세 수정 / 우클릭: 강의 ON·OFF 전환"
-                            className="px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md font-normal text-[10px] sm:text-[11px] truncate cursor-pointer shadow-xs hover:brightness-105 transition-all"
+                            className="px-1 sm:px-2.5 py-0.5 sm:py-1 rounded-md font-medium text-[9.5px] sm:text-[11px] truncate cursor-pointer shadow-xs hover:brightness-105 transition-all leading-tight text-center sm:text-left"
                           >
                             {ev.summary}
                           </div>

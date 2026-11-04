@@ -9,6 +9,21 @@ export function formatCurrency(amount: number): string {
 }
 
 /**
+ * YYYY-MM-DD 날짜 문자열에 일수를 더한 YYYY-MM-DD 반환 (구글 캘린더 exclusive end.date 계산 등)
+ */
+export function addDaysToDateStr(dateStr: string, days: number = 1): string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}/.test(dateStr.trim())) return dateStr;
+  const cleanDate = dateStr.trim().substring(0, 10);
+  const [y, m, d] = cleanDate.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + days);
+  const ny = dt.getFullYear();
+  const nm = String(dt.getMonth() + 1).padStart(2, "0");
+  const nd = String(dt.getDate()).padStart(2, "0");
+  return `${ny}-${nm}-${nd}`;
+}
+
+/**
  * 일정의 시작일(YYYY-MM-DD)과 종료일(YYYY-MM-DD, 실제 포함 종료일) 및 다일/종일 여부를 KST 기준으로 계산
  * - 구글 캘린더 종일 일정(10자리 YYYY-MM-DD)의 경우 종료일이 exclusive(+1일)이므로 1일을 빼서 실제 종료일로 보정
  */
@@ -27,28 +42,41 @@ export function getEventDateRange(
 
   const isStartDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(trimmedStart);
   const isEndDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(trimmedEnd);
-  const isAllDay =
-    isStartDateOnly ||
-    (trimmedStart.includes("T00:00:00") && trimmedEnd.includes("T23:59"));
 
-  const toKstDateStr = (raw: string): string => {
+  // KST 기준 날짜 문자열 및 시간(시, 분) 추출 헬퍼
+  const parseKstDetails = (raw: string) => {
     const t = raw.trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) {
+      return { dateStr: t, hours: 0, minutes: 0, isDateOnly: true };
+    }
     const d = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(t)
       ? new Date(`${t}+09:00`)
       : new Date(t);
-    if (isNaN(d.getTime())) return "";
-    return getKstDateString(d);
+    if (isNaN(d.getTime())) return null;
+    const kstDateStr = getKstDateString(d);
+    // KST 시간(UTC+9)
+    const kstTime = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+    return {
+      dateStr: kstDateStr,
+      hours: kstTime.getUTCHours(),
+      minutes: kstTime.getUTCMinutes(),
+      isDateOnly: false,
+    };
   };
 
-  const startDayStr = toKstDateStr(trimmedStart);
-  if (!startDayStr) return null;
+  const startDetails = parseKstDetails(trimmedStart);
+  if (!startDetails) return null;
 
+  const startDayStr = startDetails.dateStr;
   let endDayStr = startDayStr;
+  let isAllDay = startDetails.isDateOnly;
+
   if (trimmedEnd) {
     if (isStartDateOnly && isEndDateOnly) {
+      isAllDay = true;
       const [y, m, d] = trimmedEnd.split("-").map(Number);
       const endObj = new Date(y, m - 1, d);
+      // 구글 캘린더 종일 일정의 exclusive end.date(+1일)을 1일 빼서 실제 포함 종료일로 보정
       endObj.setDate(endObj.getDate() - 1);
       const adjY = endObj.getFullYear();
       const adjM = String(endObj.getMonth() + 1).padStart(2, "0");
@@ -56,8 +84,25 @@ export function getEventDateRange(
       const adjStr = `${adjY}-${adjM}-${adjD}`;
       endDayStr = adjStr >= startDayStr ? adjStr : startDayStr;
     } else {
-      const parsedEndStr = toKstDateStr(trimmedEnd);
-      endDayStr = parsedEndStr && parsedEndStr >= startDayStr ? parsedEndStr : startDayStr;
+      const endDetails = parseKstDetails(trimmedEnd);
+      if (endDetails) {
+        // 시작과 종료가 모두 자정(00:00)이거나 종료가 23:59인 경우 종일 일정으로 판정
+        const startsAtMidnight = startDetails.hours === 0 && startDetails.minutes === 0;
+        const endsAtMidnight = endDetails.hours === 0 && endDetails.minutes === 0;
+        const endsAtDayEnd = endDetails.hours === 23 && endDetails.minutes >= 50;
+
+        if (startsAtMidnight && (endsAtMidnight || endsAtDayEnd)) {
+          isAllDay = true;
+          // 자정(00:00:00) 종료인 경우 exclusive 종료이므로 전날이 실제 포함 종료일
+          if (endsAtMidnight && endDetails.dateStr > startDayStr) {
+            endDayStr = addDaysToDateStr(endDetails.dateStr, -1);
+          } else {
+            endDayStr = endDetails.dateStr >= startDayStr ? endDetails.dateStr : startDayStr;
+          }
+        } else {
+          endDayStr = endDetails.dateStr >= startDayStr ? endDetails.dateStr : startDayStr;
+        }
+      }
     }
   }
 

@@ -22,7 +22,7 @@ import {
   getVersionsByMonth,
   CalendarVersionSnapshot,
 } from "@/lib/versionManager";
-import { getYearMonthString, cleanHtmlToPlainText, getKstNow, getKstDateString } from "@/lib/utils";
+import { getYearMonthString, cleanHtmlToPlainText, getKstNow, getKstDateString, getEventDateRange } from "@/lib/utils";
 import {
   parseLectureText,
   mergeNotesWithReparsed,
@@ -841,10 +841,13 @@ export default function HomePage() {
   };
 
   // 양방향 일정 동기화 (강의 캘린더와 구글 캘린더 중 나중에 수정한 내용이 다른 캘린더로 상호 복사)
+  // 💡 사용자가 연속해서 일정을 수정할 때 입력 튕김을 방지하기 위해, 모든 조작이 멈추고 10초 동안 유휴 상태일 때만 전체 동기화 실행
+  const IDLE_SYNC_DELAY_MS = 10000;
   const isSyncingInFlightRef = useRef<boolean>(false);
   const lastSyncCompletedAtRef = useRef<number>(0);
   const idleAutoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasPendingScheduleIdleSyncRef = useRef<boolean>(false);
+  const pendingDeleteIdsRef = useRef<Set<string>>(new Set());
   const fetchLecturesRef = useRef<(isManual?: boolean) => Promise<void>>(async () => {});
 
   // 현재 입력/수정 모달이나 백그라운드 작업이 진행 중인지 확인하는 헬퍼
@@ -859,8 +862,8 @@ export default function HomePage() {
     );
   };
 
-  // 일정표 수정·조작 후 20초 동안 추가 조작이 없을 때 1회 자동 동기화 예약 (디바운스)
-  const scheduleIdleAutoSync = (delayMs: number = 20000) => {
+  // 일정표 수정·조작 후 10초 동안 추가 조작(버튼 클릭, 터치, 키 입력 등)이 없을 때 1회 자동 동기화 예약 (디바운스)
+  const scheduleIdleAutoSync = (delayMs: number = IDLE_SYNC_DELAY_MS) => {
     hasPendingScheduleIdleSyncRef.current = true;
     if (idleAutoSyncTimerRef.current) {
       clearTimeout(idleAutoSyncTimerRef.current);
@@ -868,12 +871,12 @@ export default function HomePage() {
     idleAutoSyncTimerRef.current = setTimeout(() => {
       idleAutoSyncTimerRef.current = null;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        // 화면이 가려진 상태라면 대기 상태를 유지하고 화면 복귀 시 즉시(0초) 동기화
+        // 화면이 가려진 상태라면 대기 상태를 유지하고 화면 복귀 시 10초 유휴 후 동기화
         return;
       }
       if (isEditingOrBusy() || isSyncingInFlightRef.current) {
-        // 상세 모달이 열려 있거나 작업 중이면 입력 방해를 막기 위해 20초 뒤로 재연기
-        scheduleIdleAutoSync(20000);
+        // 상세 모달이 열려 있거나 작업 중이면 입력 방해를 막기 위해 10초 뒤로 재연기
+        scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
         return;
       }
       hasPendingScheduleIdleSyncRef.current = false;
@@ -886,17 +889,29 @@ export default function HomePage() {
     if (!isManual) {
       if (isSyncingInFlightRef.current) return;
       if (inFlightTravelSyncIdsRef.current.size > 0) {
-        scheduleIdleAutoSync(20000);
+        scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
         return;
       }
     }
     isSyncingInFlightRef.current = true;
     setIsLoading(true);
     try {
+      // 🗑️ 10초 유휴 시 삭제 대기 중이던 구글 일정들 일괄 삭제 실행
+      if (pendingDeleteIdsRef.current.size > 0) {
+        const deleteIds = Array.from(pendingDeleteIdsRef.current);
+        pendingDeleteIdsRef.current.clear();
+        for (const delId of deleteIds) {
+          fetch(`/api/calendar/events?id=${encodeURIComponent(delId)}`, {
+            method: "DELETE",
+          }).catch((err) => console.warn("구글 캘린더 지연 삭제 실패:", err));
+        }
+      }
+
       const year = currentDate.getFullYear();
       const month = currentDate.getMonth();
-      const timeMin = new Date(year, month - 1, 20).toISOString();
-      const timeMax = new Date(year, month + 1, 15, 23, 59, 59).toISOString();
+      // 💡 보고 있는 달의 1일 00:00:00 ~ 말일 23:59:59만 다운로드하여 진짜 '즉시' 번개처럼 빠른 속도 보장
+      const timeMin = new Date(year, month, 1, 0, 0, 0).toISOString();
+      const timeMax = new Date(year, month + 1, 0, 23, 59, 59).toISOString();
 
       const res = await fetch(
         `/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`,
@@ -927,17 +942,18 @@ export default function HomePage() {
         let newUploadedCount = 0;    // 강의 캘린더 신규 등록 -> 구글 캘린더 업로드 건수
         let newDownloadedCount = 0;  // 구글 캘린더 신규 등록 -> 강의 캘린더 가져오기 건수
 
-        // 1. 강의 캘린더에만 있던 신규 미동기화 강의(id가 lec_, new_, local_로 시작) 구글 캘린더에 일괄 등록
+        // 1. 강의 캘린더에만 있던 신규 미동기화 일정(강의 및 일반/생일 일정 포함) 구글 캘린더에 일괄 등록
         const unsyncedLectures = localList.filter(
           (loc) =>
-            loc.isLecture &&
             !loc.isTravelItem &&
             (loc.id.startsWith("lec_") || loc.id.startsWith("new_") || loc.id.startsWith("local_")) &&
             !googleEvents.some(
               (ge: LectureItem) =>
                 !ge.isTravelItem &&
                 ge.summary === loc.summary &&
-                new Date(ge.startDateTime).getTime() === new Date(loc.startDateTime).getTime()
+                (new Date(ge.startDateTime).getTime() === new Date(loc.startDateTime).getTime() ||
+                  getEventDateRange(ge.startDateTime, ge.endDateTime)?.startDayStr ===
+                    getEventDateRange(loc.startDateTime, loc.endDateTime)?.startDayStr)
             )
         );
 
@@ -1002,6 +1018,11 @@ export default function HomePage() {
               // 구글 캘린더에서 삭제된 일정이므로 제외
               continue;
             } else {
+              // 조회 기간 밖(1년 뒤 생일 등)이더라도 로컬에서 수정되어 미반영 플래그가 있는 경우 구글로 패치 전송!
+              if ((localItem as any).pendingLocalSync && !localItem.id.startsWith("travel_")) {
+                toPatchToGoogle.push(localItem);
+                copiedToGoogleCount++;
+              }
               // 조회 기간 밖이거나 임시 출발 일정은 유지
               mergedLecturesMap.set(localItem.id, localItem);
               continue;
@@ -1048,21 +1069,59 @@ export default function HomePage() {
             startDiffers || endDiffers || summaryDiffers || locationDiffers || descriptionDiffers || colorDiffers;
 
           const isPendingLocalSync = Boolean((localItem as any).pendingLocalSync);
-          // 구글 캘린더 본문이 아직 1~7번 구조화 양식이 아닐 때만 로컬의 1~7번 양식을 구글로 최초 동기화하고,
-          // 이미 1~7번 양식인데 내용이 달라진 경우(PC앱·다른 기기·구글캘린더에서 수정된 경우)에는 구글 캘린더의 최신 내용을 스마트폰/로컬로 가져옴!
-          const googleHasStructuredDesc = Boolean(
-            parseStructuredLectureSections(googleItem.rawDescription || "")?.isStructured
-          );
+          const localStructured = parseStructuredLectureSections(localItem.rawDescription || "");
+          const googleStructured = parseStructuredLectureSections(googleItem.rawDescription || "");
+          const googleHasStructuredDesc = Boolean(googleStructured?.isStructured);
+
+          // 로컬(예: PC앱)에는 1~7번 세부 항목(예: 3. 담당자 '최수정 선생님')이 입력되어 있는데
+          // 구글 캘린더 본문에는 해당 항목이 비어 있는 경우(과거 동기화로 누락된 경우 등) 판별
+          let localHasMoreStructuredFields = false;
+          if (localStructured?.isStructured && googleStructured?.isStructured) {
+            const sectionKeys: Array<keyof typeof localStructured> = [
+              "organization",
+              "orgAddress",
+              "contactPerson",
+              "contactPhone1",
+              "contactPhone2",
+              "visitLocation",
+              "lectureLocation",
+              "notes",
+            ];
+            let localExtraCount = 0;
+            let googleExtraCount = 0;
+            let conflictCount = 0;
+            for (const key of sectionKeys) {
+              if (key === "isStructured") continue;
+              const lVal = String(localStructured[key] || "").trim();
+              const gVal = String(googleStructured[key] || "").trim();
+              if (lVal && !gVal) localExtraCount++;
+              else if (!lVal && gVal) googleExtraCount++;
+              else if (lVal && gVal && lVal !== gVal) conflictCount++;
+            }
+            if (localExtraCount > 0 && googleExtraCount === 0 && conflictCount === 0) {
+              localHasMoreStructuredFields = true;
+            }
+          }
+
+          // 1) 구글 캘린더 본문이 아직 1~7번 양식이 아니거나,
+          // 2) 로컬(PC앱 등)에만 추가로 채워진 1~7번 항목(예: '최수정 선생님')이 있고 구글에는 비어 있는 경우 -> 로컬을 구글로 전송!
+          // 3) 반대로 구글 캘린더에 채워진 항목이 스마트폰 로컬에 비어 있거나 수정된 경우 -> 구글의 최신 내용을 스마트폰/로컬로 가져옴!
           const needsLectureDescriptionSyncToGoogle =
             Boolean(localItem.isLecture) &&
             descriptionDiffers &&
-            !googleHasStructuredDesc &&
+            (!googleHasStructuredDesc || localHasMoreStructuredFields) &&
             !startDiffers &&
             !endDiffers &&
             !summaryDiffers;
 
-          if ((isPendingLocalSync && hasScheduleDiff) || needsLectureDescriptionSyncToGoogle) {
-            // 💡 1) 강의 캘린더에서 수정된 일정 또는 1~7번 강의 상세 양식 -> 구글 캘린더로 복사!
+          // 💡 구글 캘린더에 종일 일정이 dateTime(시간 지정)으로 저장되어 스마트폰 앱 상단 종일 바에 표시되지 않는 경우, date(종일)로 자동 보정 전송!
+          const localRange = getEventDateRange(localItem.startDateTime, localItem.endDateTime);
+          const isAllDayLoc = Boolean(localRange && (localRange.isAllDay || localRange.isMultiDay));
+          const googleIsIso = (googleItem.startDateTime || "").includes("T");
+          const needsAllDayFixToGoogle = isAllDayLoc && googleIsIso;
+
+          if (isPendingLocalSync || needsLectureDescriptionSyncToGoogle || needsAllDayFixToGoogle) {
+            // 💡 1) 강의 캘린더에서 수정된 일정 또는 1~7번 강의 상세 양식 또는 종일 일정 보정 -> 구글 캘린더로 복사!
             toPatchToGoogle.push(localItem);
             mergedLecturesMap.set(localItem.id, localItem);
             copiedToGoogleCount++;
@@ -1220,16 +1279,21 @@ export default function HomePage() {
     fetchLectures();
   }, [currentDate, status]);
 
-  // 🔄 자동 동기화 (1: 앱 화면 복귀 시 즉시 0초 동기화 / 2: 일정표 수정·조작 후 20초 유휴 시 1회 디바운스 동기화)
+  // 🔄 자동 동기화 (1: 앱 화면 복귀 시 자동 동기화 / 2: 일정표 수정·조작 후 10초 유휴 시 1회 디바운스 동기화)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // 1. 앱 화면으로 돌아올 때 (창 클릭 / 스마트폰 화면 켜짐 / 네트워크 복구): 즉시(0초) 자동 동기화
+    // 1. 앱 화면으로 돌아올 때 (창 클릭 / 스마트폰 화면 켜짐 / 네트워크 복구)
     const handleAppReturnImmediateSync = () => {
       if (document.visibilityState === "hidden") return;
       if (isEditingOrBusy()) {
-        // 모달 창을 열어 수정 중인 상태라면 창을 닫은 뒤 20초 유휴 후 동기화하도록 예약
-        scheduleIdleAutoSync(20000);
+        // 모달 창을 열어 수정 중인 상태라면 입력 튕김을 막기 위해 10초 유휴 후 동기화하도록 예약
+        scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
+        return;
+      }
+      // 💡 일정을 수정/조작한 직후 대기 중인 유휴 타이머가 있다면, 창을 다시 클릭하더라도 즉시 동기화가 새치기하지 않고 10초 유휴 타이머 유지
+      if (hasPendingScheduleIdleSyncRef.current) {
+        scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
         return;
       }
       if (isSyncingInFlightRef.current) return;
@@ -1250,10 +1314,10 @@ export default function HomePage() {
       }
     };
 
-    // 2. 일정 수정·조작 후 대기 중인 20초 타이머가 있을 때, 사용자의 추가 조작이 감지되면 20초 카운트다운 리셋
+    // 2. 일정 수정·조작 후 대기 중인 10초 타이머가 있을 때, 사용자의 추가 조작(버튼 클릭, 터치, 키보드)이 감지되면 10초 카운트다운 리셋
     const handleUserActivityResetIdleTimer = () => {
       if (!hasPendingScheduleIdleSyncRef.current) return;
-      scheduleIdleAutoSync(20000);
+      scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
     };
 
     window.addEventListener("focus", handleAppReturnImmediateSync);
@@ -1281,6 +1345,11 @@ export default function HomePage() {
     const cleaned = sanitizeLectures(newLectures);
     lecturesRef.current = cleaned;
     setLectures(cleaned);
+    setSelectedLecture((prev) => {
+      if (!prev?.id) return prev;
+      const updated = cleaned.find((it) => it.id === prev.id);
+      return updated || prev;
+    });
     localStorage.setItem(`lecture_events_${currentYM}`, JSON.stringify(cleaned));
   };
 
@@ -2001,249 +2070,98 @@ export default function HomePage() {
     }
 
     const nowIso = new Date().toISOString();
-    const updatedWithTime: LectureItem = {
+    // 💡 사용자가 연속해서 일정을 수정할 때 버벅거림/입력 튕김을 원천 차단하기 위해,
+    // 저장 버튼 클릭 시에는 네트워크 호출을 일절 하지 않고 로컬에만 0ms 즉각 반영 후 10초 유휴 타이머로 위임
+    const targetItem: LectureItem = {
       ...updated,
       updatedAt: nowIso,
-    };
-
-    const isNewItem =
-      (updatedWithTime.id || "").startsWith("new_") ||
-      (updatedWithTime.id || "").startsWith("lec_") ||
-      (updatedWithTime.id || "").startsWith("local_");
-    let targetItem = { ...updatedWithTime };
-
-    // 신규 등록 일정인 경우 먼저 구글 캘린더에 본 일정을 생성하여 실제 ID 확보
-    if (isNewItem) {
-      try {
-        const res = await fetch("/api/calendar/events", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ items: [targetItem] }),
-        });
-        const data = await res.json();
-        if (data.success && data.items && data.items[0]) {
-          targetItem = {
-            ...targetItem,
-            ...data.items[0],
-            isLecture: updatedWithTime.isLecture,
-            manualLectureOverride: updatedWithTime.manualLectureOverride,
-            updatedAt: nowIso,
-          };
-        }
-      } catch (e) {
-        console.warn("신규 일정 구글 캘린더 생성 실패:", e);
-      }
-    }
+      pendingLocalSync: true,
+    } as any;
 
     const currentLectures = lecturesRef.current;
-    const existsInList = currentLectures.some((it) => it.id === updatedWithTime.id || it.id === targetItem.id);
+    const existsInList = currentLectures.some((it) => it.id === targetItem.id);
     let nextList = existsInList
-      ? currentLectures.map((it) => (it.id === updatedWithTime.id || it.id === targetItem.id ? targetItem : it))
+      ? currentLectures.map((it) => (it.id === targetItem.id ? targetItem : it))
       : [targetItem, ...currentLectures];
 
-    // 1. '강의ON'이 설정된 경우 -> 출발시간 일정표 기록(기존 출발일정표를 지금 일정표로 완전 대체 및 중복 제거)
+    // 1. '강의ON'이 설정된 경우 -> 출발시간 일정표 로컬 즉시 생성/대체 (네트워크 호출 없음)
     if (targetItem.isLecture && syncTravel) {
-      inFlightTravelSyncIdsRef.current.add(targetItem.id);
-      try {
-        const { originAddress: effectiveOrigin } = getEffectiveOriginForLecture(
-          targetItem,
-          nextList,
-          originAddress
-        );
+      const { originAddress: effectiveOrigin } = getEffectiveOriginForLecture(
+        targetItem,
+        nextList,
+        originAddress
+      );
 
-        const savedRules = getSavedArrivalBufferRules();
-        const traffic = calculateDepartureSchedule(
-          targetItem.startDateTime,
-          effectiveOrigin,
-          targetItem.orgAddress,
-          targetItem.travelMinutes || 45,
-          savedRules
-        );
+      const savedRules = getSavedArrivalBufferRules();
+      const traffic = calculateDepartureSchedule(
+        targetItem.startDateTime,
+        effectiveOrigin,
+        targetItem.orgAddress,
+        targetItem.travelMinutes || 45,
+        savedRules
+      );
 
-        // 해당 강의와 연관된 기존의 모든 출발 일정 찾기
-        const relatedTravels = nextList.filter((it) => isRelatedTravelEvent(it, targetItem));
+      const relatedTravels = nextList.filter((it) => isRelatedTravelEvent(it, targetItem));
 
-        if (relatedTravels.length > 0) {
-          // 기존 출발 일정 중 실제 구글 캘린더 ID를 가진 것을 최우선 선택, 없으면 첫 번째 것 선택
-          const primaryTravel =
-            relatedTravels.find((t) => t.id && !t.id.startsWith("travel_")) ||
-            relatedTravels[0];
+      if (relatedTravels.length > 0) {
+        const primaryTravel =
+          relatedTravels.find((t) => t.id && !t.id.startsWith("travel_")) ||
+          relatedTravels[0];
 
-          // 1. 메인 출발 일정을 새로운 권장 출발시간으로 완벽하게 대체(덮어쓰기)
-          const updatedTravel: LectureItem = {
-            ...primaryTravel,
-            summary: formatTravelSummary(traffic.departureTime, traffic.arrivalTargetTime),
-            startDateTime: traffic.departureTime,
-            endDateTime: traffic.arrivalTargetTime,
-            organization: "",
-            isTravelItem: true,
-            isLecture: false,
-            googleColorId: "8",
-            colorPresetId: "gray-travel",
-            relatedLectureId: targetItem.id,
-            travelMinutes: traffic.travelMinutes,
-            departureTime: traffic.departureTime,
-            arrivalTargetTime: traffic.arrivalTargetTime,
-            notes: `[권장 출발시간]\n출발지: ${effectiveOrigin}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)} (${traffic.arrivalBufferMinutes}분 전 도착)\n소요시간: ${traffic.travelMinutes}분`,
-          };
+        const updatedTravel: LectureItem = {
+          ...primaryTravel,
+          summary: formatTravelSummary(traffic.departureTime, traffic.arrivalTargetTime),
+          startDateTime: traffic.departureTime,
+          endDateTime: traffic.arrivalTargetTime,
+          organization: "",
+          isTravelItem: true,
+          isLecture: false,
+          googleColorId: "8",
+          colorPresetId: "gray-travel",
+          relatedLectureId: targetItem.id,
+          travelMinutes: traffic.travelMinutes,
+          departureTime: traffic.departureTime,
+          arrivalTargetTime: traffic.arrivalTargetTime,
+          notes: `[권장 출발시간]\n출발지: ${effectiveOrigin}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)} (${traffic.arrivalBufferMinutes}분 전 도착)\n소요시간: ${traffic.travelMinutes}분`,
+          pendingLocalSync: true,
+        } as any;
 
-          // 2. primaryTravel을 제외한 나머지 모든 중복/누적된 기존 출발 일정 식별 및 삭제
-          const duplicateTravels = relatedTravels.filter((t) => t.id !== primaryTravel.id);
-          const duplicateIds = new Set(duplicateTravels.map((t) => t.id));
-
-          nextList = nextList
-            .filter((it) => !duplicateIds.has(it.id))
-            .map((it) => (it.id === primaryTravel.id ? updatedTravel : it));
-          saveToLocal(nextList);
-
-          // 중복 출발 일정들은 구글 캘린더에서도 즉시 삭제
-          for (const dup of duplicateTravels) {
-            if (dup.id && !dup.id.startsWith("travel_")) {
-              fetch(`/api/calendar/events?id=${encodeURIComponent(dup.id)}`, {
-                method: "DELETE",
-              }).catch((err) => console.warn("중복 출발일정 구글 캘린더 삭제 실패:", err));
-            }
-          }
-
-          // 3. 메인 출발 일정 구글 캘린더 업데이트 전송
-          try {
-            if ((updatedTravel.id || "").startsWith("travel_")) {
-              const res = await fetch("/api/calendar/events", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ items: [updatedTravel] }),
-              });
-              const data = await res.json();
-              if (data.success && data.items && data.items[0]) {
-                const savedTravel: LectureItem = {
-                  ...updatedTravel,
-                  ...data.items[0],
-                  isTravelItem: true,
-                  isLecture: false,
-                  relatedLectureId: targetItem.id,
-                };
-                const latest = lecturesRef.current;
-                const lecStillActive = latest.some((it) => it.id === targetItem.id && it.isLecture && !it.isTravelItem);
-                if (lecStillActive) {
-                  saveToLocal(
-                    latest
-                      .filter((it) => !duplicateIds.has(it.id))
-                      .map((it) => (it.id === updatedTravel.id ? savedTravel : it))
-                  );
-                } else if (savedTravel.id && !savedTravel.id.startsWith("travel_")) {
-                  fetch(`/api/calendar/events?id=${encodeURIComponent(savedTravel.id)}`, {
-                    method: "DELETE",
-                  }).catch(() => {});
-                }
-              }
-            } else {
-              await fetch("/api/calendar/events", {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ item: updatedTravel }),
-              });
-            }
-          } catch (err) {
-            console.warn("기존 출발일정 구글 캘린더 수정 실패:", err);
-          }
-        } else {
-          // 기존 출발 일정이 없으면 신규 회색 출발 일정 생성 및 기록
-          const newTravelItem = createTravelScheduleItem(targetItem, effectiveOrigin, savedRules);
-          nextList = [newTravelItem, ...nextList];
-          saveToLocal(nextList);
-
-          try {
-            const res = await fetch("/api/calendar/events", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ items: [newTravelItem] }),
-            });
-            const data = await res.json();
-            if (data.success && data.items && data.items[0]) {
-              const savedTravel: LectureItem = {
-                ...newTravelItem,
-                ...data.items[0],
-                isTravelItem: true,
-                isLecture: false,
-                relatedLectureId: targetItem.id,
-              };
-              // 임시 travel_ ID를 실제 구글 캘린더 이벤트 ID로 교체하여 추후 강의OFF/삭제 시 삭제 가능하도록 보장
-              const latest = lecturesRef.current;
-              const lecStillActive = latest.some((it) => it.id === targetItem.id && it.isLecture && !it.isTravelItem);
-              if (lecStillActive) {
-                saveToLocal(latest.map((it) => (it.id === newTravelItem.id ? savedTravel : it)));
-              } else if (savedTravel.id && !savedTravel.id.startsWith("travel_")) {
-                // 생성 도중 사용자가 강의ON을 해제하거나 삭제한 경우 구글 캘린더에서도 즉시 삭제
-                fetch(`/api/calendar/events?id=${encodeURIComponent(savedTravel.id)}`, {
-                  method: "DELETE",
-                }).catch(() => {});
-              }
-            }
-          } catch (err) {
-            console.warn("신규 출발일정 구글 캘린더 등록 실패:", err);
+        const duplicateTravels = relatedTravels.filter((t) => t.id !== primaryTravel.id);
+        const duplicateIds = new Set(duplicateTravels.map((t) => t.id));
+        for (const dup of duplicateTravels) {
+          if (dup.id && !dup.id.startsWith("travel_")) {
+            pendingDeleteIdsRef.current.add(dup.id);
           }
         }
-      } finally {
-        inFlightTravelSyncIdsRef.current.delete(targetItem.id);
+
+        nextList = nextList
+          .filter((it) => !duplicateIds.has(it.id))
+          .map((it) => (it.id === primaryTravel.id ? updatedTravel : it));
+      } else {
+        const newTravelItem = {
+          ...createTravelScheduleItem(targetItem, effectiveOrigin, savedRules),
+          pendingLocalSync: true,
+        } as any;
+        nextList = [newTravelItem, ...nextList];
       }
     } else if (!targetItem.isLecture) {
-      // 2. '강의ON'이 해제(일반OFF)된 경우 -> 연관되어 있던 출발시간 일정표를 즉시 삭제!
+      // 2. '강의ON'이 해제(일반OFF)된 경우 -> 연관되어 있던 출발시간 일정표 삭제
       const travelsToDelete = nextList.filter((it) => isRelatedTravelEvent(it, targetItem));
       if (travelsToDelete.length > 0) {
         const deleteIds = new Set(travelsToDelete.map((t) => t.id));
-        nextList = nextList.filter((it) => !deleteIds.has(it.id));
-        saveToLocal(nextList);
-
         for (const travelToDelete of travelsToDelete) {
           if (travelToDelete.id && !travelToDelete.id.startsWith("travel_")) {
-            fetch(`/api/calendar/events?id=${encodeURIComponent(travelToDelete.id)}`, {
-              method: "DELETE",
-            }).catch((err) => console.warn("연계 출발일정 삭제 실패:", err));
+            pendingDeleteIdsRef.current.add(travelToDelete.id);
           }
         }
-      } else {
-        saveToLocal(nextList);
-      }
-    } else {
-      saveToLocal(nextList);
-    }
-
-    // 본 일정 구글 캘린더 저장 (신규 생성이 아닌 기존 일정인 경우 PATCH)
-    if (!isNewItem) {
-      try {
-        const patchRes = await fetch("/api/calendar/events", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ item: targetItem }),
-        });
-        const patchData = await patchRes.json();
-        if (patchData.success && patchData.item?.updatedAt) {
-          const serverUpdatedAt = patchData.item.updatedAt;
-          const latest = lecturesRef.current;
-          saveToLocal(
-            latest.map((it) => {
-              if (it.id === targetItem.id) {
-                const updatedObj = { ...it, updatedAt: serverUpdatedAt };
-                delete (updatedObj as any).pendingLocalSync;
-                return updatedObj;
-              }
-              return it;
-            })
-          );
-        }
-      } catch (e) {
-        console.warn("본 강의 구글 캘린더 저장 실패:", e);
-        const latest = lecturesRef.current;
-        saveToLocal(
-          latest.map((it) =>
-            it.id === targetItem.id ? ({ ...it, pendingLocalSync: true } as LectureItem) : it
-          )
-        );
+        nextList = nextList.filter((it) => !deleteIds.has(it.id));
       }
     }
 
-    // 일정 수정·조작 후 20초 동안 추가 조작이 없으면 백그라운드 자동 동기화 예약
-    scheduleIdleAutoSync(20000);
+    saveToLocal(nextList);
+
+    // 💡 어떤 일정을 수정하더라도 즉시 구글 캘린더를 호출하지 않고, 10초 유휴 시 일괄 동기화하도록 예약
+    scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
   };
 
   /**
@@ -2261,35 +2179,21 @@ export default function HomePage() {
     const relatedTravels = currentList.filter((it) => isRelatedTravelEvent(it, item));
     const relatedIds = new Set(relatedTravels.map((t) => t.id));
 
-    // 1. 상태 및 로컬 스토리지에서 삭제 (saveToLocal 내부에서 잔여 출발일정 추가 검증 및 정리)
+    // 1. 상태 및 로컬 스토리지에서 삭제 (0ms 즉각 반영)
     const nextList = currentList.filter((it) => it.id !== item.id && !relatedIds.has(it.id));
     saveToLocal(nextList);
-    scheduleIdleAutoSync(20000);
 
-    // 2. 구글 캘린더 API 호출 (DELETE)
-    try {
-      if (item.id && !item.id.startsWith("travel_") && !item.id.startsWith("local_") && !item.id.startsWith("new_")) {
-        const res = await fetch(`/api/calendar/events?id=${encodeURIComponent(item.id)}`, {
-          method: "DELETE",
-        });
-        const data = await res.json();
-        if (!data.success) {
-          throw new Error(data.message || "구글 캘린더 삭제 실패");
-        }
-      }
-
-      // 연관된 출발 일정이 구글 캘린더에 별도로 있을 경우 함께 삭제
-      for (const relatedTravel of relatedTravels) {
-        if (relatedTravel.id && !relatedTravel.id.startsWith("travel_") && !relatedTravel.id.startsWith("local_")) {
-          fetch(`/api/calendar/events?id=${encodeURIComponent(relatedTravel.id)}`, {
-            method: "DELETE",
-          }).catch((err) => console.warn("연관 출발일정 삭제 실패:", err));
-        }
-      }
-    } catch (e: any) {
-      console.error("구글 캘린더 일정 삭제 실패:", e);
-      throw e;
+    // 2. 삭제할 구글 ID들을 pendingDeleteIdsRef에 보관 (10초 유휴 시 구글 캘린더에서 일괄 삭제)
+    if (item.id && !item.id.startsWith("travel_") && !item.id.startsWith("local_") && !item.id.startsWith("new_")) {
+      pendingDeleteIdsRef.current.add(item.id);
     }
+    for (const relatedTravel of relatedTravels) {
+      if (relatedTravel.id && !relatedTravel.id.startsWith("travel_") && !relatedTravel.id.startsWith("local_") && !relatedTravel.id.startsWith("new_")) {
+        pendingDeleteIdsRef.current.add(relatedTravel.id);
+      }
+    }
+
+    scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
   };
 
   const handleToggleCompleted = (e: React.MouseEvent, item: LectureItem) => {
@@ -2462,7 +2366,7 @@ export default function HomePage() {
 
       const nextList = [...savedTravels, ...savedLectures, ...cleanedOldLectures];
       saveToLocal(nextList);
-      scheduleIdleAutoSync(20000);
+      scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
       alert(`총 ${savedLectures.length}건의 강의와 출발 일정이 구글 캘린더에 성공적으로 등록되었습니다.`);
     } catch (e: any) {
       alert("일괄 등록 중 오류가 발생했습니다: " + (e?.message || e));
@@ -2491,7 +2395,7 @@ export default function HomePage() {
     // 2. 화면 및 로컬 스토리지 상태를 스냅샷의 일정 데이터로 즉시 복원
     const targetLectures = snapshot.lectures || [];
     saveToLocal(targetLectures);
-    scheduleIdleAutoSync(20000);
+    scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
 
     // 3. 구글 캘린더 동기화 옵션이 켜져있고 로그인되어 있는 경우
     if (syncToGoogle && status === "authenticated" && (session as any)?.accessToken) {
@@ -2564,7 +2468,7 @@ export default function HomePage() {
     // 1. 스택에서 마지막 상태 pop 및 화면/로컬스토리지 즉시 복원
     setUndoStack((prev) => prev.slice(0, -1));
     saveToLocal(targetLectures);
-    scheduleIdleAutoSync(20000);
+    scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
 
     // 2. 토스트 안내 표시
     if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
@@ -2848,6 +2752,12 @@ export default function HomePage() {
 
       // 주간 캘린더에서는 강의ON 일정에 연동된 출발일정(isTravel)이 무조건 함께 표시되도록 보장
       if (viewMode === "week" && isTravel) {
+        return true;
+      }
+
+      // 💡 주간 캘린더 상단 '종일' 영역에 표시되는 종일/다일 일정(휴일, 출장, 귀향귀가 등)은 '강의만 보기' 필터로 인해 숨겨지지 않도록 보장
+      const range = getEventDateRange(it.startDateTime, it.endDateTime);
+      if (viewMode === "week" && range && (range.isAllDay || range.isMultiDay)) {
         return true;
       }
 
