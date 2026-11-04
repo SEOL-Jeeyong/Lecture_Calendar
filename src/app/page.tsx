@@ -2827,6 +2827,9 @@ export default function HomePage() {
             canUndo={undoStack.length > 0}
             undoLabel={undoStack[undoStack.length - 1]?.label}
             onUndo={handleUndoLastAction}
+            onOpenVersionHistory={() => setIsVersionModalOpen(true)}
+            monthlyLectureOnly={monthlyLectureOnly}
+            onToggleMonthlyLectureOnly={handleToggleMonthlyLectureOnly}
           />
           {/* 숨김 파일 업로더 및 전역 클립보드(Ctrl+V) 핸들러 */}
           <ImageParserDropzone
@@ -2935,24 +2938,22 @@ export default function HomePage() {
               )}
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {viewMode === "month" && (
-                  <label
-                    className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer select-none transition-all ${
-                      monthlyLectureOnly
-                        ? "bg-blue-600 text-white border-blue-600"
-                        : "bg-white text-slate-700 border-slate-200"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={monthlyLectureOnly}
-                      onChange={(e) => handleToggleMonthlyLectureOnly(e.target.checked)}
-                      className="w-3.5 h-3.5 rounded accent-blue-600"
-                    />
-                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                    <span>강의만 보기</span>
-                  </label>
-                )}
+                <label
+                  className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer select-none transition-all ${
+                    monthlyLectureOnly
+                      ? "bg-blue-600 text-white border-blue-600"
+                      : "bg-white text-slate-700 border-slate-200"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={monthlyLectureOnly}
+                    onChange={(e) => handleToggleMonthlyLectureOnly(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded accent-blue-600"
+                  />
+                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                  <span>강의 일정만 보기</span>
+                </label>
 
                 <button
                   type="button"
@@ -2978,8 +2979,9 @@ export default function HomePage() {
           )}
         </div>
 
-        {/* 💻 PC 데스크톱 전용 필터 탭 및 새 강의 등록 바 (sm 이상에서 기존과 100% 동일하게 표시) */}
+        {/* 💻 PC 데스크톱 전용 3줄 도구바: [정산 요약] | [일괄 자동화 도구] ~~~ [검색 및 새 강의 등록] */}
         <div className="hidden sm:flex max-w-7xl mx-auto px-4 lg:px-8 pb-2.5 pt-1.5 border-t border-slate-100/80 flex-row items-center justify-between gap-3">
+          {/* 좌측: 수납확인 정산 요약 + 일괄 자동화 도구 그룹 */}
           <div className="flex flex-wrap items-center gap-2">
             <FilterTabs
               currentDate={currentDate}
@@ -2991,23 +2993,7 @@ export default function HomePage() {
               onOpenStats={() => setIsStatsModalOpen(true)}
             />
 
-            <label
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer select-none transition-all ${
-                monthlyLectureOnly
-                  ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                  : "bg-white text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300"
-              }`}
-              title="체크 시 개인/일반 일정을 숨기고 강의 일정만 표시합니다"
-            >
-              <input
-                type="checkbox"
-                checked={monthlyLectureOnly}
-                onChange={(e) => handleToggleMonthlyLectureOnly(e.target.checked)}
-                className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer"
-              />
-              <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-              <span>강의 일정만 보기</span>
-            </label>
+            <div className="h-5 w-px bg-slate-200 mx-0.5" />
 
             {/* 🔄 출발시간 전체 다시계산 일괄 실행 버튼 */}
             <button
