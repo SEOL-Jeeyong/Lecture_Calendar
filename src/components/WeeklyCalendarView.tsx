@@ -288,8 +288,25 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
 
   const [collapseDawn, setCollapseDawn] = useState<boolean>(true);
   const [isSettingsLoaded, setIsSettingsLoaded] = useState<boolean>(false);
+  const [minFitHeight, setMinFitHeight] = useState<number>(MIN_HOUR_HEIGHT);
+  const isFitAllModeRef = useRef<boolean>(false);
   // 모바일 가로 폭 모드: 기본값 false(7일 한눈에 좌우 고정), true 선택 시 크게보기(좌우 자유 이동)
   const [mobileWideMode, setMobileWideMode] = useState<boolean>(false);
+
+  // 현재 창(컨테이너) 높이에 맞춰 23시 하단이 창 가장 하단 근처까지 내려오는 최적 '전체보기' 1시간 높이 계산
+  const computeFitHourHeight = (dawnCollapsed: boolean = collapseDawn): number => {
+    const container = scrollContainerRef.current;
+    if (!container || container.clientHeight <= 0) return MIN_HOUR_HEIGHT;
+    const containerHeight = container.clientHeight;
+    const headerEl = container.querySelector('[data-weekly-header="true"]') as HTMLElement | null;
+    const headerHeight = headerEl ? headerEl.offsetHeight : 88;
+    const dawnBarHeight = dawnCollapsed ? 28 : 0;
+    const hoursCount = dawnCollapsed ? 18 : 24;
+    const availableHeight = containerHeight - headerHeight - dawnBarHeight - 2;
+    if (availableHeight <= 0) return MIN_HOUR_HEIGHT;
+    const fitHeight = Math.floor((availableHeight / hoursCount) * 10) / 10;
+    return Math.min(MAX_HOUR_HEIGHT, Math.max(24, fitHeight));
+  };
 
   // 실시간 현재 시각 상태 (KST 기준 오늘 요일 강조 및 현재 시각 빨간선 표시용)
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
@@ -316,24 +333,59 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
 
   // 마운트 후 로컬스토리지에 저장된 사용자 선호 설정 복원
   useEffect(() => {
-    const savedHeight = localStorage.getItem("preferred_hour_height");
-    if (savedHeight) {
-      const val = Number(savedHeight);
-      if (!isNaN(val) && val >= MIN_HOUR_HEIGHT && val <= MAX_HOUR_HEIGHT) {
-        setHourHeight(val);
-        hourHeightRef.current = val;
-      }
-    }
     const savedDawn = localStorage.getItem("calendar_collapse_dawn");
+    const initialDawn = savedDawn !== null ? savedDawn === "true" : true;
     if (savedDawn !== null) {
-      setCollapseDawn(savedDawn === "true");
+      setCollapseDawn(initialDawn);
     }
     const savedWide = localStorage.getItem("calendar_mobile_wide_mode");
     if (savedWide !== null) {
       setMobileWideMode(savedWide === "true");
     }
+
+    const fitH = computeFitHourHeight(initialDawn);
+    setMinFitHeight(fitH);
+
+    const savedHeight = localStorage.getItem("preferred_hour_height");
+    if (savedHeight) {
+      const val = Number(savedHeight);
+      if (!isNaN(val) && val >= 24 && val <= MAX_HOUR_HEIGHT) {
+        // 기존에 너무 작게(예: 34px) 저장되어 하단에 빈 여백이 남는 경우 현재 창 하단에 맞춘 높이(fitH)로 자동 보정
+        if (val <= fitH + 0.5) {
+          isFitAllModeRef.current = true;
+          setHourHeight(fitH);
+          hourHeightRef.current = fitH;
+          localStorage.setItem("preferred_hour_height", String(fitH));
+        } else {
+          setHourHeight(val);
+          hourHeightRef.current = val;
+        }
+      }
+    }
     setIsSettingsLoaded(true);
   }, []);
+
+  // 창 크기 조절 또는 새벽 접기/펼치기 변경 시 '전체보기' 최소 높이를 재계산하여 23시 하단이 항상 창 하단 근처까지 오도록 유지
+  useEffect(() => {
+    if (!isSettingsLoaded) return;
+    const syncFitHeight = () => {
+      const fitH = computeFitHourHeight(collapseDawn);
+      setMinFitHeight(fitH);
+      if (isFitAllModeRef.current || hourHeightRef.current < fitH) {
+        hourHeightRef.current = fitH;
+        setHourHeight(fitH);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("preferred_hour_height", String(fitH));
+        }
+      }
+    };
+    const frameId = requestAnimationFrame(syncFitHeight);
+    window.addEventListener("resize", syncFitHeight);
+    return () => {
+      cancelAnimationFrame(frameId);
+      window.removeEventListener("resize", syncFitHeight);
+    };
+  }, [isSettingsLoaded, collapseDawn]);
 
   // 🤏 스마트폰 두 손가락 핀치 줌(Pinch-to-Zoom)으로 일정표 세로 확대/축소 지원
   useEffect(() => {
@@ -419,9 +471,12 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     }
   };
 
-  // 변경 시 로컬 스토리지 저장
-  const handleUpdateHourHeight = (newHeight: number) => {
-    const clamped = Math.min(MAX_HOUR_HEIGHT, Math.max(MIN_HOUR_HEIGHT, newHeight));
+  // 변경 시 로컬 스토리지 저장 (창 하단 맞춤 최소 높이 minFitHeight 이하로 과도하게 작아지지 않도록 클램핑)
+  const handleUpdateHourHeight = (newHeight: number, isFitAll: boolean = false) => {
+    const currentMin = computeFitHourHeight(collapseDawn);
+    setMinFitHeight(currentMin);
+    isFitAllModeRef.current = isFitAll || newHeight <= currentMin + 0.5;
+    const clamped = Math.min(MAX_HOUR_HEIGHT, Math.max(currentMin, newHeight));
     hourHeightRef.current = clamped;
     setHourHeight(clamped);
     if (typeof window !== "undefined") {
@@ -474,7 +529,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
 
   // 초기화 버튼 (사용자 지정 위치: 95% / 114px 및 오전 8시 위치로 복원)
   const handleResetZoom = () => {
-    handleUpdateHourHeight(RESET_HOUR_HEIGHT);
+    handleUpdateHourHeight(RESET_HOUR_HEIGHT, false);
     const resetTop = getMorningScrollTop(RESET_HOUR_HEIGHT);
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = resetTop;
@@ -484,9 +539,10 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     }
   };
 
-  // 3번 위치: 전체보기 버튼 (스크롤 없이 전체가 한눈에 들어오는 34px 및 스크롤 상단 이동)
+  // 3번 위치: 전체보기 버튼 (현재 창 높이에 맞춰 23시 하단이 창 가장 하단 근처까지 꽉 차도록 동적 계산)
   const handleFitAllView = () => {
-    handleUpdateHourHeight(MIN_HOUR_HEIGHT);
+    const fitHeight = computeFitHourHeight(collapseDawn);
+    handleUpdateHourHeight(fitHeight, true);
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
@@ -1256,17 +1312,17 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
           <div className="flex-[2] min-h-[72px] max-h-60 w-full flex items-center justify-center relative my-0.5">
             <input
               type="range"
-              min={MIN_HOUR_HEIGHT}
+              min={Math.round(minFitHeight)}
               max={MAX_HOUR_HEIGHT}
-              step={2}
-              value={hourHeight}
-              onChange={(e) => handleUpdateHourHeight(Number(e.target.value))}
+              step={1}
+              value={Math.round(hourHeight)}
+              onChange={(e) => handleUpdateHourHeight(Number(e.target.value), false)}
               className="h-full max-h-52 w-8 accent-blue-600 cursor-pointer appearance-none bg-slate-200 hover:bg-slate-300 rounded-full transition-colors border border-slate-300/60 shadow-inner"
               style={{
                 writingMode: "vertical-lr",
                 direction: "rtl",
               }}
-              title={`세로 높이 조절: ${hourHeight}px (${Math.round((hourHeight / DEFAULT_HOUR_HEIGHT) * 100)}%)`}
+              title={`세로 높이 조절: ${Math.round(hourHeight)}px (${Math.round((hourHeight / DEFAULT_HOUR_HEIGHT) * 100)}%)`}
             />
           </div>
 
