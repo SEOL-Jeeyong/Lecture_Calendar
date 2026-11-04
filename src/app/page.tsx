@@ -3068,7 +3068,7 @@ export default function HomePage() {
               </button>
 
               {isAddMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
                   <button
                     type="button"
                     onClick={handleOpenDirectAdd}
@@ -3081,10 +3081,15 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={handleOpenFileUpload}
-                    className="w-full flex items-center space-x-2.5 px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors text-left"
+                    className="w-full flex items-center justify-between px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors text-left"
                   >
-                    <FileUp className="w-4 h-4 text-indigo-600 shrink-0" />
-                    <span>파일 업로드</span>
+                    <div className="flex items-center space-x-2.5">
+                      <FileUp className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <span>파일 업로드</span>
+                    </div>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-semibold border border-amber-200 whitespace-nowrap">
+                      Ctrl+V
+                    </span>
                   </button>
                 </div>
               )}
