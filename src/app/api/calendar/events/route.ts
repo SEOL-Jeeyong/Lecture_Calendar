@@ -457,7 +457,7 @@ export async function GET(req: NextRequest) {
       console.log(`[Google Sync] 출발일정 표준화 동기화 완료: ${patchedCount}/${autoPatchTasks.length}개 성공.`);
     }
 
-    const retroactivePatchPromises: Promise<any>[] = [];
+    const retroactivePatchTasks: Array<() => Promise<boolean>> = [];
     const rawMappedLectures: LectureItem[] = activeValidItems.map((ev) => {
       const it = mapEventToLectureItem(ev);
       // 구글 캘린더에서 별도 colorId를 지정하지 않은 일정은 사용자의 주 캘린더 색상(진한 남색 #3f51b5) 100% 일치 적용
@@ -465,7 +465,8 @@ export async function GET(req: NextRequest) {
         it.calendarDefaultBg = primaryBgColor;
       }
 
-      // 🔄 이미 구글 캘린더에 등록되어 있던 일정에 대해 최신 판정 기준 및 기관명 정제 규칙 소급 적용 동기화
+      // 🔄 이미 구글 캘린더에 등록되어 있던 일정에 대해 최신 판정 기준, 기관명 정제 규칙,
+      //    그리고 '강의' 일정(isLecture === true)의 1~7번 표준 항목/줄바꿈 텍스트를 구글 캘린더에 100% 동일하게 소급 적용 동기화
       if (!it.isTravelItem && ev.id) {
         let needsRetroPatch = false;
         const origLoc = (ev.location || "").trim();
@@ -484,41 +485,66 @@ export async function GET(req: NextRequest) {
           } catch {}
         }
 
+        const expectedDescription = formatLectureDescription(it);
+        if (it.isLecture) {
+          const currentGoogleDesc = (ev.description || "").replace(/\r\n/g, "\n").trim();
+          const targetLectureDesc = expectedDescription.replace(/\r\n/g, "\n").trim();
+          if (currentGoogleDesc !== targetLectureDesc) {
+            needsRetroPatch = true;
+          }
+        }
+
         if (needsRetroPatch) {
           const updatedProps = formatLectureToPrivateProps(it);
-          retroactivePatchPromises.push(
-            calendar.events
-              .patch({
-                calendarId: "primary",
-                eventId: ev.id,
-                requestBody: {
-                  location: it.rawLocation || "",
-                  description: formatLectureDescription(it),
-                  extendedProperties: {
-                    private: {
-                      lectureData: JSON.stringify(updatedProps),
-                    },
-                  },
+          const targetEventId = String(ev.id);
+          retroactivePatchTasks.push(async () => {
+            const requestBody = {
+              location: it.rawLocation || "",
+              description: expectedDescription,
+              extendedProperties: {
+                private: {
+                  lectureData: JSON.stringify(updatedProps),
                 },
-              })
-              .then(() => {
-                console.log(
-                  `[Google Sync] 기존 일정 소급 정제 반영 완료(${ev.id}, ${it.summary}): isLecture=${it.isLecture}, org="${it.organization}"`
-                );
-              })
-              .catch((err) => {
-                console.warn(`[Google Sync] 기존 일정 소급 패치 실패(${ev.id}):`, err?.message || err);
-              })
-          );
+              },
+            };
+            try {
+              await calendar.events.patch({
+                calendarId: "primary",
+                eventId: targetEventId,
+                requestBody,
+              });
+              console.log(
+                `[Google Sync] 기존 일정 1~7번 양식/소급 정제 반영 완료(${targetEventId}, ${it.summary}): isLecture=${it.isLecture}, org="${it.organization}"`
+              );
+              return true;
+            } catch (err: any) {
+              try {
+                await new Promise((r) => setTimeout(r, 250));
+                await calendar.events.patch({
+                  calendarId: "primary",
+                  eventId: targetEventId,
+                  requestBody,
+                });
+                return true;
+              } catch (retryErr: any) {
+                console.warn(`[Google Sync] 기존 일정 소급 패치 실패(${targetEventId}):`, retryErr?.message || retryErr);
+                return false;
+              }
+            }
+          });
         }
       }
 
       return it;
     });
 
-    if (retroactivePatchPromises.length > 0) {
-      await Promise.allSettled(retroactivePatchPromises);
-      patchedCount += retroactivePatchPromises.length;
+    if (retroactivePatchTasks.length > 0) {
+      const RETRO_BATCH_SIZE = 4;
+      for (let i = 0; i < retroactivePatchTasks.length; i += RETRO_BATCH_SIZE) {
+        const batch = retroactivePatchTasks.slice(i, i + RETRO_BATCH_SIZE);
+        const results = await Promise.all(batch.map((fn) => fn()));
+        patchedCount += results.filter(Boolean).length;
+      }
     }
 
     // 🔗 동일 날짜·동일 기관에서 10분~20분(최대 30분) 간격으로 연속 진행되는 분할 강의들을

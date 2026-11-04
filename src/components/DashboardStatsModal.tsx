@@ -471,7 +471,8 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                             </span>
                           ) : (
                             <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded flex items-center gap-0.5">
-                              <Check className="w-2.5 h-2.5" /> 수납완료
+                              <Check className="w-2.5 h-2.5" />{" "}
+                              {item.paidDate ? `수납완료 (${item.paidDate})` : "수납완료"}
                             </span>
                           )}
                         </div>

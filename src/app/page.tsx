@@ -22,7 +22,7 @@ import {
   getVersionsByMonth,
   CalendarVersionSnapshot,
 } from "@/lib/versionManager";
-import { getYearMonthString, cleanHtmlToPlainText } from "@/lib/utils";
+import { getYearMonthString, cleanHtmlToPlainText, getKstNow, getKstDateString } from "@/lib/utils";
 import {
   parseLectureText,
   mergeNotesWithReparsed,
@@ -66,7 +66,8 @@ import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHor
 
 export default function HomePage() {
   const { data: session, status } = useSession();
-  const [currentDate, setCurrentDate] = useState<Date>(new Date());
+  const [currentDate, setCurrentDate] = useState<Date>(() => getKstNow());
+  const lastKstDateStrRef = useRef<string>(getKstDateString());
   const [viewMode, setViewMode] = useState<ViewMode>("week"); // 기본 뷰: 주간 단위 캘린더
   const [monthlyLectureOnly, setMonthlyLectureOnly] = useState<boolean>(false); // 월간 캘린더에서 강의 일정만 보기 옵션
   const [isMobileToolsOpen, setIsMobileToolsOpen] = useState<boolean>(false); // 모바일 상단 도구/검색 접기·펼치기 상태
@@ -189,8 +190,30 @@ export default function HomePage() {
 
   const currentYM = getYearMonthString(currentDate);
 
-  // 출발지 및 T맵/Gemini API 키 로컬 스토리지 불러오기
+  // 출발지 및 T맵/Gemini API 키 로컬 스토리지 불러오기 + PC/스마트폰 오늘 날짜 자동 동기화
   useEffect(() => {
+    // 정적 빌드(SSR) 시점의 날짜와 실제 접속 날짜가 다를 수 있으므로 마운트 시 KST 오늘 날짜로 즉시 맞춤
+    const nowKst = getKstNow();
+    setCurrentDate(nowKst);
+    lastKstDateStrRef.current = getKstDateString(nowKst);
+
+    // 자정이 지나거나 스마트폰/PC 앱이 백그라운드에서 깨어날 때 날짜가 바뀌었으면 자동으로 오늘 날짜로 이동
+    const syncTodayIfDateRolledOver = () => {
+      const latestStr = getKstDateString();
+      if (latestStr !== lastKstDateStrRef.current) {
+        lastKstDateStrRef.current = latestStr;
+        setCurrentDate(getKstNow());
+      }
+    };
+    const dateRolloverTimer = setInterval(syncTodayIfDateRolledOver, 30000);
+    const handleVis = () => {
+      if (document.visibilityState === "visible") {
+        syncTodayIfDateRolledOver();
+      }
+    };
+    window.addEventListener("focus", syncTodayIfDateRolledOver);
+    document.addEventListener("visibilitychange", handleVis);
+
     const savedOrigin = localStorage.getItem("user_origin_address");
     if (savedOrigin && savedOrigin !== "경기 수원시 팔달구 매산로 1") {
       setOriginAddress(savedOrigin);
@@ -241,6 +264,12 @@ export default function HomePage() {
     } catch (e) {
       console.warn("기존 등록 일정 로컬 스토리지 소급 정제 중 오류:", e);
     }
+
+    return () => {
+      clearInterval(dateRolloverTimer);
+      window.removeEventListener("focus", syncTodayIfDateRolledOver);
+      document.removeEventListener("visibilitychange", handleVis);
+    };
   }, []);
 
   const handleToggleMonthlyLectureOnly = (checked: boolean) => {
@@ -455,23 +484,25 @@ export default function HomePage() {
         }
 
         const structuredDesc = parseStructuredLectureSections(cleanedRawDesc);
-        const existingNotesOnly = structuredDesc
+        const existingNotesOnly = structuredDesc?.isStructured
           ? structuredDesc.notes
           : parseStructuredLectureSections(it.notes)?.notes ?? it.notes;
         const resolvedNotes = resolvedIsLecture
-          ? mergeNotesWithReparsed(existingNotesOnly, reparsed?.notes, it.parking, it.supplies)
+          ? structuredDesc?.isStructured
+            ? structuredDesc.notes
+            : mergeNotesWithReparsed(existingNotesOnly, reparsed?.notes, it.parking, it.supplies, finalLectureLoc)
           : cleanedRawDesc || mergeNotesWithReparsed(it.notes, reparsed?.notes, it.parking, it.supplies);
         const finalContactPhone2 = it.contactPhone2 || reparsed?.contactPhone2 || "";
 
         const formattedRawDescription = resolvedIsLecture
           ? formatStructuredLectureText({
-              organization: finalOrganization,
-              orgAddress: finalOrgAddr,
-              contactPerson: resolvedContact,
-              contactPhone1: finalContactPhone1,
-              contactPhone2: finalContactPhone2,
-              visitLocation: finalVisitLoc,
-              lectureLocation: finalLectureLoc,
+              organization: structuredDesc?.isStructured ? (structuredDesc.organization || finalOrganization) : finalOrganization,
+              orgAddress: structuredDesc?.isStructured ? (structuredDesc.orgAddress || finalOrgAddr) : finalOrgAddr,
+              contactPerson: structuredDesc?.isStructured ? (structuredDesc.contactPerson || resolvedContact) : resolvedContact,
+              contactPhone1: structuredDesc?.isStructured ? (structuredDesc.contactPhone1 || finalContactPhone1) : finalContactPhone1,
+              contactPhone2: structuredDesc?.isStructured ? (structuredDesc.contactPhone2 || finalContactPhone2) : finalContactPhone2,
+              visitLocation: structuredDesc?.isStructured ? (structuredDesc.visitLocation || finalVisitLoc) : finalVisitLoc,
+              lectureLocation: structuredDesc?.isStructured ? (structuredDesc.lectureLocation || finalLectureLoc) : finalLectureLoc,
               notes: resolvedNotes,
             })
           : cleanedRawDesc;
@@ -797,9 +828,16 @@ export default function HomePage() {
             startDiffers || endDiffers || summaryDiffers || locationDiffers || descriptionDiffers || colorDiffers;
 
           const isPendingLocalSync = Boolean((localItem as any).pendingLocalSync);
+          // 강의 일정인데 강의캘린더의 1~7번 구조화 텍스트와 구글캘린더의 설명 텍스트가 다르면 강의캘린더의 1~7번 양식을 구글캘린더로 동기화
+          const needsLectureDescriptionSyncToGoogle =
+            Boolean(localItem.isLecture) &&
+            descriptionDiffers &&
+            !startDiffers &&
+            !endDiffers &&
+            !summaryDiffers;
 
-          if (isPendingLocalSync && hasScheduleDiff) {
-            // 💡 1) 강의 캘린더에서 오프라인/미전송 상태로 수정된 일정 -> 구글 캘린더로 복사!
+          if ((isPendingLocalSync && hasScheduleDiff) || needsLectureDescriptionSyncToGoogle) {
+            // 💡 1) 강의 캘린더에서 수정된 일정 또는 1~7번 강의 상세 양식 -> 구글 캘린더로 복사!
             toPatchToGoogle.push(localItem);
             mergedLecturesMap.set(localItem.id, localItem);
             copiedToGoogleCount++;
@@ -809,6 +847,7 @@ export default function HomePage() {
               ...googleItem,
               isCompleted: googleItem.isCompleted ?? localItem.isCompleted,
               isPaid: googleItem.isPaid ?? localItem.isPaid,
+              paidDate: googleItem.paidDate || localItem.paidDate || "",
               colorPresetId: googleItem.colorPresetId || localItem.colorPresetId,
               manualLectureOverride:
                 googleItem.manualLectureOverride !== undefined
@@ -826,6 +865,7 @@ export default function HomePage() {
               ...googleItem,
               isCompleted: localItem.isCompleted ?? googleItem.isCompleted,
               isPaid: localItem.isPaid ?? googleItem.isPaid,
+              paidDate: localItem.paidDate || googleItem.paidDate || "",
               colorPresetId: localItem.colorPresetId || googleItem.colorPresetId,
               manualLectureOverride:
                 localItem.manualLectureOverride !== undefined
@@ -1937,7 +1977,16 @@ export default function HomePage() {
 
   const handleTogglePaid = (e: React.MouseEvent, item: LectureItem) => {
     e.stopPropagation();
-    handleUpdateLecture({ ...item, isPaid: !item.isPaid }, false);
+    const nextIsPaid = !item.isPaid;
+    const todayStr = getKstDateString();
+    handleUpdateLecture(
+      {
+        ...item,
+        isPaid: nextIsPaid,
+        paidDate: nextIsPaid ? item.paidDate || todayStr : "",
+      },
+      false
+    );
   };
 
   const handleBatchImport = async (rawItems: Partial<LectureItem>[]) => {
@@ -2360,7 +2409,7 @@ export default function HomePage() {
             onChangeViewMode={setViewMode}
             onPrev={handlePrev}
             onNext={handleNext}
-            onToday={() => setCurrentDate(new Date())}
+            onToday={() => setCurrentDate(getKstNow())}
             rightAction={
               <ImageParserDropzone
                 onParsed={handleImageParsed}
@@ -2379,7 +2428,7 @@ export default function HomePage() {
               currentDate={currentDate}
               onPrevMonth={handlePrevMonth}
               onNextMonth={handleNextMonth}
-              onResetToday={() => setCurrentDate(new Date())}
+              onResetToday={() => setCurrentDate(getKstNow())}
               paidCount={stats.paidCount}
               totalCount={stats.totalCount}
               onOpenStats={() => setIsStatsModalOpen(true)}
@@ -2514,7 +2563,7 @@ export default function HomePage() {
               currentDate={currentDate}
               onPrevMonth={handlePrevMonth}
               onNextMonth={handleNextMonth}
-              onResetToday={() => setCurrentDate(new Date())}
+              onResetToday={() => setCurrentDate(getKstNow())}
               paidCount={stats.paidCount}
               totalCount={stats.totalCount}
               onOpenStats={() => setIsStatsModalOpen(true)}

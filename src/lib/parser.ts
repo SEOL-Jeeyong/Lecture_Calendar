@@ -1723,8 +1723,14 @@ export function mergeNotesWithReparsed(
   lectureLocation?: string
 ): string {
   const lines: string[] = [];
-  const cleanExisting = cleanHtmlToPlainText(existingNotes);
-  const cleanReparsed = cleanHtmlToPlainText(reparsedNotes);
+  const structuredExisting = parseStructuredLectureSections(existingNotes);
+  const structuredReparsed = parseStructuredLectureSections(reparsedNotes);
+  const cleanExisting = cleanHtmlToPlainText(
+    structuredExisting?.isStructured ? structuredExisting.notes : existingNotes
+  );
+  const cleanReparsed = cleanHtmlToPlainText(
+    structuredReparsed?.isStructured ? structuredReparsed.notes : reparsedNotes
+  );
 
   const isLectureLocationLine = (line: string): boolean => {
     if (!lectureLocation) return false;
@@ -1748,7 +1754,7 @@ export function mergeNotesWithReparsed(
       .forEach((l) => {
         if (isNumberedLectureHeaderLine(l) !== null) return; // 1~7번 헤더 줄 제외
         if (isLectureLocationLine(l)) return; // 강의장소로 이미 추출된 줄은 참고사항에 중복 추가하지 않음
-        if (!lines.some((existing) => existing === l || existing.includes(l))) {
+        if (!lines.some((existing) => existing === l)) {
           lines.push(l);
         }
       });

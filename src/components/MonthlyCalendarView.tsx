@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { LectureItem } from "@/types/lecture";
 import { resolveEventColors } from "@/lib/googleColors";
+import { getKstNow } from "@/lib/utils";
 import {
   startOfMonth,
   endOfMonth,
@@ -13,7 +14,6 @@ import {
   format,
   isSameMonth,
   isSameDay,
-  isToday,
   isValid,
 } from "date-fns";
 import { GraduationCap } from "lucide-react";
@@ -53,8 +53,31 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   onSelectLecture,
   onlyLectures = false,
 }) => {
+  // 실시간 한국 표준시(KST) 기준 현재 시각 상태 (PC/스마트폰 오늘 날짜 자동 강조용)
+  const [currentTime, setCurrentTime] = useState<Date | null>(null);
+
+  useEffect(() => {
+    const updateNow = () => {
+      setCurrentTime(getKstNow());
+    };
+    updateNow();
+    const timer = setInterval(updateNow, 30000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        updateNow();
+      }
+    };
+    window.addEventListener("focus", updateNow);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", updateNow);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
   const safeCurrentDate = useMemo(() => {
-    return isValid(currentDate) ? currentDate : new Date();
+    return isValid(currentDate) ? currentDate : getKstNow();
   }, [currentDate]);
 
   // 해당 월의 첫 주 일요일부터 마지막 주 토요일까지 전체 날짜 배열 생성
@@ -115,8 +138,9 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
       >
         {calendarDays.map((day, idx) => {
           const isCurrentMonth = isSameMonth(day, safeCurrentDate);
-          const isCurrentToday = isToday(day);
-          const isPastDate = startOfDay(day).getTime() < startOfDay(new Date()).getTime();
+          const isCurrentToday = currentTime ? isSameDay(day, currentTime) : false;
+          const todayStart = startOfDay(currentTime || getKstNow());
+          const isPastDate = startOfDay(day).getTime() < todayStart.getTime();
           const dayOfWeek = day.getDay();
 
           // 해당 날짜의 일정 필터링
@@ -127,7 +151,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
 
           return (
             <div
-              key={idx}
+              key={`${idx}-${isCurrentToday ? "today" : "day"}`}
               className={`min-h-[105px] sm:min-h-[135px] p-0.5 sm:p-1.5 border-b border-r last:border-r-0 border-slate-200/80 flex flex-col min-w-0 transition-colors ${
                 (idx + 1) % 7 === 0 ? "border-r-0" : ""
               } ${
@@ -193,7 +217,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                         ) : null}
 
                         <div className="min-w-0 flex-1">
-                          {startTimeStr && (
+                          {item.isLecture && startTimeStr && (
                             <span className="hidden sm:inline font-normal opacity-90 mr-1">
                               {startTimeStr}
                             </span>
@@ -201,13 +225,6 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                           <span className="whitespace-pre-line break-all sm:break-words font-normal line-clamp-2 sm:line-clamp-none">
                             {item.summary || item.organization || "일정"}
                           </span>
-                          {item.isLecture &&
-                            item.lectureTopic &&
-                            !(item.summary || "").includes(item.lectureTopic) && (
-                              <div className="text-[9px] sm:text-[10px] opacity-95 truncate font-medium mt-0.5 bg-black/15 rounded px-1">
-                                주제: {item.lectureTopic}
-                              </div>
-                            )}
                         </div>
                       </div>
                     </div>

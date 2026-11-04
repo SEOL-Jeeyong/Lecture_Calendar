@@ -117,22 +117,14 @@ export const LectureCard: React.FC<LectureCardProps> = ({
           <h3 className="text-base font-extrabold text-slate-900 tracking-tight whitespace-pre-line">
             {item.summary || (item.organization ? `${item.organization} 출강` : "일정")}
           </h3>
-          {item.isLecture && (item.lectureTopic || item.targetAgeOrGrade || item.targetHeadcount) && (
+          {item.isLecture && (item.targetAgeOrGrade || item.targetHeadcount) && (
             <div className="flex flex-wrap items-center gap-1.5 mt-1">
-              {item.lectureTopic && (
-                <div className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-2 py-0.5 rounded-md">
-                  <GraduationCap className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span>강의 주제: {item.lectureTopic}</span>
-                </div>
-              )}
-              {(item.targetAgeOrGrade || item.targetHeadcount) && (
-                <div className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md">
-                  <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>
-                    대상: {[item.targetAgeOrGrade, item.targetHeadcount].filter(Boolean).join(" · ")}
-                  </span>
-                </div>
-              )}
+              <div className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-md">
+                <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  대상: {[item.targetAgeOrGrade, item.targetHeadcount].filter(Boolean).join(" · ")}
+                </span>
+              </div>
             </div>
           )}
         </div>
@@ -196,7 +188,13 @@ export const LectureCard: React.FC<LectureCardProps> = ({
               }`}
             >
               <CreditCard className="w-3.5 h-3.5" />
-              <span>{item.isPaid ? "수납 완료" : "미수납"}</span>
+              <span>
+                {item.isPaid
+                  ? item.paidDate
+                    ? `수납 완료 (${item.paidDate.slice(5).replace("-", "/")})`
+                    : "수납 완료"
+                  : "미수납"}
+              </span>
             </button>
           </div>
 

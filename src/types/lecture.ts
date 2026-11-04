@@ -33,6 +33,7 @@ export interface LectureItem {
   // 상태값
   isCompleted: boolean; // 강의 완료 여부
   isPaid: boolean; // 수납 완료 여부
+  paidDate?: string; // 입금 확인(수납 완료) 날짜 (YYYY-MM-DD)
 
   // 교통 & 출발시간 관련 설정 (30분 전 도착 기준)
   hasTravelEvent?: boolean; // 이동/출발 일정 동시 기록 여부

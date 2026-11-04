@@ -10,6 +10,7 @@ import {
   isValidOrganizationName,
   extractLectureTopic,
   formatStructuredLectureText,
+  parseStructuredLectureSections,
 } from "@/lib/parser";
 import { sanitizeAddressField, isLikelyAddress, resolveShortLocationName, formatTravelSummary, format24HourTime } from "@/lib/traffic";
 import { cleanHtmlToPlainText } from "@/lib/utils";
@@ -211,13 +212,45 @@ export function mapEventToLectureItem(event: any): LectureItem {
         ? ""
         : (parsed.lectureTopic || fallbackParsed.lectureTopic || extractLectureTopic(restoredSummary, rawDescription, finalOrg) || "");
 
+      const structuredFromSaved = parseStructuredLectureSections(parsed.rawDescription || "");
+      const structuredFromGoogle = parseStructuredLectureSections(rawDescription);
+
+      const finalNotes = isTravel
+        ? normalizeTravelNotes(cleanHtmlToPlainText(parsed.notes || fallbackParsed.notes || ""))
+        : structuredFromGoogle?.isStructured && isUpdatedInGoogleDirectly
+          ? structuredFromGoogle.notes
+          : structuredFromSaved?.isStructured
+            ? structuredFromSaved.notes
+            : cleanHtmlToPlainText(
+                mergeNotesWithReparsed(
+                  parsed.notes,
+                  fallbackParsed.notes,
+                  parsed.parking,
+                  parsed.supplies,
+                  finalLectureLoc
+                )
+              );
+
+      const canonicalRawDescription = resolvedIsLecture
+        ? formatStructuredLectureText({
+            organization: finalOrg,
+            orgAddress: finalOrgAddr,
+            contactPerson: finalContactPerson,
+            contactPhone1: finalContactPhone1,
+            contactPhone2: finalContactPhone2,
+            visitLocation: finalVisitLoc,
+            lectureLocation: finalLectureLoc,
+            notes: finalNotes,
+          })
+        : rawDescription;
+
       return {
         id,
         summary: restoredSummary,
         startDateTime,
         endDateTime,
         rawLocation,
-        rawDescription,
+        rawDescription: canonicalRawDescription,
         googleColorId,
         isLecture: resolvedIsLecture,
         manualLectureOverride: parsed.manualLectureOverride !== undefined ? Boolean(parsed.manualLectureOverride) : undefined,
@@ -235,18 +268,10 @@ export function mapEventToLectureItem(event: any): LectureItem {
         fee: finalFee,
         parking: parsed.parking || "",
         supplies: parsed.supplies || "",
-        notes: normalizeTravelNotes(
-          cleanHtmlToPlainText(
-            mergeNotesWithReparsed(
-              parsed.notes,
-              fallbackParsed.notes,
-              parsed.parking,
-              parsed.supplies
-            )
-          )
-        ),
+        notes: finalNotes,
         isCompleted: Boolean(parsed.isCompleted),
         isPaid: Boolean(parsed.isPaid),
+        paidDate: parsed.paidDate || "",
         colorPresetId: isTravel ? "gray-travel" : parsed.colorPresetId,
         hasTravelEvent: parsed.hasTravelEvent !== undefined ? Boolean(parsed.hasTravelEvent) : resolvedIsLecture,
         travelMinutes: parsed.travelMinutes || 45,
@@ -295,13 +320,27 @@ export function mapEventToLectureItem(event: any): LectureItem {
         }
       );
 
+  const autoNotes = normalizeTravelNotes(cleanHtmlToPlainText(autoParsed.notes || ""));
+  const autoStructuredDesc = isLec
+    ? formatStructuredLectureText({
+        organization: autoParsed.organization || "",
+        orgAddress: resolvedOrgAddr,
+        contactPerson: autoParsed.contactPerson || "",
+        contactPhone1: autoPhone1,
+        contactPhone2: autoPhone2,
+        visitLocation: autoParsed.visitLocation || "",
+        lectureLocation: autoParsed.lectureLocation || "",
+        notes: autoNotes,
+      })
+    : rawDescription;
+
   return {
     id,
     summary: isTravel ? canonicalTravelSummary || summary : summary,
     startDateTime,
     endDateTime,
     rawLocation,
-    rawDescription,
+    rawDescription: autoStructuredDesc,
     googleColorId,
     isLecture: isLec,
     isTravelItem: isTravel,
@@ -318,9 +357,10 @@ export function mapEventToLectureItem(event: any): LectureItem {
     fee: isTravel ? 0 : autoParsed.fee || 0,
     parking: autoParsed.parking || "",
     supplies: autoParsed.supplies || "",
-    notes: normalizeTravelNotes(cleanHtmlToPlainText(autoParsed.notes || "")),
+    notes: autoNotes,
     isCompleted: false,
     isPaid: false,
+    paidDate: "",
     colorPresetId: isTravel ? "gray-travel" : undefined,
     hasTravelEvent: isLec,
     travelMinutes: 45,
@@ -356,6 +396,7 @@ export function formatLectureToPrivateProps(item: LectureItem) {
     notes: item.notes,
     isCompleted: item.isCompleted,
     isPaid: item.isPaid,
+    paidDate: item.paidDate || "",
     colorPresetId: item.colorPresetId,
     hasTravelEvent: item.hasTravelEvent,
     travelMinutes: item.travelMinutes,
@@ -381,6 +422,23 @@ export function formatLectureDescription(it: Partial<LectureItem>): string {
 
   if (it.isLecture === false) {
     return (it.rawDescription ?? it.notes ?? "").trim();
+  }
+
+  // rawDescription에 이미 1~7번 구조화 텍스트가 들어있다면 해당 항목들을 우선 반영하여
+  // 강의캘린더의 텍스트와 구글캘린더의 본문이 항목과 줄바꿈까지 100% 일치하도록 보장
+  const structured = parseStructuredLectureSections(it.rawDescription);
+  if (structured && structured.isStructured) {
+    return formatStructuredLectureText({
+      ...it,
+      organization: structured.organization || it.organization || "",
+      orgAddress: structured.orgAddress || it.orgAddress || "",
+      contactPerson: structured.contactPerson || it.contactPerson || "",
+      contactPhone1: structured.contactPhone1 || it.contactPhone1 || "",
+      contactPhone2: structured.contactPhone2 || it.contactPhone2 || "",
+      visitLocation: structured.visitLocation || it.visitLocation || "",
+      lectureLocation: structured.lectureLocation || it.lectureLocation || "",
+      notes: structured.notes,
+    });
   }
 
   return formatStructuredLectureText(it);

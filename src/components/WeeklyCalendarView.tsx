@@ -10,10 +10,10 @@ import {
   eachDayOfInterval,
   format,
   isSameDay,
-  isToday,
   isValid,
 } from "date-fns";
 import { ko } from "date-fns/locale";
+import { getKstNow } from "@/lib/utils";
 import { Car, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Columns3, Grid, Plus } from "lucide-react";
 import {
   format24HourTime,
@@ -203,9 +203,10 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     return () => clearTimeout(t);
   }, [actionNotice]);
 
-  // 드래그 앤 드롭 일정 이동 상태
+  // 드래그 앤 드롭 일정 이동 및 상/하단 길이(시작·종료시간) 조절 상태
   const [dragPreview, setDragPreview] = useState<{
     item: LectureItem;
+    mode: "move" | "resize-top" | "resize-bottom";
     dayIndex: number;
     startIso: string;
     endIso: string;
@@ -215,6 +216,10 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   } | null>(null);
   const dragStateRef = useRef<{
     item: LectureItem;
+    mode: "move" | "resize-top" | "resize-bottom";
+    dayIndex: number;
+    origStartMs: number;
+    origEndMs: number;
     durationMs: number;
     startClientX: number;
     startClientY: number;
@@ -249,15 +254,27 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   // 모바일 가로 폭 모드: 기본값 false(7일 한눈에 좌우 고정), true 선택 시 크게보기(좌우 자유 이동)
   const [mobileWideMode, setMobileWideMode] = useState<boolean>(false);
 
-  // 실시간 현재 시각 상태 (구글 캘린더 스타일 현재 시각 빨간선 표시용)
+  // 실시간 현재 시각 상태 (KST 기준 오늘 요일 강조 및 현재 시각 빨간선 표시용)
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
 
   useEffect(() => {
-    setCurrentTime(new Date());
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 30000); // 30초마다 현재 시각 갱신
-    return () => clearInterval(timer);
+    const updateNow = () => {
+      setCurrentTime(getKstNow());
+    };
+    updateNow();
+    const timer = setInterval(updateNow, 30000); // 30초마다 현재 날짜/시각 갱신
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        updateNow();
+      }
+    };
+    window.addEventListener("focus", updateNow);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", updateNow);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, []);
 
   // 마운트 후 로컬스토리지에 저장된 사용자 선호 설정 복원
@@ -559,18 +576,92 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     };
   }, [mobileWideMode, onPrevWeek, onNextWeek]);
 
-  // 🖱️/📱 마우스 및 터치 좌표 기반 드래그&드랍 목표 시간/요일 계산 헬퍼
+  // 🖱️/📱 마우스 및 터치 좌표 기반 드래그 이동 & 상/하단 시간 길이(duration) 조절 계산 헬퍼
   const computeDropTarget = (
     clientX: number,
     clientY: number,
     item: LectureItem,
     durationMs: number,
-    grabOffsetY: number
+    grabOffsetY: number,
+    mode: "move" | "resize-top" | "resize-bottom" = "move",
+    fixedDayIndex: number = 0,
+    origStartMs: number = 0,
+    origEndMs: number = 0
   ) => {
     const gridEl = timetableGridRef.current;
     if (!gridEl) return null;
     const dayColEls = gridEl.querySelectorAll<HTMLElement>("[data-day-col]");
     if (dayColEls.length === 0) return null;
+
+    const headerOffset = collapseDawn ? 28 : 0;
+    const offsetHours = collapseDawn ? 6 : 0;
+    const currentH = hourHeightRef.current;
+
+    // 상단/하단 리사이즈(일정 길이 조정) 모드인 경우
+    if (mode === "resize-top" || mode === "resize-bottom") {
+      const safeDayIdx = Math.max(0, Math.min(weekDays.length - 1, fixedDayIndex));
+      const targetColEl = dayColEls[safeDayIdx] || dayColEls[0];
+      const colTop = targetColEl.getBoundingClientRect().top;
+      const targetDay = weekDays[safeDayIdx];
+
+      const relY = clientY - colTop - headerOffset;
+      const rawHours = offsetHours + relY / currentH;
+      // 10분 단위로 정밀 스냅 (예: 09:00, 09:10, 09:20, 09:30, 09:40, 09:50)
+      const totalRawMins = Math.round((rawHours * 60) / 10) * 10;
+      const minAllowedMins = offsetHours * 60;
+      const maxAllowedMins = 24 * 60;
+      const clampedMins = Math.max(minAllowedMins, Math.min(maxAllowedMins, totalRawMins));
+
+      const snapHour = Math.floor(clampedMins / 60);
+      const snapMin = clampedMins % 60;
+
+      const pointerDate = new Date(
+        targetDay.getFullYear(),
+        targetDay.getMonth(),
+        targetDay.getDate(),
+        snapHour,
+        snapMin,
+        0,
+        0
+      );
+
+      let newStart: Date;
+      let newEnd: Date;
+      const minDurationMs = 15 * 60 * 1000; // 최소 15분 보장
+
+      if (mode === "resize-top") {
+        newEnd = new Date(origEndMs);
+        const maxStartMs = origEndMs - minDurationMs;
+        newStart = new Date(Math.min(pointerDate.getTime(), maxStartMs));
+      } else {
+        newStart = new Date(origStartMs);
+        const minEndMs = origStartMs + minDurationMs;
+        newEnd = new Date(Math.max(pointerDate.getTime(), minEndMs));
+      }
+
+      const startHoursDecimal = newStart.getHours() + newStart.getMinutes() / 60;
+      const effectiveStartHours = collapseDawn
+        ? Math.max(0, startHoursDecimal - 6)
+        : startHoursDecimal;
+      const top = headerOffset + effectiveStartHours * currentH;
+      const newDurationHours = Math.max(
+        0.25,
+        (newEnd.getTime() - newStart.getTime()) / (1000 * 60 * 60)
+      );
+      const height = Math.max(newDurationHours * currentH, 24);
+      const timeLabel = `${format(newStart, "HH:mm")}~${format(newEnd, "HH:mm")}`;
+
+      return {
+        item,
+        mode,
+        dayIndex: safeDayIdx,
+        startIso: newStart.toISOString(),
+        endIso: newEnd.toISOString(),
+        top,
+        height,
+        timeLabel,
+      };
+    }
 
     let matchedDayIndex = -1;
     let targetColRect: DOMRect | null = null;
@@ -597,9 +688,6 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     if (matchedDayIndex < 0 || matchedDayIndex >= weekDays.length || !targetColRect) return null;
 
     const colTop = (targetColRect as DOMRect).top;
-    const headerOffset = collapseDawn ? 28 : 0;
-    const offsetHours = collapseDawn ? 6 : 0;
-    const currentH = hourHeightRef.current;
 
     const relY = clientY - colTop - headerOffset - grabOffsetY;
     const rawHours = offsetHours + relY / currentH;
@@ -628,6 +716,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
 
     return {
       item,
+      mode: "move" as const,
       dayIndex: matchedDayIndex,
       startIso: newStart.toISOString(),
       endIso: newEnd.toISOString(),
@@ -637,15 +726,19 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     };
   };
 
-  // 마우스/터치 드래그 이동 및 드롭 글로벌 이벤트 처리
+  // 마우스/터치 드래그 이동 및 상/하단 시간 길이 조정 글로벌 이벤트 처리
   useEffect(() => {
     const handleWindowMouseMove = (e: MouseEvent) => {
       const ds = dragStateRef.current;
       if (!ds) return;
       const dist = Math.hypot(e.clientX - ds.startClientX, e.clientY - ds.startClientY);
-      if (!ds.activated && dist > 6) {
+      const threshold = ds.mode === "move" ? 6 : 3;
+      if (!ds.activated && dist > threshold) {
         ds.activated = true;
         setSelectedSlot(null);
+        if (ds.mode !== "move") {
+          document.body.style.cursor = "ns-resize";
+        }
       }
       if (ds.activated) {
         const preview = computeDropTarget(
@@ -653,7 +746,11 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
           e.clientY,
           ds.item,
           ds.durationMs,
-          ds.grabOffsetY
+          ds.grabOffsetY,
+          ds.mode,
+          ds.dayIndex,
+          ds.origStartMs,
+          ds.origEndMs
         );
         if (preview) {
           setDragPreview(preview);
@@ -665,6 +762,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       const ds = dragStateRef.current;
       if (!ds) return;
       dragStateRef.current = null;
+      document.body.style.cursor = "";
       if (ds.activated) {
         suppressClickRef.current = true;
         setTimeout(() => {
@@ -672,11 +770,19 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         }, 150);
         setDragPreview((currentPreview) => {
           if (currentPreview && onMoveLecture) {
-            const origStart = parseSafeDate(ds.item.startDateTime)?.getTime() || 0;
+            const origStart = ds.origStartMs || parseSafeDate(ds.item.startDateTime)?.getTime() || 0;
+            const origEnd = ds.origEndMs || parseSafeDate(ds.item.endDateTime)?.getTime() || 0;
             const nextStart = parseSafeDate(currentPreview.startIso)?.getTime() || 0;
-            if (Math.abs(origStart - nextStart) >= 60 * 1000) {
+            const nextEnd = parseSafeDate(currentPreview.endIso)?.getTime() || 0;
+            if (
+              Math.abs(origStart - nextStart) >= 60 * 1000 ||
+              Math.abs(origEnd - nextEnd) >= 60 * 1000
+            ) {
               onMoveLecture(ds.item, currentPreview.startIso, currentPreview.endIso);
-              showActionNotice(`'${(ds.item.summary || "일정").replace(/\n+/g, " ")}' 이동됨 (${currentPreview.timeLabel})`);
+              const actionText = ds.mode === "move" ? "이동됨" : "시간 조정됨";
+              showActionNotice(
+                `'${(ds.item.summary || "일정").replace(/\n+/g, " ")}' ${actionText} (${currentPreview.timeLabel})`
+              );
             }
           }
           return null;
@@ -700,14 +806,18 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         }
         return;
       }
-      // 드래그 활성화 상태에서는 화면 스크롤을 막고 일정을 이동
+      // 드래그 활성화 상태에서는 화면 스크롤을 막고 일정을 이동/리사이즈
       e.preventDefault();
       const preview = computeDropTarget(
         t.clientX,
         t.clientY,
         ds.item,
         ds.durationMs,
-        ds.grabOffsetY
+        ds.grabOffsetY,
+        ds.mode,
+        ds.dayIndex,
+        ds.origStartMs,
+        ds.origEndMs
       );
       if (preview) {
         setDragPreview(preview);
@@ -722,6 +832,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       const ds = dragStateRef.current;
       if (!ds) return;
       dragStateRef.current = null;
+      document.body.style.cursor = "";
       if (ds.activated) {
         suppressClickRef.current = true;
         setTimeout(() => {
@@ -729,11 +840,19 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         }, 250);
         setDragPreview((currentPreview) => {
           if (currentPreview && onMoveLecture) {
-            const origStart = parseSafeDate(ds.item.startDateTime)?.getTime() || 0;
+            const origStart = ds.origStartMs || parseSafeDate(ds.item.startDateTime)?.getTime() || 0;
+            const origEnd = ds.origEndMs || parseSafeDate(ds.item.endDateTime)?.getTime() || 0;
             const nextStart = parseSafeDate(currentPreview.startIso)?.getTime() || 0;
-            if (Math.abs(origStart - nextStart) >= 60 * 1000) {
+            const nextEnd = parseSafeDate(currentPreview.endIso)?.getTime() || 0;
+            if (
+              Math.abs(origStart - nextStart) >= 60 * 1000 ||
+              Math.abs(origEnd - nextEnd) >= 60 * 1000
+            ) {
               onMoveLecture(ds.item, currentPreview.startIso, currentPreview.endIso);
-              showActionNotice(`'${(ds.item.summary || "일정").replace(/\n+/g, " ")}' 이동됨 (${currentPreview.timeLabel})`);
+              const actionText = ds.mode === "move" ? "이동됨" : "시간 조정됨";
+              showActionNotice(
+                `'${(ds.item.summary || "일정").replace(/\n+/g, " ")}' ${actionText} (${currentPreview.timeLabel})`
+              );
             }
           }
           return null;
@@ -756,21 +875,56 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     };
   }, [weekDays, collapseDawn, onMoveLecture]);
 
+  const handleEventResizeMouseDown = (
+    e: React.MouseEvent<HTMLDivElement>,
+    item: LectureItem,
+    dayIndex: number,
+    mode: "resize-top" | "resize-bottom"
+  ) => {
+    if (e.button !== 0 || !onMoveLecture) return;
+    e.stopPropagation();
+    const sDate = parseSafeDate(item.startDateTime) || new Date();
+    const eDate = parseSafeDate(item.endDateTime) || new Date(sDate.getTime() + 60 * 60 * 1000);
+    const origStartMs = sDate.getTime();
+    const origEndMs = Math.max(origStartMs + 15 * 60 * 1000, eDate.getTime());
+    const durationMs = origEndMs - origStartMs;
+
+    dragStateRef.current = {
+      item,
+      mode,
+      dayIndex,
+      origStartMs,
+      origEndMs,
+      durationMs,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      grabOffsetY: 0,
+      activated: false,
+    };
+  };
+
   const handleEventMouseDown = (
     e: React.MouseEvent<HTMLDivElement>,
     item: LectureItem,
-    isTravelBlock: boolean
+    isTravelBlock: boolean,
+    dayIndex: number
   ) => {
     if (e.button !== 0 || isTravelBlock || !onMoveLecture) return;
     e.stopPropagation();
     const sDate = parseSafeDate(item.startDateTime) || new Date();
     const eDate = parseSafeDate(item.endDateTime) || new Date(sDate.getTime() + 60 * 60 * 1000);
-    const durationMs = Math.max(30 * 60 * 1000, eDate.getTime() - sDate.getTime());
+    const origStartMs = sDate.getTime();
+    const origEndMs = Math.max(origStartMs + 30 * 60 * 1000, eDate.getTime());
+    const durationMs = origEndMs - origStartMs;
     const blockRect = e.currentTarget.getBoundingClientRect();
     const grabOffsetY = Math.max(0, Math.min(blockRect.height - 8, e.clientY - blockRect.top));
 
     dragStateRef.current = {
       item,
+      mode: "move",
+      dayIndex,
+      origStartMs,
+      origEndMs,
       durationMs,
       startClientX: e.clientX,
       startClientY: e.clientY,
@@ -782,18 +936,25 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   const handleEventTouchStart = (
     e: React.TouchEvent<HTMLDivElement>,
     item: LectureItem,
-    isTravelBlock: boolean
+    isTravelBlock: boolean,
+    dayIndex: number
   ) => {
     if (e.touches.length !== 1 || isTravelBlock || !onMoveLecture) return;
     const t = e.touches[0];
     const sDate = parseSafeDate(item.startDateTime) || new Date();
     const eDate = parseSafeDate(item.endDateTime) || new Date(sDate.getTime() + 60 * 60 * 1000);
-    const durationMs = Math.max(30 * 60 * 1000, eDate.getTime() - sDate.getTime());
+    const origStartMs = sDate.getTime();
+    const origEndMs = Math.max(origStartMs + 30 * 60 * 1000, eDate.getTime());
+    const durationMs = origEndMs - origStartMs;
     const blockRect = e.currentTarget.getBoundingClientRect();
     const grabOffsetY = Math.max(0, Math.min(blockRect.height - 8, t.clientY - blockRect.top));
 
     dragStateRef.current = {
       item,
+      mode: "move",
+      dayIndex,
+      origStartMs,
+      origEndMs,
       durationMs,
       startClientX: t.clientX,
       startClientY: t.clientY,
@@ -816,7 +977,11 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
           dragStateRef.current.startClientY,
           item,
           durationMs,
-          grabOffsetY
+          grabOffsetY,
+          "move",
+          dayIndex,
+          origStartMs,
+          origEndMs
         );
         if (preview) {
           setDragPreview(preview);
@@ -841,13 +1006,13 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
 
   // 모바일 크게보기(좌우이동) 모드일 때 오늘 요일이 화면 중앙에 오도록 자동 가로 스크롤
   useEffect(() => {
-    if (!mobileWideMode || !scrollContainerRef.current) return;
-    const todayIdx = weekDays.findIndex((d) => isToday(d));
+    if (!mobileWideMode || !scrollContainerRef.current || !currentTime) return;
+    const todayIdx = weekDays.findIndex((d) => isSameDay(d, currentTime));
     if (todayIdx > 1) {
       const targetLeft = Math.max(0, (todayIdx - 1) * 95);
       scrollContainerRef.current.scrollTo({ left: targetLeft, behavior: "smooth" });
     }
-  }, [mobileWideMode, weekDays]);
+  }, [mobileWideMode, weekDays, currentTime]);
 
   // 유효한 일정만 거르고, 종일 일정과 시간 지정 일정 분리 (지난 강의 출발 일정 실시간 렌더링 배제)
   const { allDayEvents, timedEvents } = useMemo(() => {
@@ -1125,13 +1290,13 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                 </div>
 
                 {weekDays.map((day, idx) => {
-                  const isCurrentToday = isToday(day);
+                  const isCurrentToday = currentTime ? isSameDay(day, currentTime) : false;
                   const dayName = format(day, "E", { locale: ko });
                   const dayNumber = format(day, "d");
 
                   return (
                     <div
-                      key={idx}
+                      key={`${idx}-${isCurrentToday ? "today" : "day"}`}
                       className={`py-1.5 sm:py-2 px-0.5 sm:px-1 text-center border-r border-slate-200 flex items-center justify-center min-w-0 ${
                         isCurrentToday ? "bg-blue-50/70" : ""
                       }`}
@@ -1212,9 +1377,6 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                             className="px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md font-normal text-[10px] sm:text-[11px] truncate cursor-pointer shadow-xs hover:brightness-105 transition-all"
                           >
                             {ev.summary}
-                            {ev.isLecture && ev.lectureTopic && ev.lectureTopic !== ev.summary
-                              ? ` (${ev.lectureTopic})`
-                              : ""}
                           </div>
                         );
                       })}
@@ -1277,8 +1439,8 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
 
             {/* 7개 요일 타임 슬롯 열 */}
             {weekDays.map((day, dayIndex) => {
-              const isCurrentToday = isToday(day);
-              const todayStart = startOfDay(currentTime || new Date());
+              const isCurrentToday = currentTime ? isSameDay(day, currentTime) : false;
+              const todayStart = startOfDay(currentTime || getKstNow());
               const isPastDate = startOfDay(day).getTime() < todayStart.getTime();
               const dayEvents = timedEvents.filter((item) => {
                 const d = parseSafeDate(item.startDateTime);
@@ -1424,8 +1586,8 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                     return (
                       <div
                         key={item.id}
-                        onMouseDown={(e) => handleEventMouseDown(e, item, isTravelBlock)}
-                        onTouchStart={(e) => handleEventTouchStart(e, item, isTravelBlock)}
+                        onMouseDown={(e) => handleEventMouseDown(e, item, isTravelBlock, dayIndex)}
+                        onTouchStart={(e) => handleEventTouchStart(e, item, isTravelBlock, dayIndex)}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (suppressClickRef.current) return;
@@ -1453,15 +1615,41 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                           color: colors.text,
                           borderColor: colors.border,
                         }}
-                        className={`absolute rounded-lg sm:rounded-xl cursor-grab active:cursor-grabbing shadow-sm hover:shadow-lg transition-shadow select-none overflow-hidden z-10 hover:z-30 border ${
+                        className={`group/ev absolute rounded-lg sm:rounded-xl cursor-grab active:cursor-grabbing shadow-sm hover:shadow-lg transition-shadow select-none overflow-hidden z-10 hover:z-30 border ${
                           isBeingDragged ? "opacity-45 ring-2 ring-indigo-400" : ""
                         } ${
                           isTravelBlock
                             ? "px-1 sm:px-2 py-1 border-dashed opacity-95 ring-1 ring-slate-400 flex flex-col justify-start gap-0.5 min-h-[48px] cursor-pointer"
                             : "p-1 sm:p-2"
                         }`}
-                        title={`${item.summary}${item.lectureTopic ? ` [주제: ${item.lectureTopic}]` : ""} (${startTimeFormatted} ~ ${endTimeFullFormatted}) · 우클릭: 강의 ON/OFF · 드래그: 일정 이동`}
+                        title={`${item.summary} (${startTimeFormatted} ~ ${endTimeFullFormatted}) · 우클릭: 강의 ON/OFF · 드래그: 이동 · 상하단 가장자리 드래그: 시작/종료시간 조정`}
                       >
+                        {/* ↕ 상단 시작시간 조절 핸들 (마우스 오버 시 위아래 화살표 커서 표시 및 드래그로 시작시간 조정) */}
+                        {!isTravelBlock && onMoveLecture && (
+                          <div
+                            onMouseDown={(e) =>
+                              handleEventResizeMouseDown(e, item, dayIndex, "resize-top")
+                            }
+                            title="상단 가장자리 위아래 드래그: 시작 시간 조정"
+                            className="absolute top-0 left-0 right-0 h-2.5 cursor-ns-resize z-30 flex items-start justify-center group/tophandle"
+                          >
+                            <div className="w-7 h-1 rounded-full bg-white/75 opacity-0 group-hover/ev:opacity-80 group-hover/tophandle:!opacity-100 mt-0.5 transition-opacity shadow-2xs" />
+                          </div>
+                        )}
+
+                        {/* ↕ 하단 종료시간 조절 핸들 (마우스 오버 시 위아래 화살표 커서 표시 및 드래그로 종료시간 조정) */}
+                        {!isTravelBlock && onMoveLecture && (
+                          <div
+                            onMouseDown={(e) =>
+                              handleEventResizeMouseDown(e, item, dayIndex, "resize-bottom")
+                            }
+                            title="하단 가장자리 위아래 드래그: 종료 시간 조정"
+                            className="absolute bottom-0 left-0 right-0 h-2.5 cursor-ns-resize z-30 flex items-end justify-center group/bottomhandle"
+                          >
+                            <div className="w-7 h-1 rounded-full bg-white/75 opacity-0 group-hover/ev:opacity-80 group-hover/bottomhandle:!opacity-100 mb-0.5 transition-opacity shadow-2xs" />
+                          </div>
+                        )}
+
                         {isTravelBlock ? (
                           <>
                             {/* 1줄: (자동차아이콘) */}
@@ -1494,33 +1682,17 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                               </span>
                             </div>
 
-                            {/* 강의 주제 표시 */}
-                            {item.isLecture &&
-                              item.lectureTopic &&
-                              !(item.summary || "").includes(item.lectureTopic) && (
-                                <div
-                                  className={`truncate font-medium opacity-95 bg-black/15 rounded px-1 py-0.2 mb-0.5 ${
-                                    isMultiColumn ? "text-[8.5px] sm:text-[9.5px]" : "text-[9px] sm:text-[10.5px]"
-                                  }`}
-                                >
-                                  주제: {item.lectureTopic}
-                                </div>
-                              )}
-
-                            <div
-                              className={`opacity-95 truncate flex items-center gap-0.5 sm:gap-1 font-normal ${
-                                isMultiColumn ? "text-[9px] sm:text-[10px]" : "text-[9.5px] sm:text-[11px]"
-                              }`}
-                            >
-                              <Clock className="hidden sm:block w-3 h-3 shrink-0 opacity-80" />
-                              <span>
-                                {startTimeFormatted}~{endTimeFormatted}
-                              </span>
-                            </div>
-
-                            {posEvent.height > 50 && (
-                              <div className="text-[9px] sm:text-[10px] opacity-85 truncate mt-0.5 font-normal">
-                                {item.lectureLocation || item.visitLocation || item.orgAddress || ""}
+                            {/* 시간 표시는 강의ON(isLecture === true) 상태의 일정에만 표시 */}
+                            {item.isLecture && (
+                              <div
+                                className={`opacity-95 truncate flex items-center gap-0.5 sm:gap-1 font-normal ${
+                                  isMultiColumn ? "text-[9px] sm:text-[10px]" : "text-[9.5px] sm:text-[11px]"
+                                }`}
+                              >
+                                <Clock className="hidden sm:block w-3 h-3 shrink-0 opacity-80" />
+                                <span>
+                                  {startTimeFormatted}~{endTimeFormatted}
+                                </span>
                               </div>
                             )}
                           </>

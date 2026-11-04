@@ -71,7 +71,7 @@ import {
   checkIfExcludedNonLectureEvent,
   isEligibleLectureColor,
 } from "@/lib/lectureClassifier";
-import { cleanHtmlToPlainText } from "@/lib/utils";
+import { cleanHtmlToPlainText, getKstDateString } from "@/lib/utils";
 import { ArrivalBufferModal } from "@/components/ArrivalBufferModal";
 
 interface LectureDetailModalProps {
@@ -478,17 +478,35 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             ? false
             : evaluatedModalIsLec;
 
-      const finalVisitLoc = item.visitLocation || autoReparsed.visitLocation || "";
-      const cleanedMergedNotes = cleanHtmlToPlainText(mergedNotes);
+      const existingStructured = parseStructuredLectureSections(initialRawDescription);
+      const finalVisitLoc =
+        (existingStructured?.isStructured ? existingStructured.visitLocation : "") ||
+        item.visitLocation ||
+        autoReparsed.visitLocation ||
+        "";
+      const cleanedMergedNotes = existingStructured?.isStructured
+        ? existingStructured.notes
+        : cleanHtmlToPlainText(mergedNotes);
       const structuredInitialDesc = resolvedModalIsLec
         ? formatStructuredLectureText({
-            organization: validOrg,
-            orgAddress: finalInitialOrgAddr,
-            contactPerson: resolvedContactPerson,
-            contactPhone1: resolvedPhone1,
-            contactPhone2: resolvedPhone2,
+            organization:
+              (existingStructured?.isStructured ? existingStructured.organization : "") || validOrg,
+            orgAddress:
+              (existingStructured?.isStructured ? existingStructured.orgAddress : "") ||
+              finalInitialOrgAddr,
+            contactPerson:
+              (existingStructured?.isStructured ? existingStructured.contactPerson : "") ||
+              resolvedContactPerson,
+            contactPhone1:
+              (existingStructured?.isStructured ? existingStructured.contactPhone1 : "") ||
+              resolvedPhone1,
+            contactPhone2:
+              (existingStructured?.isStructured ? existingStructured.contactPhone2 : "") ||
+              resolvedPhone2,
             visitLocation: finalVisitLoc,
-            lectureLocation: resolvedLectureLocation,
+            lectureLocation:
+              (existingStructured?.isStructured ? existingStructured.lectureLocation : "") ||
+              resolvedLectureLocation,
             notes: cleanedMergedNotes,
           })
         : initialRawDescription || cleanedMergedNotes;
@@ -1319,12 +1337,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             </div>
           )}
 
-          {/* 상태 스위치 배너 (강의 일정일 때만 표시: 강의 완료 & 수납 완료 + 강사료 통합) */}
+          {/* 상태 스위치 배너 (강의 일정일 때만 표시: 강의 완료 & 수납 완료 + 입금일 + 강사료 통합) */}
           {formData.isLecture && (
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-2 flex flex-col sm:flex-row items-stretch gap-2">
               <div
                 onClick={() => handleChange("isCompleted", !formData.isCompleted)}
-                className={`flex items-center justify-between px-3 py-2 rounded-lg border cursor-pointer select-none transition-all ${
+                className={`sm:w-36 shrink-0 flex items-center justify-between px-3 py-2 rounded-lg border cursor-pointer select-none transition-all ${
                   formData.isCompleted
                     ? "bg-blue-600 text-white border-blue-600 shadow-sm"
                     : "bg-white text-slate-700 border-slate-200"
@@ -1332,61 +1350,110 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               >
                 <div className="flex items-center space-x-2">
                   {formData.isCompleted ? (
-                    <CheckCircle2 className="w-4 h-4 text-white" />
+                    <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
                   ) : (
-                    <Circle className="w-4 h-4 text-slate-400" />
+                    <Circle className="w-4 h-4 text-slate-400 shrink-0" />
                   )}
-                  <div className="font-bold text-xs">
+                  <div className="font-bold text-xs whitespace-nowrap">
                     {formData.isCompleted ? "강의 완료됨" : "강의 미완료"}
                   </div>
                 </div>
               </div>
 
               <div
-                onClick={() => handleChange("isPaid", !formData.isPaid)}
-                className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border cursor-pointer select-none transition-all ${
+                onClick={() => {
+                  const nextIsPaid = !formData.isPaid;
+                  const todayStr = getKstDateString();
+                  setFormData((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          isPaid: nextIsPaid,
+                          paidDate: nextIsPaid ? prev.paidDate || todayStr : "",
+                        }
+                      : null
+                  );
+                }}
+                className={`flex-1 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg border cursor-pointer select-none transition-all ${
                   formData.isPaid
                     ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                     : "bg-white text-rose-700 border-rose-200"
                 }`}
               >
                 <div className="flex items-center space-x-1.5 shrink-0">
-                  <CreditCard className="w-4 h-4" />
-                  <div className="font-bold text-xs">
+                  <CreditCard className="w-4 h-4 shrink-0" />
+                  <div className="font-bold text-xs whitespace-nowrap">
                     {formData.isPaid ? "수납 완료" : "미수납"}
                   </div>
                 </div>
 
-                {/* 강사료 통합 영역 (클릭 시 수납 토글 방지) */}
+                {/* 입금 날짜 및 강사료 통합 영역 (클릭 시 수납 토글 방지) */}
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="flex items-center space-x-1.5 cursor-default min-w-0"
+                  className="flex flex-wrap items-center gap-2 cursor-default min-w-0"
                 >
-                  <label
-                    className={`flex items-center space-x-0.5 font-bold text-xs shrink-0 ${
-                      formData.isPaid ? "text-emerald-50" : "text-slate-700"
-                    }`}
-                  >
-                    <DollarSign
-                      className={`w-3.5 h-3.5 ${
-                        formData.isPaid ? "text-emerald-200" : "text-emerald-600"
+                  {/* 입금일 기록 입력창 */}
+                  <div className="flex items-center space-x-1">
+                    <label
+                      className={`flex items-center space-x-0.5 font-bold text-xs shrink-0 ${
+                        formData.isPaid ? "text-emerald-50" : "text-slate-600"
                       }`}
-                    />
-                    <span>강사료</span>
-                  </label>
-                  <div className="relative w-28 sm:w-32">
+                    >
+                      <CalendarCheck
+                        className={`w-3.5 h-3.5 ${
+                          formData.isPaid ? "text-emerald-200" : "text-slate-500"
+                        }`}
+                      />
+                      <span>입금일</span>
+                    </label>
                     <input
-                      type="number"
-                      value={formData.fee || ""}
-                      onChange={(e) =>
-                        handleChange("fee", parseInt(e.target.value, 10) || 0)
-                      }
-                      placeholder="0"
-                      className="w-full px-2.5 py-1 border border-slate-300 rounded-md text-xs bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none pr-6 font-bold text-slate-800"
+                      type="date"
+                      value={formData.paidDate || ""}
+                      onChange={(e) => {
+                        const newPaidDate = e.target.value;
+                        setFormData((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                paidDate: newPaidDate,
+                                isPaid: newPaidDate ? true : prev.isPaid,
+                              }
+                            : null
+                        );
+                      }}
+                      title="입금된 날짜를 선택하세요 (날짜 선택 시 수납 완료로 자동 전환)"
+                      className="w-[122px] px-2 py-1 border border-slate-300 rounded-md text-xs bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold text-slate-800"
                     />
-                    <span className="absolute right-2 top-1 text-xs font-semibold text-slate-400">
-                      원
-                    </span>
+                  </div>
+
+                  {/* 강사료 입력창 */}
+                  <div className="flex items-center space-x-1">
+                    <label
+                      className={`flex items-center space-x-0.5 font-bold text-xs shrink-0 ${
+                        formData.isPaid ? "text-emerald-50" : "text-slate-700"
+                      }`}
+                    >
+                      <DollarSign
+                        className={`w-3.5 h-3.5 ${
+                          formData.isPaid ? "text-emerald-200" : "text-emerald-600"
+                        }`}
+                      />
+                      <span>강사료</span>
+                    </label>
+                    <div className="relative w-24 sm:w-28">
+                      <input
+                        type="number"
+                        value={formData.fee || ""}
+                        onChange={(e) =>
+                          handleChange("fee", parseInt(e.target.value, 10) || 0)
+                        }
+                        placeholder="0"
+                        className="w-full px-2 py-1 border border-slate-300 rounded-md text-xs bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none pr-5 font-bold text-slate-800"
+                      />
+                      <span className="absolute right-1.5 top-1 text-xs font-semibold text-slate-400">
+                        원
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1395,23 +1462,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
           {/* 항목 칸막이를 없애고 1~7번 번호와 줄바꿈 텍스트로 구글 캘린더와 동일하게 기록하는 통합 영역 */}
           <div className="space-y-2.5">
-            {/* 강의 일정일 때 강의 주제 표시 */}
-            {formData.isLecture && (
-              <div>
-                <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
-                  <GraduationCap className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>강의 주제</span>
-                </label>
-                <input
-                  type="text"
-                  value={formData.lectureTopic || ""}
-                  onChange={(e) => handleChange("lectureTopic", e.target.value)}
-                  placeholder="제목/설명에서 강의 주제가 자동 인식되며 직접 수정할 수 있습니다"
-                  className="w-full px-3 py-1.5 border border-indigo-200 bg-indigo-50/40 focus:bg-white rounded-lg text-xs font-semibold text-indigo-900 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                />
-              </div>
-            )}
-
             {/* 단일 통합 텍스트창 (1. 기관명 ~ 7. 참고사항 번호와 줄바꿈 형식, 내용이 없어도 번호 유지) */}
             <div>
               <div className="flex items-center justify-between mb-1">

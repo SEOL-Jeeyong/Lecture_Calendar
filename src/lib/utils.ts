@@ -52,6 +52,35 @@ export function formatDateTimeRange(startIso: string, endIso: string): string {
 }
 
 /**
+ * 실행 환경(PC/스마트폰 브라우저, 클라우드 서버 등)의 타임존과 무관하게
+ * 항상 한국 표준시(KST, GMT+9) 기준의 현재 연·월·일·시·분·초를 가진 Date 객체 반환
+ */
+export function getKstNow(baseDate: Date = new Date()): Date {
+  const kstMs = baseDate.getTime() + 9 * 60 * 60 * 1000;
+  const kst = new Date(kstMs);
+  return new Date(
+    kst.getUTCFullYear(),
+    kst.getUTCMonth(),
+    kst.getUTCDate(),
+    kst.getUTCHours(),
+    kst.getUTCMinutes(),
+    kst.getUTCSeconds(),
+    kst.getUTCMilliseconds()
+  );
+}
+
+/**
+ * 한국 표준시(KST, GMT+9) 기준 오늘 날짜 문자열(YYYY-MM-DD) 반환
+ */
+export function getKstDateString(baseDate: Date = new Date()): string {
+  const d = getKstNow(baseDate);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * 날짜 문자열 YYYY-MM 포맷 반환
  */
 export function getYearMonthString(date: Date): string {
