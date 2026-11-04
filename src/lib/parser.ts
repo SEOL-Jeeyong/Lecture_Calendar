@@ -1,6 +1,6 @@
-// 한국어 텍스트 기반 11개 강의 상세 항목 추출 파서
+// 한국어 텍스트 기반 핵심 강의 정보 추출 파서 (docs/2. 강의일정의_핵심정보_추출방법.txt 기준)
 
-import { LectureItem } from "@/types/lecture";
+import { LectureItem, ExtractedLectureCoreInfo } from "@/types/lecture";
 import {
   sanitizeAddressField,
   isLikelyAddress,
@@ -92,7 +92,7 @@ export function cleanLectureRoomField(raw?: string): string {
 
   // (2) 실내 명칭 정규식 (층, 관/동, 본교/캠퍼스, 교실, 특정 실, 학년/반 등)
   const roomPattern =
-    /((?:본교|당교|분교|캠퍼스|본관|신관|별관|후관|동관|서관|[가-힣]{1,6}관)?\s*(?:\d+층|\d+\s*[fF]|지하\s*\d+층|지상\s*\d+층)?\s*(?:\d+학년\s*\d+반(?:\s*교실)?|\d+학년\s*교실|\d+반(?:\s*교실)?|\d{3,4}호(?:\s*실)?|시청각실|교실|과학실|음악실|미술실|도서실|도서관|방송실|컴퓨터실|어학실|전산실|체육관|대강당|소강당|강당|세미나실|회의실|다목적실|스마트교실|돌봄교실|모둠학습실|진로활동실|홈베이스|동아리실|보건실|상담실|Wee클래스|위클래스|꿈담터|체력단련실|급식실|연수실|강의실|실습실|학습실))/i;
+    /((?:본교|당교|분교|캠퍼스|본관|신관|별관|후관|동관|서관|[가-힣]{1,6}관)?\s*(?:\d+층|\d+\s*[fF]|지하\s*\d+층|지상\s*\d+층)?\s*(?:각\s*(?:반|학급)\s*교실|각\s*교실|\d+학년\s*\d+반(?:\s*교실)?|\d+학년\s*교실|\d+반(?:\s*교실)?|\d{3,4}호(?:\s*실)?|시청각실|교실|과학실|음악실|미술실|도서실|도서관|방송실|컴퓨터실|어학실|전산실|체육관|대강당|소강당|강당|세미나실|회의실|다목적실|스마트교실|돌봄교실|모둠학습실|진로활동실|진로실|홈베이스|동아리실|보건실|상담실|Wee클래스|위클래스|꿈담터|체력단련실|급식실|연수실|강의실|실습실|학습실|멀티미디어실|예절실|무용실|창의실|발명실|메이커스페이스))/i;
 
   const roomMatch = withoutAddress.match(roomPattern) || text.match(roomPattern);
   if (roomMatch && roomMatch[1]) {
@@ -108,10 +108,13 @@ export function cleanLectureRoomField(raw?: string): string {
 
   // (3) 실내 장소 필수 키워드가 반드시 포함되어 있을 때만 추가 확인 (단독 F 등 알파벳 1글자 오인 방지)
   const indoorKeywords =
-    /(?:\b\d+\s*[fF]\b|\b[bB]\d+\s*[fF]?\b|\d+층|지하\s*\d+층|지상\s*\d+층|본관|신관|별관|후관|호실|\b\d+호\b|교실|시청각실|과학실|음악실|미술실|도서실|방송실|컴퓨터실|어학실|전산실|체육관|강당|세미나실|회의실|다목적실|스마트교실|돌봄교실|모둠학습실|동아리실|보건실|상담실|클래스|연수실|강의실|실습실|학습실)/i;
+    /(?:\b\d+\s*[fF]\b|\b[bB]\d+\s*[fF]?\b|\d+층|지하\s*\d+층|지상\s*\d+층|본관|신관|별관|후관|호실|\b\d+호\b|교실|시청각실|과학실|음악실|미술실|도서실|방송실|컴퓨터실|어학실|전산실|체육관|강당|세미나실|회의실|다목적실|스마트교실|돌봄교실|모둠학습실|동아리실|보건실|상담실|클래스|연수실|강의실|실습실|학습실|멀티미디어실)/i;
 
   if (withoutAddress && indoorKeywords.test(withoutAddress)) {
-    const cleanedTail = withoutAddress.replace(/[()]/g, "").trim();
+    // 슬래시(/)나 파이프(|)로 여러 정보가 한 줄에 섞여 있는 경우 실내 키워드가 포함된 조각만 추출
+    const segments = withoutAddress.split(/\s*(?:\/|\||｜|¦)\s*/).map((s) => s.trim()).filter(Boolean);
+    const matchingSeg = segments.find((seg) => indoorKeywords.test(seg)) || withoutAddress;
+    const cleanedTail = matchingSeg.replace(/[()]/g, "").trim();
     if (
       cleanedTail &&
       !/^(시|군|구|읍|면|동|로|길|번지)$/.test(cleanedTail) &&
@@ -136,6 +139,7 @@ export const INVALID_ORG_NAMES = new Set([
   "개인정보", "개인정보보안", "보안교육", "부모교육", "학부모교육",
   "교육안내", "강의안내", "연수안내", "일정안내",
   "개발하려고", "하려고", "개발하려고등학교",
+  "기관", "교육기관", "강의기관", "출강기관", "대상기관", "참여기관", "신청기관", "해당기관", "타기관", "본기관", "유관기관", "공공기관", "산하기관", "전문기관", "위탁기관",
 ]);
 
 /**
@@ -146,6 +150,19 @@ export function isValidOrganizationName(name?: string): boolean {
   const trimmed = name.trim();
   if (trimmed.length < 2) return false;
   if (INVALID_ORG_NAMES.has(trimmed)) return false;
+
+  // 0. '2개 기관', '2개기관', '3개교', '1개소', '두개기관', '여러기관' 등 기관/학교의 수량(숫자) 표현이나 보통명사는 절대 기관명이 아님
+  const compact = trimmed.replace(/\s+/g, "");
+  if (
+    /^\d+\s*(?:개|곳|군데|개교|개소|개원|개관|차|회|건|명|학급|반|시간|교시|번)/.test(trimmed) ||
+    /(?:^|\s)\d+\s*(?:개|곳|군데|개소|개교)?\s*(?:기관|학교|센터|원|관|기업|회사|유치원|어린이집|얼집|초|중|고|대|유)$/.test(trimmed) ||
+    /^(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|몇|여러|각|전|모든|타|본|동|해당|관련|유관|대상|참여|신청|수요|교육|강의|출강|방문|외부|내부|공공|민간|산하|소속|협약|위탁|전문|일반|기타|신규|기존)\s*(?:개|곳|군데|개소|개교)?\s*(?:기관|학교|센터|원|관|기업|회사|유치원|어린이집|얼집|학급|교실)$/.test(
+      trimmed
+    ) ||
+    /기관$/.test(compact)
+  ) {
+    return false;
+  }
 
   // 한국어 어미/용언 서술어(예: '겪고', '끝난다고', '하려고', '하고' 등) 즉시 제외
   if (isKoreanPredicateOrEnding(trimmed)) {
@@ -381,8 +398,471 @@ export function sortContactPhones(
 }
 
 /**
+ * 제목 및 본문에서 강의 주제(lectureTopic)를 추출하는 함수
+ */
+export function extractLectureTopic(
+  title?: string,
+  description?: string,
+  organization?: string
+): string {
+  const cleanTitle = cleanHtmlToPlainText(title || "").trim();
+  const cleanDesc = cleanHtmlToPlainText(description || "").trim();
+  const combined = `${cleanTitle}\n${cleanDesc}`;
+
+  // 1. 본문/제목 내 명시적 주제 라벨 우선 탐색 (예: "주제: 청소년 도박예방교육", "강의주제 : 개인정보보호", "교육명: ICT 진로특강")
+  const explicitLines = combined.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (const line of explicitLines) {
+    const labelMatch = line.match(
+      /^(?:[○※■▶•\-\*\·\d.)\s]*)(?:\[?(?:강의\s*주제|교육\s*주제|특강\s*주제|연수\s*주제|주제|강의\s*분야|교육\s*분야|프로그램\s*명|프로그램|교육\s*명|강의\s*명|과정\s*명|과목\s*명|과목|교육\s*내용|강의\s*내용)\]?\s*[:=-]\s*)(.+)/i
+    );
+    if (labelMatch && labelMatch[1]) {
+      const candidate = labelMatch[1]
+        .replace(/\s*\(\d+\)\s*$/, "")
+        .trim();
+      if (
+        candidate.length >= 2 &&
+        candidate.length <= 35 &&
+        !KOREAN_ADDRESS_REGEX.test(candidate) &&
+        !/(?:01[016789]|02|0[3-6][1-5])[-.\s]?\d{3,4}[-.\s]?\d{4}/.test(candidate)
+      ) {
+        return candidate;
+      }
+    }
+  }
+
+  // 2. 핵심 강의 주제 키워드 매칭 (제목 우선, 없으면 본문)
+  const topicPatterns: { regex: RegExp; label?: string }[] = [
+    { regex: /개인정보\s*보호\s*교육|개인정보\s*보호/i, label: "개인정보보호" },
+    { regex: /개인정보\s*보안\s*교육|개인정보\s*보안/i, label: "개인정보보안" },
+    { regex: /개인정보/i, label: "개인정보보호" },
+    { regex: /사이버\s*도박\s*예방(?:\s*교육)?/i, label: "사이버도박예방" },
+    { regex: /도박\s*중독\s*예방(?:\s*교육)?/i, label: "도박중독예방" },
+    { regex: /도박\s*예방(?:\s*교육)?|청소년\s*도박/i, label: "도박예방" },
+    { regex: /(?:^|[\s([\]])도박(?=[\s)\]]|교육|특강|$)/i, label: "도박예방" },
+    { regex: /마약\s*예방(?:\s*교육)?|약물\s*오남용(?:\s*예방)?/i, label: "마약·약물예방" },
+    { regex: /스마트폰\s*과의존(?:\s*예방)?|인터넷[·\s]*스마트폰\s*과의존/i, label: "스마트폰 과의존 예방" },
+    { regex: /중독\s*예방(?:\s*교육)?/i, label: "중독예방" },
+    { regex: /자살\s*예방(?:\s*교육)?/i, label: "자살예방" },
+    { regex: /생명\s*존중(?:\s*교육)?/i, label: "생명존중" },
+    { regex: /디지털\s*성범죄(?:\s*예방)?/i, label: "디지털성범죄예방" },
+    { regex: /사이버\s*폭력(?:\s*예방)?/i, label: "사이버폭력예방" },
+    { regex: /학교\s*폭력(?:\s*예방)?/i, label: "학교폭력예방" },
+    { regex: /성폭력\s*예방(?:\s*교육)?/i, label: "성폭력예방" },
+    { regex: /성희롱\s*예방(?:\s*교육)?/i, label: "성희롱예방" },
+    { regex: /폭력\s*예방(?:\s*교육)?/i, label: "폭력예방" },
+    { regex: /성인지(?:\s*감수성)?(?:\s*교육)?|성교육/i, label: "성교육" },
+    { regex: /ICT\s*진로(?:\s*특강|\s*교육)?/i, label: "ICT진로" },
+    { regex: /\bICT\b/i, label: "ICT교육" },
+    { regex: /인공지능\s*윤리|AI\s*윤리/i, label: "AI 윤리" },
+    { regex: /디지털\s*리터러시|미디어\s*리터러시/i, label: "디지털 리터러시" },
+    { regex: /생성형\s*AI|AI[·\s]*SW|인공지능(?:\s*교육|\s*특강)?/i, label: "AI·SW교육" },
+    { regex: /법정\s*의무(?:\s*교육)?/i, label: "법정의무교육" },
+    { regex: /학부모\s*교육|학부모\s*연수|학부모\s*특강/i, label: "학부모교육" },
+    { regex: /부모\s*교육|부모\s*특강/i, label: "부모교육" },
+    { regex: /교원\s*연수|교사\s*연수/i, label: "교원연수" },
+    { regex: /직업\s*특강|직업\s*체험|직업\s*인\s*특강/i, label: "직업특강" },
+    { regex: /진로\s*특강|진로\s*체험|진로\s*교육|진로\s*캠프/i, label: "진로교육" },
+    { regex: /MBTI(?:\s*특강|\s*교육|\s*캠프)?/i, label: "MBTI" },
+    { regex: /(?:^|[^\w가-힣])뇌파(?!\s*검사|\s*측정|\s*진료)/i, label: "뇌파교육" },
+    { regex: /(?:^|[^\w가-힣])심리(?!\s*검사|\s*치료|\s*진료)/i, label: "심리교육" },
+    { regex: /리더십(?:\s*교육|\s*특강|\s*캠프)?/i, label: "리더십" },
+    { regex: /청렴\s*교육/i, label: "청렴교육" },
+    { regex: /안전\s*교육/i, label: "안전교육" },
+    { regex: /CS\s*교육|친절\s*교육/i, label: "CS교육" },
+  ];
+
+  // 제목에서 먼저 매칭
+  for (const p of topicPatterns) {
+    if (p.regex.test(cleanTitle)) {
+      return p.label || "";
+    }
+  }
+  // 본문에서 매칭
+  for (const p of topicPatterns) {
+    if (p.regex.test(cleanDesc)) {
+      return p.label || "";
+    }
+  }
+
+  // 3. 제목에서 [강의], 연속강의 (N), 기관명(학교명/약칭)을 제거하고 남은 텍스트가 있으면 주제로 채택
+  if (cleanTitle) {
+    let remainder = cleanTitle
+      .replace(/\[강의\]/g, "")
+      .replace(/\(\d+\)\s*$/g, "")
+      .replace(/\r?\n/g, " ")
+      .trim();
+
+    if (organization) {
+      const orgClean = organization.trim();
+      const shortOrg = orgClean
+        .replace(/초등학교$/, "초")
+        .replace(/중학교$/, "중")
+        .replace(/고등학교$/, "고")
+        .replace(/대학교$/, "대")
+        .replace(/유치원$/, "유")
+        .replace(/어린이집$/, "얼집");
+      remainder = remainder
+        .replace(orgClean, "")
+        .replace(shortOrg, "")
+        .trim();
+    }
+
+    // 일반 학교/기관 패턴도 제거
+    remainder = remainder
+      .replace(/[가-힣A-Za-z0-9]+(?:초등학교|중학교|고등학교|대학교|유치원|어린이집|얼집|초교|중교|고교|청소년센터|복지관|도서관|수련관|교육지원청|교육청|진흥원|센터|이엔에스|E&S)/g, "")
+      .replace(/(?<=^|\s)[가-힣]{1,4}(?:초|중|고|대|유)(?=\s|$)/g, "")
+      .replace(/^[-~:/·•,\s]+|[-~:/·•,\s]+$/g, "")
+      .trim();
+
+    if (
+      remainder.length >= 2 &&
+      remainder.length <= 20 &&
+      !/^(?:강의|출강|특강|교육|수업|연수|일정|제목\s*없음)$/.test(remainder) &&
+      !/^\d/.test(remainder)
+    ) {
+      return remainder;
+    }
+  }
+
+  return "";
+}
+
+/**
+ * 강의대상연령/학년 (target_age_or_grade) 추출 함수
+ * - 예: "초등 5학년", "전교생", "중등 1~3학년", "학부모", "유아 7세" 등
+ */
+export function extractTargetAgeOrGrade(
+  text?: string,
+  organization?: string
+): string {
+  if (!text) return "";
+  const clean = cleanHtmlToPlainText(text).trim();
+  if (!clean) return "";
+
+  const applySchoolLevelPrefix = (gradeStr: string): string => {
+    const g = gradeStr
+      .replace(/^초등학교\s*/, "초등 ")
+      .replace(/^초등학생\s*/, "초등 ")
+      .replace(/^중학교\s*/, "중등 ")
+      .replace(/^중학생\s*/, "중등 ")
+      .replace(/^고등학교\s*/, "고등 ")
+      .replace(/^고등학생\s*/, "고등 ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!g) return "";
+
+    if (
+      /^(?:초등|중등|고등|유아|초|중|고|대학|전교생|전학년|학부모|교직원|임직원|성인|어르신|노인|청년|청소년)/.test(
+        g
+      )
+    ) {
+      return g;
+    }
+
+    if (/^\d+(?:\s*[~,-]\s*\d+)?\s*학년/.test(g) && organization) {
+      if (organization.includes("초등학교") || /초교$/.test(organization)) {
+        return `초등 ${g}`;
+      }
+      if (organization.includes("중학교") || /중교$/.test(organization)) {
+        return `중등 ${g}`;
+      }
+      if (organization.includes("고등학교") || /고교$/.test(organization)) {
+        return `고등 ${g}`;
+      }
+    }
+    return g;
+  };
+
+  // 1. 명시적 대상/학년 라벨 탐색 (예: "대상: 초등 5학년 (64명)", "교육대상 : 전교생", "강의대상연령/학년: 초등 5학년")
+  const explicitMatch = clean.match(
+    /(?:강의\s*대상\s*(?:연령\s*\/?\s*학년)?|교육\s*대상|수강\s*대상|참여\s*대상|참석\s*대상|대상\s*학년|대상\s*연령|대상)\s*[:=-]\s*([^\r\n/|]+)/i
+  );
+  if (explicitMatch && explicitMatch[1]) {
+    let candidate = explicitMatch[1]
+      .replace(/\(\s*(?:약\s*|총\s*)?[\d,]+\s*(?:여\s*)?명[^)]*\)/g, "")
+      .replace(/(?:약\s*|총\s*)?[\d,]+\s*(?:여\s*)?명(?:\s*내외)?/g, "")
+      .replace(/\s*[,/]\s*$/, "")
+      .trim();
+
+    const shortMatch = candidate.match(/^(초|중|고)\s*([1-6])(?:\s*([~,-])\s*([1-6]))?(?:\s*학년)?$/);
+    if (shortMatch) {
+      const level = shortMatch[1] === "초" ? "초등" : shortMatch[1] === "중" ? "중등" : "고등";
+      candidate = shortMatch[4]
+        ? `${level} ${shortMatch[2]}${shortMatch[3]}${shortMatch[4]}학년`
+        : `${level} ${shortMatch[2]}학년`;
+    }
+    if (candidate && candidate.length <= 25 && !KOREAN_ADDRESS_REGEX.test(candidate)) {
+      return applySchoolLevelPrefix(candidate);
+    }
+  }
+
+  // 2. 학교급 + 학년 명시 패턴 (예: "초등 5학년", "중등 1~3학년", "고등 2학년")
+  const levelGradeMatch = clean.match(
+    /((?:초등(?:학생|학교)?|중등(?:학생|학교)?|고등(?:학생|학교)?)\s*\d+\s*(?:[~,-]\s*\d+\s*)?학년)/
+  );
+  if (levelGradeMatch && levelGradeMatch[1]) {
+    return applySchoolLevelPrefix(levelGradeMatch[1]);
+  }
+
+  // 3. 단축 학교급+학년 패턴 (예: "초5", "중2", "고1", "초 5~6학년")
+  const abbrGradeMatch = clean.match(
+    /(?<=^|[\s/:,()[\]·•|-])(초|중|고)\s*([1-6])(?:\s*([~,-])\s*([1-6]))?(?:\s*학년)?(?=[\s/:,()[\]·•|-]|\d+\s*명|$)/
+  );
+  if (abbrGradeMatch) {
+    const level = abbrGradeMatch[1] === "초" ? "초등" : abbrGradeMatch[1] === "중" ? "중등" : "고등";
+    const gradePart = abbrGradeMatch[4]
+      ? `${abbrGradeMatch[2]}${abbrGradeMatch[3]}${abbrGradeMatch[4]}학년`
+      : `${abbrGradeMatch[2]}학년`;
+    return `${level} ${gradePart}`;
+  }
+
+  // 4. 전교생 / 전학년 우선 탐색
+  const allStudentsMatch = clean.match(/(?<=^|[\s/:,()[\]·•|-])(전교생|전\s*학년)(?=[\s/:,()[\]·•|-]|\d|$)/);
+  if (allStudentsMatch && allStudentsMatch[1]) {
+    return allStudentsMatch[1].replace(/\s+/g, "");
+  }
+
+  // 5. 일반 학년 패턴 (예: "5학년", "1~6학년", "3, 4학년" - 단 교실 호수보다 일반 학년 안내 우선)
+  const generalGradeMatch = clean.match(
+    /(?<=^|[\s/:,()[\]·•|-])([1-6]\s*(?:[~,-]\s*[1-6]\s*)?학년)(?!\s*\d+\s*반\s*교실)/
+  );
+  if (generalGradeMatch && generalGradeMatch[1]) {
+    return applySchoolLevelPrefix(generalGradeMatch[1]);
+  }
+
+  // 6. 교실 명칭 내 학년(예: "5학년 2반 교실")만 있는 경우 학년 추출
+  const roomGradeMatch = clean.match(/([1-6]\s*학년)\s*\d+\s*반/);
+  if (roomGradeMatch && roomGradeMatch[1]) {
+    return applySchoolLevelPrefix(roomGradeMatch[1]);
+  }
+
+  // 7. 연령 또는 일반 교육 대상 집단 (예: "유아 6~7세", "7세", "학부모", "교직원", "임직원", "어르신", "성인")
+  const ageOrGroupMatch = clean.match(
+    /(?<=^|[\s/:,()[\]·•|-])((?:유아\s*|만\s*)?\d{1,2}\s*(?:[~,-]\s*\d{1,2}\s*)?세(?:\s*유아|\s*아동)?|학부모(?:\s*및\s*학생)?|교직원|교원|교사|임직원|성인|어르신|노인|청년|대학생|유아|초등학생|중학생|고등학생)(?=[\s/:,()[\]·•|-]|$)/
+  );
+  if (ageOrGroupMatch && ageOrGroupMatch[1]) {
+    const grp = ageOrGroupMatch[1].trim();
+    // 담당 교사("담당 교사", "김OO 교사") 오탐 방지
+    if (grp !== "교사") {
+      return grp;
+    }
+  }
+
+  return "";
+}
+
+/**
+ * 강의대상인원 (target_headcount) 추출 함수
+ * - 예: "64명", "1,137명"
+ */
+export function extractTargetHeadcount(text?: string): string {
+  if (!text) return "";
+  const clean = cleanHtmlToPlainText(text).trim();
+  if (!clean) return "";
+
+  const formatHeadcount = (rawNumStr: string): string => {
+    const digits = parseInt(rawNumStr.replace(/,/g, ""), 10);
+    if (isNaN(digits) || digits <= 0) return "";
+    return `${digits.toLocaleString("ko-KR")}명`;
+  };
+
+  // 1. 명시적 인원 라벨 우선 탐색 (예: "인원: 64명", "대상인원 : 1,137명", "학생수: 120명")
+  const explicitMatch = clean.match(
+    /(?:강의\s*대상\s*인원|교육\s*대상\s*인원|대상\s*인원|교육\s*인원|참석\s*인원|수강\s*인원|참여\s*인원|학생\s*수|인원\s*수|인원)\s*[:=-]?\s*(?:약\s*|총\s*|전체\s*)?(\d{1,3}(?:,\d{3})+|\d{1,5})\s*(?:여\s*)?명/i
+  );
+  if (explicitMatch && explicitMatch[1]) {
+    return formatHeadcount(explicitMatch[1]);
+  }
+
+  // 2. 문맥 내 인원수 패턴 탐색 (단, '강사 1명', '보조강사 1명', '담당자 1명' 등 강사/진행 인원은 제외)
+  const allMatches = Array.from(
+    clean.matchAll(
+      /(?:약\s*|총\s*|전교생\s*|\(\s*|\/\s*|^|[\s,·•|-])(\d{1,3}(?:,\d{3})+|\d{1,5})\s*(?:여\s*)?명/g
+    )
+  );
+  for (const m of allMatches) {
+    const rawNum = m[1];
+    const matchIndex = m.index ?? 0;
+    const prefixContext = clean.slice(Math.max(0, matchIndex - 12), matchIndex);
+    if (/(?:강사|보조|인솔|담당자|선생님|교사)\s*$/.test(prefixContext)) {
+      continue;
+    }
+    const formatted = formatHeadcount(rawNum);
+    if (formatted) {
+      return formatted;
+    }
+  }
+
+  return "";
+}
+
+/**
+ * 한 줄에 슬래시(/), 파이프(|), 특수 불릿(■, ▶, ●, ◆) 등으로 여러 항목이 섞여 있을 때
+ * 날짜(11/04)나 URL(http://)을 훼손하지 않고 의미 단위의 세그먼트 배열로 분리하는 헬퍼
+ */
+function splitLineIntoSegments(line: string): string[] {
+  if (!line) return [];
+  // 날짜(예: 2026/11/04, 11/04)나 학년/인원 라벨("연령/학년")이 아닌 구분자 슬래시(/), 파이프(|), 특수기호 기준 분리
+  const parts = line
+    .split(/(?<!https?:|http:|\d|연령|학년|초|중|고)\s*(?:\/|\||｜|¦|■|▶|◆|●)\s*(?!\d|학년)/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts : [line];
+}
+
+/**
  * 텍스트(제목, 본문, 위치 등)에서 11개 항목을 휴리스틱/정규식으로 자동 추출
  */
+/**
+ * 1~7번 표준 강의 텍스트 항목 헤더 줄인지 판별
+ */
+export function isNumberedLectureHeaderLine(line: string): number | null {
+  const trimmed = (line || "").trim();
+  if (/^1\.\s*기관명\s*[:=-]?\s*$/i.test(trimmed)) return 1;
+  if (/^2\.\s*기관\s*주소\s*[:=-]?\s*$/i.test(trimmed)) return 2;
+  if (/^3\.\s*담당자\s*[:=-]?\s*$/i.test(trimmed)) return 3;
+  if (/^4\.\s*담당자\s*연락처\s*[:=-]?\s*$/i.test(trimmed)) return 4;
+  if (/^5\.\s*방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?\s*[:=-]?\s*$/i.test(trimmed)) return 5;
+  if (/^6\.\s*강의\s*장소\s*[:=-]?\s*$/i.test(trimmed)) return 6;
+  if (/^7\.\s*참고\s*사항\s*[:=-]?\s*$/i.test(trimmed)) return 7;
+  return null;
+}
+
+/**
+ * 1~7번 번호와 줄바꿈으로 구성된 표준 강의 텍스트 포맷 생성
+ * - 항목 내용이 없어도 1~7번 번호 헤더는 절대 사라지지 않고 유지됨
+ * - 구글 캘린더와 앱 내부 텍스트 영역에 100% 동일하게 저장·표시됨
+ */
+export function formatStructuredLectureText(it: Partial<LectureItem>): string {
+  const org = (it.organization || "").trim();
+  const addr = (it.orgAddress || "").trim();
+  const person = (it.contactPerson || "").trim();
+
+  const rawPhones = [it.contactPhone1, it.contactPhone2]
+    .map((p) => (p || "").trim())
+    .filter(Boolean);
+  const uniquePhones: string[] = [];
+  for (const p of rawPhones) {
+    if (!uniquePhones.some((u) => u.replace(/\D/g, "") === p.replace(/\D/g, ""))) {
+      uniquePhones.push(p);
+    }
+  }
+  const phonesText = uniquePhones.join("\n");
+
+  const visitLoc = (it.visitLocation || "").trim();
+  const lectureLoc = (it.lectureLocation || "").trim();
+
+  // 만약 notes 자체에 1~7번 전체 구조화 텍스트가 들어있다면 7번 참고사항 섹션만 추출하여 중복 방지
+  const structuredInNotes = parseStructuredLectureSections(it.notes);
+  const baseNotes = structuredInNotes ? structuredInNotes.notes : (it.notes || "");
+
+  // 참고사항에서 혹시 섞여 들어온 1~7번 빈 헤더 줄 제거
+  const cleanNotes = baseNotes
+    .split(/\r?\n/)
+    .filter((l) => isNumberedLectureHeaderLine(l) === null)
+    .join("\n")
+    .trim();
+
+  return [
+    `1. 기관명\n${org}`,
+    `2. 기관주소\n${addr}`,
+    `3. 담당자\n${person}`,
+    `4. 담당자 연락처\n${phonesText}`,
+    `5. 방문장소(대기장소)\n${visitLoc}`,
+    `6. 강의장소\n${lectureLoc}`,
+    `7. 참고사항\n${cleanNotes}`,
+  ].join("\n\n");
+}
+
+/**
+ * 1~7번 번호 포맷으로 작성된 텍스트에서 각 번호의 항목 값을 직접 추출
+ * (사용자가 단일 텍스트창이나 구글 캘린더에서 1~7번 항목을 직접 수정했을 때 정확히 반영)
+ */
+export function parseStructuredLectureSections(text?: string): {
+  isStructured: boolean;
+  organization: string;
+  orgAddress: string;
+  contactPerson: string;
+  contactPhone1: string;
+  contactPhone2: string;
+  visitLocation: string;
+  lectureLocation: string;
+  notes: string;
+} | null {
+  if (!text) return null;
+  const clean = cleanHtmlToPlainText(text);
+  const rawLines = clean.split(/\r?\n/);
+
+  let matchedHeaderCount = 0;
+  const buckets: Record<number, string[]> = {
+    1: [],
+    2: [],
+    3: [],
+    4: [],
+    5: [],
+    6: [],
+    7: [],
+  };
+  let currentSection: number | null = null;
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    const headerNum = isNumberedLectureHeaderLine(trimmed);
+    if (headerNum !== null) {
+      currentSection = headerNum;
+      matchedHeaderCount++;
+      continue;
+    }
+
+    // 한 줄에 "1. 기관명: 오산고등학교" 처럼 콜론과 함께 적힌 경우도 지원
+    const inlineMatch = trimmed.match(
+      /^([1-7])\.\s*(?:기관명|기관\s*주소|담당자\s*연락처|담당자|방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?|강의\s*장소|참고\s*사항)\s*[:=-]\s*(.*)$/i
+    );
+    if (inlineMatch) {
+      const secNum = parseInt(inlineMatch[1], 10);
+      currentSection = secNum;
+      matchedHeaderCount++;
+      if (inlineMatch[2].trim()) {
+        buckets[secNum].push(inlineMatch[2].trim());
+      }
+      continue;
+    }
+
+    if (currentSection !== null) {
+      buckets[currentSection].push(rawLine);
+    }
+  }
+
+  if (matchedHeaderCount < 2) {
+    return null;
+  }
+
+  const getSectionText = (num: number) =>
+    buckets[num]
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .join(num === 7 || num === 4 ? "\n" : " ")
+      .trim();
+
+  const phoneLines = getSectionText(4)
+    .split(/[\r\n/,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const { contactPhone1, contactPhone2 } = sortContactPhones(phoneLines[0] || "", phoneLines[1] || "");
+
+  return {
+    isStructured: true,
+    organization: resolveShortLocationName(getSectionText(1)),
+    orgAddress: getSectionText(2),
+    contactPerson: getSectionText(3),
+    contactPhone1,
+    contactPhone2,
+    visitLocation: getSectionText(5),
+    lectureLocation: getSectionText(6),
+    notes: buckets[7].join("\n").trim(),
+  };
+}
+
 export function parseLectureText(params: {
   title?: string;
   description?: string;
@@ -400,7 +880,17 @@ export function parseLectureText(params: {
     .trim();
   const cleanLocation = cleanHtmlToPlainText(location);
   const combinedText = `${cleanTitle}\n${cleanLocation}\n${cleanDesc}`;
-  const lines = combinedText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const rawLines = combinedText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  // 슬래시(/)나 파이프(|), 특수기호로 한 줄에 여러 정보가 혼합된 메모도 항목별로 정밀 분석할 수 있도록 세그먼트 확장
+  const lines: string[] = [];
+  for (const rLine of rawLines) {
+    const segs = splitLineIntoSegments(rLine);
+    if (segs.length > 1) {
+      lines.push(...segs);
+    } else {
+      lines.push(rLine);
+    }
+  }
 
   const result: Partial<LectureItem> = {
     organization: "",
@@ -410,6 +900,8 @@ export function parseLectureText(params: {
     contactPhone2: "",
     visitLocation: "",
     lectureLocation: "",
+    targetAgeOrGrade: "",
+    targetHeadcount: "",
     fee: 0,
     parking: "",
     supplies: "",
@@ -474,7 +966,7 @@ export function parseLectureText(params: {
     extraPhones.push(...mobilePhones, ...localPhones, ...otherPhones);
   }
 
-  // 2. 강사료 추출 (예: 강사료: 300,000원, 30만원, 250,000 등)
+  // 2. 강사료 추출 (예: 강사료: 300,000원, 30만원, 200,000원 등)
   const feeLineRegex = /(강사료|강의료|수당|비용|입금액|금액)\s*[:=]?\s*([0-9,]+)\s*(만\s*원|만원|원)?/i;
   const feeLineMatch = combinedText.match(feeLineRegex);
   if (feeLineMatch) {
@@ -489,6 +981,17 @@ export function parseLectureText(params: {
     const simpleFeeMatch = combinedText.match(/(\d+)\s*(만원|만\s*원)/);
     if (simpleFeeMatch) {
       result.fee = parseInt(simpleFeeMatch[1], 10) * 10000;
+    } else {
+      // 슬래시(/) 구분 메모 등에서 라벨 없이 명시된 금액 패턴 (예: "200,000원", "150,000원")
+      const standaloneWonMatch = combinedText.match(
+        /(?:^|[\s/:,()[\]·•|-])([1-9]\d{0,3}(?:,\d{3})+|[1-9]\d{4,6})\s*원(?=[\s/:,()[\]·•|-]|$)/
+      );
+      if (standaloneWonMatch) {
+        const rawNum = parseInt(standaloneWonMatch[1].replace(/,/g, ""), 10);
+        if (!isNaN(rawNum) && rawNum >= 10000) {
+          result.fee = rawNum;
+        }
+      }
     }
   }
 
@@ -839,12 +1342,14 @@ export function parseLectureText(params: {
     }
   }
 
-  // 담당자명이 아직 비어있거나 단독 직함 등 무효한 경우, 전화번호 바로 앞의 한글 이름(+직함) 추출 시도
+  // 담당자명이 아직 비어있거나 단독 직함 등 무효한 경우, 전화번호 바로 앞/뒤의 한글 이름(+직함) 추출 시도
   if ((!result.contactPerson || !isValidContactPerson(result.contactPerson)) && result.contactPhone1) {
-    const rawBeforePhone = combinedText.split(result.contactPhone1)[0];
+    const phoneParts = combinedText.split(result.contactPhone1);
+    const rawBeforePhone = phoneParts[0] || "";
+    const rawAfterPhone = phoneParts.slice(1).join(result.contactPhone1) || "";
     const nameNearPhone = rawBeforePhone
       .trim()
-      .match(/(?:^|[\s\r\n,()[\]:;~-])([가-힣]{2,4})(?:\s*(경사|경위|경감|경정|총경|경장|순경|수사관|조사관|형사|선생님|주무관|교사|부장|팀장|간사|대리|과장|실장|원장|센터장|교감|교장)(?:님)?)?[\s:,-]*$/);
+      .match(/(?:^|[\s\r\n,()[\]:;~\-/|｜¦·•])([가-힣]{2,4})(?:\s*(경사|경위|경감|경정|총경|경장|순경|수사관|조사관|형사|선생님|주무관|교사|부장|팀장|간사|대리|과장|실장|원장|센터장|교감|교장)(?:님)?)?[\s:,-]*$/);
     if (nameNearPhone && nameNearPhone[1]) {
       let candidateName = nameNearPhone[1].trim();
       candidateName = candidateName.replace(/(?:입니다|이라고|라고|올림|드림)$/, "").trim();
@@ -862,6 +1367,30 @@ export function parseLectureText(params: {
           result.contactPerson = `${candidateName} ${matchedTitle}`;
         } else {
           result.contactPerson = candidateName;
+        }
+      }
+    } else {
+      // 전화번호 바로 뒤에 이름이 오는 패턴 (예: "010-4549-8885 김정서", "010-4549-8885 (김정서 선생님)")
+      const nameAfterPhoneMatch = rawAfterPhone
+        .trim()
+        .match(/^[\s,()[\]:;~-]*([가-힣]{2,4})(?:\s*(경사|경위|경감|경정|총경|경장|순경|수사관|조사관|형사|선생님|주무관|교사|부장|팀장|간사|대리|과장|실장|원장|센터장|교감|교장)(?:님)?)?(?=[\s\r\n,()[\]:;~\-/|｜¦·•]|$)/);
+      if (nameAfterPhoneMatch && nameAfterPhoneMatch[1]) {
+        let candidateName = nameAfterPhoneMatch[1].trim();
+        candidateName = candidateName.replace(/(?:입니다|이라고|라고|올림|드림)$/, "").trim();
+        const isOrgNameSub =
+          (result.organization && result.organization.includes(candidateName)) ||
+          (candidateOrg && candidateOrg.includes(candidateName));
+        if (isValidContactPerson(candidateName) && !isOrgNameSub) {
+          const matchedTitle = nameAfterPhoneMatch[2];
+          if (matchedTitle === "교사" || matchedTitle === "선생님") {
+            result.contactPerson = `${candidateName} 선생님`;
+          } else if (matchedTitle && /^(경사|경위|경감|경정|총경|경장|순경|수사관|조사관|형사)$/.test(matchedTitle)) {
+            result.contactPerson = `${candidateName} ${matchedTitle}님`;
+          } else if (matchedTitle) {
+            result.contactPerson = `${candidateName} ${matchedTitle}`;
+          } else {
+            result.contactPerson = candidateName;
+          }
         }
       }
     }
@@ -943,7 +1472,11 @@ export function parseLectureText(params: {
       if (isValidOrganizationName(word)) {
         const isShortSuffix = ["초", "중", "고", "대", "유"].some((sfx) => word.endsWith(sfx));
         const isFullSuffix = [
-          "얼집", "초교", "중교", "고교", "학교", "유치원", "어린이집", "센터", "관", "원", "기업", "회사", "캠퍼스", "이엔에스", "E&S"
+          "얼집", "초교", "중교", "고교", "학교", "유치원", "어린이집", "센터",
+          "복지관", "도서관", "수련관", "문화의집", "문화관", "박물관", "미술관", "과학관", "기념관", "체육관", "회관",
+          "연수원", "진흥원", "교육원", "문화원", "연구원", "학원", "대학원", "의료원", "개발원", "평가원", "보육원", "요양원",
+          "교육청", "지원청", "시청", "구청", "군청", "경찰서", "소방서", "공단", "공사", "재단", "협회",
+          "캠퍼스", "이엔에스", "E&S", "홀딩스", "주식회사", "(주)"
         ].some((sfx) => word.endsWith(sfx));
 
         // 단독 초/중/고/대/유는 2~4글자일 때만 학교 약칭으로 인정
@@ -955,7 +1488,11 @@ export function parseLectureText(params: {
     }
   }
 
-  // 5. 구글 일정표 본문(description) 중 1번~6번 항목에 포함되지 않은 모든 내용을 7번 참고사항(notes)에 통합
+  // 4-9. 강의대상연령/학년 (target_age_or_grade) 및 강의대상인원 (target_headcount) 추출
+  result.targetAgeOrGrade = extractTargetAgeOrGrade(combinedText, result.organization);
+  result.targetHeadcount = extractTargetHeadcount(combinedText);
+
+  // 5. 구글 일정표 본문(description) 중 핵심 추출 항목에 포함되지 않은 나머지 내용을 참고사항(notes)에 통합
   const descLines = cleanDesc
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -964,8 +1501,17 @@ export function parseLectureText(params: {
   const noteLines: string[] = [];
 
   for (const dLine of descLines) {
+    // 1~7번 표준 번호 헤더 줄(예: "1. 기관명", "5. 방문장소(대기장소)")은 참고사항에서 제외
+    if (isNumberedLectureHeaderLine(dLine) !== null) {
+      continue;
+    }
+
     // 시스템이 자동 생성한 빈 태그 줄(예: "[방문장소]", "[담당자] ()")은 제외
-    if (/^\[(기관명|주소|담당자|방문장소|강의장소|강사료|주차|준비물|참고사항)\]\s*(?:\(\s*\))?$/.test(dLine)) {
+    if (
+      /^\[(기관명|주소|담당자|방문장소|강의장소|대상연령|대상학년|강의대상|강의대상연령\/학년|대상인원|강의대상인원|강사료|주차|준비물|참고사항)\]\s*(?:\(\s*\))?$/.test(
+        dLine
+      )
+    ) {
       continue;
     }
 
@@ -1067,6 +1613,53 @@ export function parseLectureText(params: {
       continue;
     }
 
+    // 7. 강의대상연령/학년 또는 강의대상인원 단독 줄인지 판별
+    const targetStripped = bulletStripped
+      .replace(
+        /^(?:\[?(?:강의\s*대상\s*연령\s*\/?\s*학년|강의\s*대상\s*인원|교육\s*대상|강의\s*대상|대상\s*연령|대상\s*학년|대상\s*인원|참석\s*인원|수강\s*인원|예상\s*인원|인원수|학년|연령|대상|인원)\]?\s*[:=-]?\s*)/i,
+        ""
+      )
+      .trim();
+    if (
+      (result.targetAgeOrGrade &&
+        (dLine === result.targetAgeOrGrade ||
+          bulletStripped === result.targetAgeOrGrade ||
+          targetStripped === result.targetAgeOrGrade)) ||
+      (result.targetHeadcount &&
+        (dLine === result.targetHeadcount ||
+          bulletStripped === result.targetHeadcount ||
+          targetStripped === result.targetHeadcount))
+    ) {
+      continue;
+    }
+    if (result.targetAgeOrGrade && result.targetHeadcount) {
+      const combinedTarget = targetStripped
+        .replace(result.targetAgeOrGrade, "")
+        .replace(result.targetHeadcount, "")
+        .replace(/[\s/:,()[\]·•|-]+/g, "")
+        .trim();
+      if (combinedTarget === "") {
+        continue;
+      }
+    }
+
+    // 8. 강사료 단독 줄인지 판별
+    if (result.fee && result.fee > 0) {
+      const feeFormatted = `${result.fee.toLocaleString("ko-KR")}원`;
+      const feeStripped = bulletStripped
+        .replace(/^(?:\[?(?:강사료|강의료|수당|비용|입금액|금액)\]?\s*[:=-]?\s*)/i, "")
+        .trim();
+      if (
+        dLine === feeFormatted ||
+        bulletStripped === feeFormatted ||
+        feeStripped === feeFormatted ||
+        feeStripped === `${result.fee}원` ||
+        feeStripped === result.fee.toLocaleString("ko-KR")
+      ) {
+        continue;
+      }
+    }
+
     // 1~6번 항목에 해당하지 않는 나머지 모든 줄은 '[참고사항]' 등 접두어만 정리하여 7번 참고사항에 추가
     const cleanedNoteLine = cleanHtmlToPlainText(
       dLine.replace(/^(?:\[?(?:참고사항|참고|비고|유의사항|특이사항|메모)\]?\s*[:=-]\s*)/i, "").trim()
@@ -1089,6 +1682,19 @@ export function parseLectureText(params: {
     result.notes = noteLines.join("\n");
   }
 
+  // 만약 본문이 1~7번 번호 포맷으로 작성되어 있다면 각 번호의 항목 값을 최우선 반영
+  const structured = parseStructuredLectureSections(cleanDesc);
+  if (structured && structured.isStructured) {
+    if (structured.organization) result.organization = structured.organization;
+    if (structured.orgAddress) result.orgAddress = structured.orgAddress;
+    if (structured.contactPerson) result.contactPerson = structured.contactPerson;
+    if (structured.contactPhone1) result.contactPhone1 = structured.contactPhone1;
+    if (structured.contactPhone2) result.contactPhone2 = structured.contactPhone2;
+    if (structured.visitLocation) result.visitLocation = structured.visitLocation;
+    if (structured.lectureLocation) result.lectureLocation = structured.lectureLocation;
+    result.notes = structured.notes;
+  }
+
   // 연락처1과 연락처2가 동일하다면 두 번 기록하지 않고 연락처2를 비움
   if (
     result.contactPhone1 &&
@@ -1097,6 +1703,9 @@ export function parseLectureText(params: {
   ) {
     result.contactPhone2 = "";
   }
+
+  // 강의 주제(lectureTopic) 추출
+  result.lectureTopic = extractLectureTopic(cleanTitle, cleanDesc, result.organization);
 
   return result;
 }
@@ -1137,6 +1746,7 @@ export function mergeNotesWithReparsed(
       .map((l) => l.trim())
       .filter(Boolean)
       .forEach((l) => {
+        if (isNumberedLectureHeaderLine(l) !== null) return; // 1~7번 헤더 줄 제외
         if (isLectureLocationLine(l)) return; // 강의장소로 이미 추출된 줄은 참고사항에 중복 추가하지 않음
         if (!lines.some((existing) => existing === l || existing.includes(l))) {
           lines.push(l);
@@ -1423,6 +2033,10 @@ export function mergeConsecutiveLectures<T extends Partial<LectureItem>>(
       summary: mergedSummary,
       startDateTime: first.startDateTime,
       endDateTime: last.endDateTime,
+      lectureTopic:
+        grp.map((e) => (e.item.lectureTopic || "").trim()).find(Boolean) ||
+        first.lectureTopic ||
+        "",
       organization: org || first.organization || "",
       orgAddress:
         grp.map((e) => (e.item.orgAddress || "").trim()).find(Boolean) ||
@@ -1445,6 +2059,22 @@ export function mergeConsecutiveLectures<T extends Partial<LectureItem>>(
         first.visitLocation ||
         "",
       lectureLocation: uniqueRooms.join(", ") || first.lectureLocation || "",
+      targetAgeOrGrade:
+        Array.from(
+          new Set(
+            grp.map((e) => (e.item.targetAgeOrGrade || "").trim()).filter(Boolean)
+          )
+        ).join(", ") ||
+        first.targetAgeOrGrade ||
+        "",
+      targetHeadcount:
+        Array.from(
+          new Set(
+            grp.map((e) => (e.item.targetHeadcount || "").trim()).filter(Boolean)
+          )
+        ).join(", ") ||
+        first.targetHeadcount ||
+        "",
       fee: totalFee,
       parking:
         grp.map((e) => (e.item.parking || "").trim()).find(Boolean) ||
@@ -1674,6 +2304,8 @@ export function parseScheduleRowsFromText(rawText: string): Partial<LectureItem>
       contactPhone2: baseParsed.contactPhone2 || globalParsed.contactPhone2 || "",
       visitLocation: baseParsed.visitLocation || globalParsed.visitLocation || "",
       lectureLocation,
+      targetAgeOrGrade: baseParsed.targetAgeOrGrade || globalParsed.targetAgeOrGrade || "",
+      targetHeadcount: baseParsed.targetHeadcount || globalParsed.targetHeadcount || "",
       fee: baseParsed.fee || 0,
       parking: baseParsed.parking || globalParsed.parking || "",
       supplies: baseParsed.supplies || globalParsed.supplies || "",
@@ -1683,4 +2315,141 @@ export function parseScheduleRowsFromText(rawText: string): Partial<LectureItem>
 
   // 10분~20분(최대 30분 이내) 간격의 연속강의는 1개의 긴 일정으로 통합하고 제목 뒤에 (강의개수) 부착
   return mergeConsecutiveLectures(items);
+}
+
+/**
+ * docs/2. 강의일정의_핵심정보_추출방법.txt 명세에 따라
+ * 일정의 [제목(Summary)]과 [메모(Description)] 텍스트를 분석하여
+ * 8가지 핵심 항목을 표준 JSON 구조(언급되지 않은 항목은 null)로 추출하는 함수
+ */
+export function extractLectureCoreInfo(params: {
+  title?: string;
+  description?: string;
+  location?: string;
+}): ExtractedLectureCoreInfo {
+  const parsed = parseLectureText(params);
+
+  const institutionName = (parsed.organization || "").trim() || null;
+  const institutionAddress = (parsed.orgAddress || "").trim() || null;
+  const venue = (parsed.lectureLocation || "").trim() || null;
+  const contactName = (parsed.contactPerson || "").trim() || null;
+  const contactPhone =
+    (parsed.contactPhone1 || "").trim() ||
+    (parsed.contactPhone2 || "").trim() ||
+    null;
+  const targetAgeOrGrade = (parsed.targetAgeOrGrade || "").trim() || null;
+  const targetHeadcount = (parsed.targetHeadcount || "").trim() || null;
+  const fee =
+    parsed.fee && parsed.fee > 0
+      ? `${parsed.fee.toLocaleString("ko-KR")}원`
+      : null;
+
+  return {
+    institution_name: institutionName,
+    institution_address: institutionAddress,
+    venue,
+    contact_name: contactName,
+    contact_phone: contactPhone,
+    target_age_or_grade: targetAgeOrGrade,
+    target_headcount: targetHeadcount,
+    fee,
+  };
+}
+
+/**
+ * 표준 8대 핵심정보 JSON(ExtractedLectureCoreInfo)을 앱 내부 LectureItem 필드로 변환/병합하는 헬퍼
+ * - 강사료 문자열(예: "200,000원", "20만원")을 숫자(200000)로 안전하게 변환
+ * - 전화번호는 010 모바일 번호와 지역번호 유선전화를 구분하여 연락처1/연락처2에 배정
+ */
+export function mapCoreInfoToLectureItem(
+  core: Partial<ExtractedLectureCoreInfo>,
+  fallback?: Partial<LectureItem>
+): Partial<LectureItem> {
+  const cleanStr = (v: unknown): string => {
+    if (v === null || v === undefined) return "";
+    const s = String(v).trim();
+    if (!s || s.toLowerCase() === "null" || s.toLowerCase() === "none" || s === "없음" || s === "미정") {
+      return "";
+    }
+    return s;
+  };
+
+  const instName = cleanStr(core.institution_name);
+  const instAddr = cleanStr(core.institution_address);
+  const venue = cleanStr(core.venue);
+  const contactName = cleanStr(core.contact_name);
+  const rawPhone = cleanStr(core.contact_phone);
+  const targetAgeOrGrade = cleanStr(core.target_age_or_grade);
+  const targetHeadcount = cleanStr(core.target_headcount);
+  const rawFee = cleanStr(core.fee);
+
+  // 강사료 문자열 -> 숫자 변환 ("200,000원" -> 200000, "20만원" -> 200000)
+  let feeNum = fallback?.fee || 0;
+  if (rawFee) {
+    const manMatch = rawFee.match(/(\d+(?:\.\d+)?)\s*만\s*원?/);
+    if (manMatch) {
+      feeNum = Math.round(parseFloat(manMatch[1]) * 10000);
+    } else {
+      const digits = parseInt(rawFee.replace(/[^0-9]/g, ""), 10);
+      if (!isNaN(digits) && digits > 0) {
+        feeNum = digits;
+      }
+    }
+  }
+
+  // 연락처 분류 (010 모바일 우선 contactPhone1, 지역번호는 contactPhone2)
+  let contactPhone1 = fallback?.contactPhone1 || "";
+  let contactPhone2 = fallback?.contactPhone2 || "";
+  if (rawPhone) {
+    const phoneRegex = /(01[016789]|02|0[3-6][1-5]|070)[-.\s]?\d{3,4}[-.\s]?\d{4}/g;
+    const matches = rawPhone.match(phoneRegex) || [rawPhone];
+    const normalized = matches.map((m) => m.trim().replace(/\s+/g, "-"));
+    const mobile = normalized.find((p) => /^01[016789]/.test(p.replace(/\D/g, "")));
+    const local = normalized.find((p) => /^(02|0[3-6][1-5]|070)/.test(p.replace(/\D/g, "")));
+
+    if (mobile) {
+      contactPhone1 = mobile;
+      if (local && local !== mobile) {
+        contactPhone2 = local;
+      }
+    } else if (local) {
+      if (!contactPhone1) {
+        contactPhone1 = local;
+      } else if (contactPhone1.replace(/\D/g, "") !== local.replace(/\D/g, "")) {
+        contactPhone2 = local;
+      }
+    } else if (normalized[0]) {
+      contactPhone1 = normalized[0];
+    }
+  }
+
+  const resolvedOrg = instName
+    ? resolveShortLocationName(instName)
+    : fallback?.organization || "";
+
+  const sanitizedAddr = instAddr && isLikelyAddress(instAddr)
+    ? sanitizeAddressField(instAddr)
+    : fallback?.orgAddress || "";
+
+  const cleanedVenue = venue
+    ? cleanLectureRoomField(venue) || (!isLikelyAddress(venue) ? venue : "")
+    : fallback?.lectureLocation || "";
+
+  const validContact =
+    contactName && isValidContactPerson(contactName)
+      ? contactName
+      : fallback?.contactPerson || "";
+
+  return {
+    ...fallback,
+    organization: resolvedOrg,
+    orgAddress: sanitizedAddr,
+    lectureLocation: cleanedVenue,
+    contactPerson: validContact,
+    contactPhone1,
+    contactPhone2,
+    targetAgeOrGrade: targetAgeOrGrade || fallback?.targetAgeOrGrade || "",
+    targetHeadcount: targetHeadcount || fallback?.targetHeadcount || "",
+    fee: feeNum,
+  };
 }

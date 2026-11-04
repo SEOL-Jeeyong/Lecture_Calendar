@@ -2,19 +2,29 @@
 
 import { google } from "googleapis";
 import { LectureItem } from "@/types/lecture";
-import { parseLectureText, mergeNotesWithReparsed, isValidContactPerson, sortContactPhones, isValidOrganizationName } from "@/lib/parser";
+import {
+  parseLectureText,
+  mergeNotesWithReparsed,
+  isValidContactPerson,
+  sortContactPhones,
+  isValidOrganizationName,
+  extractLectureTopic,
+  formatStructuredLectureText,
+} from "@/lib/parser";
 import { sanitizeAddressField, isLikelyAddress, resolveShortLocationName, formatTravelSummary, format24HourTime } from "@/lib/traffic";
 import { cleanHtmlToPlainText } from "@/lib/utils";
 import {
   checkIfTravelEvent,
   checkIfExcludedNonLectureEvent,
   checkIfLectureEvent,
+  isEligibleLectureColor,
 } from "@/lib/lectureClassifier";
 
 export {
   checkIfTravelEvent,
   checkIfExcludedNonLectureEvent,
   checkIfLectureEvent,
+  isEligibleLectureColor,
 };
 
 export function getCalendarClient(accessToken: string) {
@@ -31,8 +41,13 @@ export function mapEventToLectureItem(event: any): LectureItem {
   const summary = event.summary || "제목 없음";
   const startDateTime = event.start?.dateTime || event.start?.date || "";
   const endDateTime = event.end?.dateTime || event.end?.date || "";
-  const rawLocation = cleanHtmlToPlainText(event.location || "");
-  const rawDescription = cleanHtmlToPlainText(event.description || "");
+  const rawLocText = cleanHtmlToPlainText(event.location || "").trim();
+  // 과거 버그로 location 필드에 '2개기관' 같은 무효 기관명이 저장된 경우 소급 제거
+  const rawLocation =
+    rawLocText && !isLikelyAddress(rawLocText) && !isValidOrganizationName(rawLocText)
+      ? ""
+      : rawLocText;
+  let rawDescription = cleanHtmlToPlainText(event.description || "");
   const googleColorId = event.colorId || "";
 
   // 출발/이동 일정 여부 체크
@@ -121,18 +136,29 @@ export function mapEventToLectureItem(event: any): LectureItem {
           : "") ||
         (isLikelyAddress(rawLocation) ? sanitizeAddressField(rawLocation, parsed.lectureLocation, parsed.visitLocation) : "") ||
         "";
-      const rawOrg = isTravel ? "" : (isUpdatedInGoogleDirectly ? (fallbackParsed.organization || parsed.organization || "") : (parsed.organization || "")).trim();
+      const savedOrgRaw = (parsed.organization || "").trim();
+      // 과거 잘못 저장된 무효 기관명(예: '2개기관')이 본문(description) 첫 줄 등에 단독으로 들어간 경우 소급 제거
+      if (savedOrgRaw && !isValidOrganizationName(savedOrgRaw) && rawDescription) {
+        rawDescription = rawDescription
+          .split(/\r?\n/)
+          .filter((line) => line.trim() !== savedOrgRaw)
+          .join("\n")
+          .trim();
+      }
+
+      const rawOrg = isTravel ? "" : (isUpdatedInGoogleDirectly ? (fallbackParsed.organization || savedOrgRaw || "") : savedOrgRaw);
       const sourceText = `${restoredSummary} ${rawDescription}`;
       const isForcedBogusOrg =
         Boolean(rawOrg) &&
         !sourceText.includes(rawOrg) &&
         !cleanedOrgAddr &&
         Boolean((parsed.orgAddress && parsed.orgAddress.includes(rawOrg)) || (rawLocation && rawLocation.includes(rawOrg)));
+      const isInvalidSavedOrg = Boolean(rawOrg) && !isValidOrganizationName(rawOrg);
 
       const savedContact = (parsed.contactPerson || "").trim();
       const isBogusContact = !isValidContactPerson(savedContact);
 
-      const candidateOrg = isForcedBogusOrg
+      const candidateOrg = (isForcedBogusOrg || isInvalidSavedOrg)
         ? resolveShortLocationName(fallbackParsed.organization || "")
         : resolveShortLocationName(rawOrg || fallbackParsed.organization || "");
       const finalOrg = isValidOrganizationName(candidateOrg) ? candidateOrg : "";
@@ -144,32 +170,46 @@ export function mapEventToLectureItem(event: any): LectureItem {
       const { contactPhone1: finalContactPhone1, contactPhone2: finalContactPhone2 } = sortContactPhones(rawP1, rawP2);
       const finalVisitLoc = parsed.visitLocation || fallbackParsed.visitLocation || "";
       const finalLectureLoc = parsed.lectureLocation || fallbackParsed.lectureLocation || "";
+      const finalTargetAgeOrGrade = parsed.targetAgeOrGrade || fallbackParsed.targetAgeOrGrade || "";
+      const finalTargetHeadcount = parsed.targetHeadcount || fallbackParsed.targetHeadcount || "";
       const finalFee = isTravel ? 0 : typeof parsed.fee === "number" && parsed.fee > 0 ? parsed.fee : (fallbackParsed.fee || 0);
 
-      // 제외 대상(건강/생활 루틴, 개발 업무, 이동 블록, 단순 식사/통화/민원/메모)인 경우 과거 잘못 켜진 isLecture 플래그를 강제 해제
+      // 제외 대상(건강/생활 루틴, 개발 업무, 강의 사후 사진/자료정리, 이동 블록, 단순 식사/통화/민원/메모)인 경우 과거 잘못 켜진 isLecture 플래그를 강제 해제
       const isExcludedRoutineOrDev = checkIfExcludedNonLectureEvent(restoredSummary, rawDescription);
-      const evaluatedIsLecture = checkIfLectureEvent(
-        restoredSummary,
-        rawDescription,
-        finalFee,
-        finalOrg,
-        {
-          orgAddress: finalOrgAddr,
-          contactPerson: finalContactPerson,
-          contactPhone1: finalContactPhone1,
-          lectureLocation: finalLectureLoc,
-          visitLocation: finalVisitLoc,
-          parking: parsed.parking || fallbackParsed.parking || "",
-        }
-      );
+      // 구글 캘린더에서 기본 색깔(파란색, "")과 초록색("2", "10")인 경우에만 강의 일정 여부 점검
+      const eligibleColor = isEligibleLectureColor(googleColorId);
+      const evaluatedIsLecture = eligibleColor
+        ? checkIfLectureEvent(
+            restoredSummary,
+            rawDescription,
+            finalFee,
+            finalOrg,
+            {
+              orgAddress: finalOrgAddr,
+              contactPerson: finalContactPerson,
+              contactPhone1: finalContactPhone1,
+              lectureLocation: finalLectureLoc,
+              visitLocation: finalVisitLoc,
+              parking: parsed.parking || fallbackParsed.parking || "",
+              googleColorId,
+            }
+          )
+        : false;
 
+      // 이미 등록된 일정도 최신 분류 기준 및 기관명 검증을 소급 적용:
+      // 수동 고정(manualLectureOverride)이더라도 명백한 비강의 제외 대상(사후 사진정리 등)이면 비강의로 전환하며,
+      // 수동 고정이 없는 모든 기존 일정은 최신 evaluatedIsLecture로 재판정
       const resolvedIsLecture = isTravel || isExcludedRoutineOrDev
         ? false
         : parsed.manualLectureOverride !== undefined
           ? Boolean(parsed.isLecture)
-          : parsed.isLecture !== undefined
-            ? Boolean(parsed.isLecture)
+          : !eligibleColor
+            ? false
             : evaluatedIsLecture;
+
+      const finalTopic = isTravel
+        ? ""
+        : (parsed.lectureTopic || fallbackParsed.lectureTopic || extractLectureTopic(restoredSummary, rawDescription, finalOrg) || "");
 
       return {
         id,
@@ -182,13 +222,16 @@ export function mapEventToLectureItem(event: any): LectureItem {
         isLecture: resolvedIsLecture,
         manualLectureOverride: parsed.manualLectureOverride !== undefined ? Boolean(parsed.manualLectureOverride) : undefined,
         isTravelItem: isTravel, // 과거에 잘못 저장된 isTravelItem 플래그에 휘둘리지 않고 엄격히 판별
-        organization: finalOrg,
+        lectureTopic: resolvedIsLecture ? finalTopic : "",
+        organization: resolvedIsLecture ? finalOrg : "",
         orgAddress: finalOrgAddr,
         contactPerson: finalContactPerson,
         contactPhone1: finalContactPhone1,
         contactPhone2: finalContactPhone2,
         visitLocation: finalVisitLoc,
         lectureLocation: finalLectureLoc,
+        targetAgeOrGrade: finalTargetAgeOrGrade,
+        targetHeadcount: finalTargetHeadcount,
         fee: finalFee,
         parking: parsed.parking || "",
         supplies: parsed.supplies || "",
@@ -234,20 +277,23 @@ export function mapEventToLectureItem(event: any): LectureItem {
     autoParsed.contactPhone2
   );
 
-  const isLec = isTravel ? false : checkIfLectureEvent(
-    summary,
-    rawDescription,
-    autoParsed.fee || 0,
-    autoParsed.organization || "",
-    {
-      orgAddress: resolvedOrgAddr,
-      contactPerson: autoParsed.contactPerson || "",
-      contactPhone1: autoParsed.contactPhone1 || "",
-      lectureLocation: autoParsed.lectureLocation || "",
-      visitLocation: autoParsed.visitLocation || "",
-      parking: autoParsed.parking || "",
-    }
-  );
+  const isLec = isTravel || !isEligibleLectureColor(googleColorId)
+    ? false
+    : checkIfLectureEvent(
+        summary,
+        rawDescription,
+        autoParsed.fee || 0,
+        autoParsed.organization || "",
+        {
+          orgAddress: resolvedOrgAddr,
+          contactPerson: autoParsed.contactPerson || "",
+          contactPhone1: autoParsed.contactPhone1 || "",
+          lectureLocation: autoParsed.lectureLocation || "",
+          visitLocation: autoParsed.visitLocation || "",
+          parking: autoParsed.parking || "",
+          googleColorId,
+        }
+      );
 
   return {
     id,
@@ -259,13 +305,16 @@ export function mapEventToLectureItem(event: any): LectureItem {
     googleColorId,
     isLecture: isLec,
     isTravelItem: isTravel,
-    organization: autoParsed.organization || "",
+    lectureTopic: isLec ? (autoParsed.lectureTopic || "") : "",
+    organization: isLec ? (autoParsed.organization || "") : "",
     orgAddress: resolvedOrgAddr,
     contactPerson: autoParsed.contactPerson || "",
     contactPhone1: autoPhone1,
     contactPhone2: autoPhone2,
     visitLocation: autoParsed.visitLocation || "",
     lectureLocation: autoParsed.lectureLocation || "",
+    targetAgeOrGrade: autoParsed.targetAgeOrGrade || "",
+    targetHeadcount: autoParsed.targetHeadcount || "",
     fee: isTravel ? 0 : autoParsed.fee || 0,
     parking: autoParsed.parking || "",
     supplies: autoParsed.supplies || "",
@@ -287,15 +336,20 @@ export function formatLectureToPrivateProps(item: LectureItem) {
     summary: item.summary,
     startDateTime: item.startDateTime,
     endDateTime: item.endDateTime,
+    rawLocation: item.rawLocation,
+    rawDescription: item.rawDescription,
     isLecture: item.isLecture,
     manualLectureOverride: item.manualLectureOverride,
     isTravelItem: item.isTravelItem,
+    lectureTopic: item.lectureTopic,
     organization: item.organization,
     orgAddress: item.orgAddress,
     contactPerson: item.contactPerson,
     ...sortContactPhones(item.contactPhone1, item.contactPhone2),
     visitLocation: item.visitLocation,
     lectureLocation: item.lectureLocation,
+    targetAgeOrGrade: item.targetAgeOrGrade,
+    targetHeadcount: item.targetHeadcount,
     fee: item.fee,
     parking: item.parking,
     supplies: item.supplies,
@@ -312,8 +366,8 @@ export function formatLectureToPrivateProps(item: LectureItem) {
 
 /**
  * 구글 캘린더 이벤트의 description(설명) 포맷 생성
- * - [기관명], [주소] 등의 항목명을 제거하고 줄바꿈(\n\n)으로만 구분
- * - 내용이 비어있는 항목은 생략
+ * - 강의 일정(isLecture === true)인 경우 1~7번 번호와 줄바꿈 형식으로 기록 (내용이 없어도 1~7번 번호 유지)
+ * - 일반 일정(isLecture === false)인 경우 원문 그대로 기록
  */
 export function formatLectureDescription(it: Partial<LectureItem>): string {
   const isTravel =
@@ -325,69 +379,10 @@ export function formatLectureDescription(it: Partial<LectureItem>): string {
     return (it.notes || `[출발 안내] 권장 소요시간: ${it.travelMinutes || 45}분`).trim();
   }
 
-  const parts: string[] = [];
-
-  // 1. 기관명
-  if (it.organization && it.organization.trim()) {
-    parts.push(it.organization.trim());
+  if (it.isLecture === false) {
+    return (it.rawDescription ?? it.notes ?? "").trim();
   }
 
-  // 2. 주소
-  if (it.orgAddress && it.orgAddress.trim()) {
-    parts.push(it.orgAddress.trim());
-  }
-
-  // 3. 담당자 및 연락처 (내용이 없으면 생략, 동일한 번호 중복 노출 방지)
-  const person = (it.contactPerson || "").trim();
-  const rawPhones = [it.contactPhone1, it.contactPhone2]
-    .map((p) => (p || "").trim())
-    .filter(Boolean);
-  const uniquePhones: string[] = [];
-  for (const p of rawPhones) {
-    if (!uniquePhones.some((u) => u.replace(/\D/g, "") === p.replace(/\D/g, ""))) {
-      uniquePhones.push(p);
-    }
-  }
-  const phones = uniquePhones.join(", ");
-
-  if (person && phones) {
-    parts.push(`${person} (${phones})`);
-  } else if (person) {
-    parts.push(person);
-  } else if (phones) {
-    parts.push(phones);
-  }
-
-  // 4. 방문장소
-  if (it.visitLocation && it.visitLocation.trim()) {
-    parts.push(it.visitLocation.trim());
-  }
-
-  // 5. 강의장소
-  if (it.lectureLocation && it.lectureLocation.trim()) {
-    parts.push(it.lectureLocation.trim());
-  }
-
-  // 6. 강사료 (금액이 0보다 큰 경우에만 표기)
-  if (typeof it.fee === "number" && it.fee > 0) {
-    parts.push(`${it.fee.toLocaleString()}원`);
-  }
-
-  // 7. 주차
-  if (it.parking && it.parking.trim()) {
-    parts.push(it.parking.trim());
-  }
-
-  // 8. 준비물
-  if (it.supplies && it.supplies.trim()) {
-    parts.push(it.supplies.trim());
-  }
-
-  // 9. 참고사항
-  if (it.notes && it.notes.trim()) {
-    parts.push(it.notes.trim());
-  }
-
-  return parts.join("\n\n");
+  return formatStructuredLectureText(it);
 }
 

@@ -201,6 +201,13 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                           <span className="whitespace-pre-line break-all sm:break-words font-normal line-clamp-2 sm:line-clamp-none">
                             {item.summary || item.organization || "일정"}
                           </span>
+                          {item.isLecture &&
+                            item.lectureTopic &&
+                            !(item.summary || "").includes(item.lectureTopic) && (
+                              <div className="text-[9px] sm:text-[10px] opacity-95 truncate font-medium mt-0.5 bg-black/15 rounded px-1">
+                                주제: {item.lectureTopic}
+                              </div>
+                            )}
                         </div>
                       </div>
                     </div>

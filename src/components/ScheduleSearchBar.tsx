@@ -23,13 +23,18 @@ export function matchLectureSearch(item: LectureItem, query: string): boolean {
 
   const targetText = [
     item.summary,
+    item.lectureTopic,
     item.organization,
     item.contactPerson,
     item.contactPhone1,
     item.contactPhone2,
     item.lectureLocation,
     item.visitLocation,
+    item.targetAgeOrGrade,
+    item.targetHeadcount,
     item.orgAddress,
+    item.rawLocation,
+    item.rawDescription,
     item.notes,
     item.parking,
     item.supplies,
@@ -315,6 +320,11 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
                       >
                         {item.summary || "(제목 없음)"}
                       </p>
+                      {item.isLecture && item.lectureTopic && (
+                        <p className="text-[11px] font-semibold text-indigo-600 truncate mt-0.5">
+                          주제: {item.lectureTopic}
+                        </p>
+                      )}
 
                       {/* 부가 정보: 기관/장소 */}
                       {(item.organization || item.lectureLocation || item.visitLocation) && (

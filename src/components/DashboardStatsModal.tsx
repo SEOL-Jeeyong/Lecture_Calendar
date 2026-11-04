@@ -127,6 +127,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
     return (
       item.organization?.toLowerCase().includes(q) ||
       item.summary?.toLowerCase().includes(q) ||
+      item.lectureTopic?.toLowerCase().includes(q) ||
       item.contactPerson?.toLowerCase().includes(q) ||
       item.lectureLocation?.toLowerCase().includes(q) ||
       item.visitLocation?.toLowerCase().includes(q)
@@ -135,11 +136,11 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-2.5 sm:p-4 overflow-y-auto animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 max-w-3xl w-full p-5 sm:p-6 flex flex-col max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-150"
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 max-w-3xl w-full p-4 sm:p-6 flex flex-col max-h-[90dvh] sm:max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 모달 상단 헤더 */}
@@ -202,8 +203,13 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
           </div>
         </div>
 
+        {/* 스마트폰 및 PC 모두 세로 스크롤이 부드럽게 되도록 본문 전체 스크롤 컨테이너 적용 */}
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y pr-0.5 space-y-3 my-2"
+          style={{ WebkitOverflowScrolling: "touch" }}
+        >
         {/* 3대 핵심 지표 그리드 (클릭하여 해당 목록 조회 가능) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
           {/* 1. 총 예정 강의료 */}
           <div
             role="button"
@@ -317,7 +323,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
 
         {/* 📋 클릭 시 표시되는 강의 일정 목록 섹션 */}
         {activeTab !== "none" && (
-          <div className="border border-slate-200 rounded-xl bg-slate-50/70 p-3 sm:p-4 my-2 flex flex-col flex-1 min-h-0 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
+          <div className="border border-slate-200 rounded-xl bg-slate-50/70 p-3 sm:p-4 my-2 flex flex-col animate-in fade-in slide-in-from-top-2 duration-200">
             {/* 목록 헤더 & 검색바 */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-200 shrink-0">
               <div className="flex items-center gap-2">
@@ -401,7 +407,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
             </div>
 
               {/* 강의 목록 리스트 */}
-            <div className="overflow-y-auto space-y-2 mt-2.5 pr-1 flex-1 max-h-[38vh] sm:max-h-[42vh] scrollbar-thin">
+            <div className="space-y-2 mt-2.5 pr-0.5 sm:max-h-[42vh] sm:overflow-y-auto scrollbar-thin">
               {filteredList.length === 0 ? (
                 <div className="text-center py-8 text-slate-500 text-xs">
                   {searchQuery ? (
@@ -470,12 +476,17 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                           )}
                         </div>
 
-                        {/* 2행: 미수납 강의기관 & 일정명 */}
-                        <div className="flex items-baseline gap-2">
+                        {/* 2행: 미수납 강의기관 & 일정명 & 강의 주제 */}
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <h4 className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate">
                             {displayOrg}
                           </h4>
-                          {subTitle && (
+                          {item.lectureTopic && item.lectureTopic !== displayOrg && (
+                            <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 rounded-md truncate max-w-full">
+                              주제: {item.lectureTopic}
+                            </span>
+                          )}
+                          {subTitle && subTitle !== item.lectureTopic && (
                             <span className="text-xs text-slate-500 truncate hidden sm:inline">
                               {subTitle}
                             </span>
@@ -534,7 +545,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
         )}
 
         {/* 수납 진행 바 */}
-        <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 sm:p-3.5 my-2 shrink-0">
+        <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 sm:p-3.5 my-2">
           <div className="flex justify-between text-xs text-slate-600 mb-2">
             <span>
               강의 완료율:{" "}
@@ -553,9 +564,10 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
             />
           </div>
         </div>
+        </div>
 
         {/* 하단 닫기 버튼 */}
-        <div className="flex justify-between items-center pt-2 shrink-0">
+        <div className="flex justify-between items-center pt-2 border-t border-slate-100 shrink-0">
           <div className="text-[11px] text-slate-400">
             {activeTab === "none"
               ? "💡 위 카드를 클릭하면 상세 목록이 표시됩니다."

@@ -3,6 +3,17 @@
 import { isKoreanPredicateOrEnding } from "@/lib/traffic";
 
 /**
+ * 구글 캘린더 색상이 강의 일정 점검 대상(기본 파란색 또는 초록색)인지 확인
+ * - 기본 색상(파란색): colorId가 없거나 빈 문자열("")
+ * - 초록색: "2" (세이지/에메랄드 초록), "10" (바질/연두 초록)
+ * - 그 외 색상(빨강, 분홍, 주황, 노랑, 청록, 라벤더, 진파랑, 보라, 회색 등)은 강의 일정 점검 대상에서 제외(false)
+ */
+export function isEligibleLectureColor(googleColorId?: string): boolean {
+  const cid = (googleColorId || "").trim();
+  return cid === "" || cid === "2" || cid === "10";
+}
+
+/**
  * 출발/이동 일정 엄격 판별
  * - 시스템이 자동 등록한 출발 시간 블록([출발], 🚗 [출발] 등) 및 출발 시각 블록('OO시 출발')만 이동 블록으로 인정합니다.
  * - 사용자의 일반 일정("도착완료 카톡발송", "동탄 도착", "출발 전 미팅" 등)은 절대로 이동 일정으로 분류하지 않습니다.
@@ -72,6 +83,17 @@ export function checkIfExcludedNonLectureEvent(summary: string, description: str
     }
   }
 
+  // 3-1. 강의 사후 정리 / 행정 업무 / 강의 준비 작업 (예: "개인정보 강의한거 2개기관 사진정리", "강의 자료정리", "결과보고서 작성", "교안 수정" 등)
+  const adminOrPostTaskTitleRegex =
+    /(?:사진|자료|파일|서류|영수증|명함|일정|강의안|교안|설문|설문지|출강부|장비|짐|폴더|노트|메모)\s*정리|(?:강의|수업|교육|특강|연수)\s*(?:한\s*거|한거|했던\s*거|했던거|끝난\s*거|마친\s*거)|(?:결과\s*보고|보고서\s*작성|보고서\s*제출|보고서\s*정리|강의\s*준비|수업\s*준비|특강\s*준비|교안\s*작성|교안\s*수정|강의안\s*작성|강의안\s*수정|PPT\s*작성|PPT\s*수정|PPT\s*정리|자료\s*준비|자료\s*작성|자료\s*수정|자료\s*업로드|사진\s*업로드|영상\s*편집|영상\s*정리|정산\s*서류|세금\s*계산서|원천\s*징수)/i;
+  if (adminOrPostTaskTitleRegex.test(s)) {
+    const hasRealAddress = /(?:로|길)\s*\d+/.test(d);
+    const hasTeacherPhone = /(?:01[016789])[-.\s]?\d{3,4}[-.\s]?\d{4}/.test(d);
+    if (!hasRealAddress || !hasTeacherPhone) {
+      return true;
+    }
+  }
+
   // 4. 일반 일정/메모 (단순 식사/미팅, 일반 전화 통화, 단순 민원/신고, 단순 할 일 메모 등)
   // 단, 출강 현장 실무 정보(도로명주소 + 담당자 연락처 등)가 없는 단순 일정인 경우 제외
   const generalMemoTitleRegex =
@@ -114,6 +136,7 @@ export function checkIfLectureEvent(
     visitLocation?: string;
     parking?: string;
     isUploadedByImage?: boolean;
+    googleColorId?: string;
   }
 ): boolean {
   const s = (summary || "").trim();
@@ -123,6 +146,11 @@ export function checkIfLectureEvent(
   // 4번 기준: 사용자가 직접 이미지 파일을 Ctrl+V 해서 업로드한 경우 무조건 강의
   if (extra?.isUploadedByImage) {
     return true;
+  }
+
+  // 색상 기준: 구글 캘린더에서 기본 색깔(파란색, "")과 초록색("2", "10")인 경우에만 강의 일정 여부 점검
+  if (extra?.googleColorId !== undefined && !isEligibleLectureColor(extra.googleColorId)) {
+    return false;
   }
 
   // 3번 기준: 제외 대상 (이동 블록, 건강/생활 루틴, 개발/개인 업무, 일반 식사/통화/민원/메모) 최우선 제외
@@ -136,10 +164,13 @@ export function checkIfLectureEvent(
   }
 
   // 1번 기준: 제목(Summary)의 출강 기관명 및 강의 주제 키워드 확인
-  // 한국어 어미/용언('겪고', '끝난다고' 등)이나 허위 생성된 가짜 학교명은 기관명으로 인정하지 않음
+  // 한국어 어미/용언('겪고', '끝난다고' 등), 허위 생성된 가짜 학교명, 또는 '2개기관'/'2개 기관'/'교육기관' 등 수량·보통명사는 기관명으로 인정하지 않음
+  const compactOrg = (organization || "").replace(/\s+/g, "");
   const isInvalidBogusOrg =
     !organization ||
     isKoreanPredicateOrEnding(organization) ||
+    /^\d+\s*(?:개|곳|군데|개교|개소)/.test(organization) ||
+    /기관$/.test(compactOrg) ||
     /(?:다고|ㄴ다고|는다고|은다고|냐고|려고|으려고|고자|더라고|대고|자고|하고|되고|있고|없고|받고|주고|모시고|높이고|겪고|듣고|먹고|쉬고|치고|타고|놀고|살고|품고|닫고|열고|맡고|찾고|믿고|풀고|팔고|잡고|놓고|웃고|울고|밝고|맑고|좋고|싫고|쉽고|맞고)등학교$/.test(
       organization
     );
@@ -158,17 +189,9 @@ export function checkIfLectureEvent(
 
   const hasValidOrg =
     (!isInvalidBogusOrg &&
-      (organization.includes("학교") ||
-        organization.includes("유치원") ||
-        organization.includes("어린이집") ||
-        organization.includes("센터") ||
-        organization.includes("관") ||
-        organization.includes("원") ||
-        organization.includes("청") ||
-        organization.includes("이엔에스") ||
-        organization.includes("E&S") ||
-        organization.includes("기업") ||
-        organization.includes("회사"))) ||
+      /(?:학교|유치원|어린이집|얼집|센터|복지관|도서관|수련관|문화의집|문화관|박물관|미술관|과학관|기념관|체육관|회관|연수원|진흥원|교육원|문화원|연구원|학원|대학원|의료원|개발원|평가원|교육청|지원청|시청|구청|군청|경찰서|소방서|공단|공사|재단|협회|이엔에스|E&S|홀딩스|주식회사|\(주\))/.test(
+        organization
+      )) ||
     hasOrgInTitle;
 
   // 강의 주제 키워드 (의료 검사/치료인 '뇌파검사', '심리검사' 등은 강의 키워드에서 제외)

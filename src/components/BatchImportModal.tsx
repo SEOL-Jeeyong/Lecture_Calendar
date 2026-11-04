@@ -433,16 +433,16 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                       />
                     </div>
 
-                    {/* 장소 / 주소 */}
+                    {/* 장소 / 주소 및 강의장소, 대상 연령/인원 */}
                     <div className="sm:col-span-5">
                       <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                        주소 / 장소
+                        기관주소
                       </label>
                       <input
                         type="text"
-                        value={it.orgAddress || it.lectureLocation || ""}
+                        value={it.orgAddress || ""}
                         onChange={(e) => handleFieldChange(idx, "orgAddress", e.target.value)}
-                        placeholder="장소 또는 주소"
+                        placeholder="도로명 또는 지번 주소"
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
                       />
                     </div>
@@ -460,6 +460,48 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                         }
                         placeholder="0"
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-emerald-700"
+                      />
+                    </div>
+
+                    {/* 강의장소 (교내/사내 구체적 장소) */}
+                    <div className="sm:col-span-4">
+                      <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                        강의장소
+                      </label>
+                      <input
+                        type="text"
+                        value={it.lectureLocation || ""}
+                        onChange={(e) => handleFieldChange(idx, "lectureLocation", e.target.value)}
+                        placeholder="예: 후관 1층 시청각실, 2층 방송실"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+
+                    {/* 강의대상연령/학년 */}
+                    <div className="sm:col-span-4">
+                      <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                        강의대상연령/학년
+                      </label>
+                      <input
+                        type="text"
+                        value={it.targetAgeOrGrade || ""}
+                        onChange={(e) => handleFieldChange(idx, "targetAgeOrGrade", e.target.value)}
+                        placeholder="예: 초등 5학년, 전교생"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      />
+                    </div>
+
+                    {/* 강의대상인원 */}
+                    <div className="sm:col-span-4">
+                      <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                        강의대상인원
+                      </label>
+                      <input
+                        type="text"
+                        value={it.targetHeadcount || ""}
+                        onChange={(e) => handleFieldChange(idx, "targetHeadcount", e.target.value)}
+                        placeholder="예: 64명, 1,137명"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
                       />
                     </div>
                   </div>

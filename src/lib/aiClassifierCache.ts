@@ -1,8 +1,10 @@
 // AI 일정 분류 결과 로컬 스토리지 캐시 및 비동기 질의 헬퍼
 
 import { LectureItem } from "@/types/lecture";
+import { checkIfExcludedNonLectureEvent, isEligibleLectureColor } from "@/lib/lectureClassifier";
+import { isValidOrganizationName } from "@/lib/parser";
 
-const CACHE_STORAGE_KEY = "AI_LECTURE_CLASSIFICATION_CACHE_V2";
+const CACHE_STORAGE_KEY = "AI_LECTURE_CLASSIFICATION_CACHE_V3";
 
 export interface CachedAiClassification {
   isLecture: boolean;
@@ -84,9 +86,12 @@ export function isAmbiguousLectureItem(item: LectureItem): boolean {
   if (item.isTravelItem) return false;
   // 사용자가 수동으로 강의 여부를 직접 고정한 경우는 제외
   if (item.manualLectureOverride !== undefined) return false;
+  // 구글 캘린더에서 기본 색깔(파란색)과 초록색인 경우에만 강의 일정인지 여부 점검
+  if (!isEligibleLectureColor(item.googleColorId)) return false;
 
   const s = (item.summary || "").trim();
   const d = (item.rawDescription || item.notes || "").trim();
+  if (checkIfExcludedNonLectureEvent(s, d)) return false;
   const org = (item.organization || "").trim();
   const combined = `${s} ${d} ${org}`;
 
@@ -139,20 +144,41 @@ export async function enhanceLecturesWithAi(
 
   // 1단계: 캐시에 있는 판정 결과 즉시 반영
   const preProcessed = lectures.map((item) => {
+    const isExcluded = checkIfExcludedNonLectureEvent(
+      item.summary || "",
+      item.rawDescription || item.notes || ""
+    );
+    // 수동 고정되지 않았고 기본색(파란색)/초록색이 아니거나 제외 대상(사후 사진정리 등)인 일정은 무조건 비강의 유지
+    if (
+      item.manualLectureOverride === undefined &&
+      (!isEligibleLectureColor(item.googleColorId) || isExcluded)
+    ) {
+      if (item.isLecture || item.organization) {
+        changedCount++;
+        return { ...item, isLecture: false, organization: "", lectureTopic: "" };
+      }
+      return item;
+    }
+
     const hash = createContentHash(item);
     const cached = cache[item.id];
 
     if (cached && cached.contentHash === hash) {
+      const validCachedOrg = isValidOrganizationName(cached.organization) ? cached.organization : "";
+      const nextOrg = cached.isLecture ? (validCachedOrg || item.organization) : "";
+      const nextTopic = cached.isLecture ? (cached.lectureTopic || item.lectureTopic || "") : "";
       const isChanged =
         item.isLecture !== cached.isLecture ||
-        (cached.organization && item.organization !== cached.organization);
+        item.organization !== nextOrg ||
+        (nextTopic && item.lectureTopic !== nextTopic);
 
       if (isChanged) {
         changedCount++;
         return {
           ...item,
           isLecture: cached.isLecture,
-          organization: cached.organization || item.organization,
+          organization: nextOrg,
+          lectureTopic: nextTopic,
         };
       }
       return item;
@@ -198,15 +224,27 @@ export async function enhanceLecturesWithAi(
         for (const [id, aiRes] of Object.entries(data.results as Record<string, any>)) {
           const original = lectureMap.get(id);
           if (original) {
-            const nextIsLecture = Boolean(aiRes.isLecture);
-            const nextOrg = (aiRes.organization || "").trim() || original.organization;
+            const nextIsLecture =
+              Boolean(aiRes.isLecture) &&
+              isEligibleLectureColor(original.googleColorId) &&
+              !checkIfExcludedNonLectureEvent(original.summary || "", original.rawDescription || original.notes || "");
+            const validAiOrg = isValidOrganizationName(aiRes.organization) ? (aiRes.organization || "").trim() : "";
+            const nextOrg = nextIsLecture ? (validAiOrg || original.organization) : "";
+            const nextTopic = nextIsLecture
+              ? ((aiRes.lectureTopic || "").trim() || original.lectureTopic || "")
+              : "";
 
-            if (original.isLecture !== nextIsLecture || original.organization !== nextOrg) {
+            if (
+              original.isLecture !== nextIsLecture ||
+              original.organization !== nextOrg ||
+              original.lectureTopic !== nextTopic
+            ) {
               changedCount++;
               lectureMap.set(id, {
                 ...original,
                 isLecture: nextIsLecture,
                 organization: nextOrg,
+                lectureTopic: nextTopic,
               });
             }
 

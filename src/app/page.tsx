@@ -30,11 +30,14 @@ import {
   isValidOrganizationName,
   KOREAN_ADDRESS_REGEX,
   mergeConsecutiveLectures,
+  formatStructuredLectureText,
+  parseStructuredLectureSections,
 } from "@/lib/parser";
 import {
   checkIfLectureEvent,
   checkIfExcludedNonLectureEvent,
   checkIfTravelEvent,
+  isEligibleLectureColor,
 } from "@/lib/lectureClassifier";
 import { enhanceLecturesWithAi } from "@/lib/aiClassifierCache";
 import {
@@ -217,6 +220,27 @@ export default function HomePage() {
     if (savedMonthlyLectureOnly === "true") {
       setMonthlyLectureOnly(true);
     }
+
+    // 🔄 기존 로컬 스토리지의 구버전 AI 분류 캐시 제거 및 모든 월(lecture_events_*) 등록 일정 일괄 소급 정제
+    try {
+      localStorage.removeItem("AI_LECTURE_CLASSIFICATION_CACHE");
+      localStorage.removeItem("AI_LECTURE_CLASSIFICATION_CACHE_V2");
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("lecture_events_")) {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              const retroSanitized = sanitizeLectures(parsed);
+              localStorage.setItem(key, JSON.stringify(retroSanitized));
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("기존 등록 일정 로컬 스토리지 소급 정제 중 오류:", e);
+    }
   }, []);
 
   const handleToggleMonthlyLectureOnly = (checked: boolean) => {
@@ -310,6 +334,8 @@ export default function HomePage() {
             organization: "",
             visitLocation: "",
             lectureLocation: "",
+            targetAgeOrGrade: "",
+            targetHeadcount: "",
             fee: 0,
             isLecture: false,
             isTravelItem: true,
@@ -357,12 +383,13 @@ export default function HomePage() {
             })
           : null;
 
-        // 4. 기관명 결정: 잘못 파싱된 어미("매니저라고" 등)이거나 조작된 상호명이면 reparsed.organization 사용
+        // 4. 기관명 결정: 잘못 파싱된 어미("매니저라고" 등), 수량 표현("2개기관" 등), 조작된 상호명이면 reparsed.organization 사용
         //    단축 명칭("쉼센터", "아청센터")은 정식 명칭으로 자동 치환
         const candidateOrg = (isForcedBogusOrg || isInvalidOrg)
           ? (reparsed?.organization || "")
           : (rawOrg || reparsed?.organization || "");
-        const finalOrganization = resolveShortLocationName(candidateOrg);
+        const resolvedShortOrg = resolveShortLocationName(candidateOrg);
+        const finalOrganization = isValidOrganizationName(resolvedShortOrg) ? resolvedShortOrg : "";
 
         // 5. 담당자 결정 ("매니저라고", "안녕하세" 등 오탐지 단어 배제)
         const rawContact = (it.contactPerson || "").trim();
@@ -382,9 +409,10 @@ export default function HomePage() {
         const finalFee = (!it.fee || it.fee === 0) && reparsed?.fee ? reparsed.fee : (it.fee || 0);
 
         // 7. 강의 일정 판정 기준(docs/강의 판정기준.txt) 적용:
-        //    - 건강/생활 루틴, 개발 업무, 이동 블록, 단순 식사/통화/민원/메모는 무조건 비강의(false)로 강제 분류
+        //    - 건강/생활 루틴, 개발 업무, 강의 사후 사진/자료정리, 이동 블록, 단순 식사/통화/민원/메모, 비강의 색상(ToDo 회색 등)은 비강의(false)로 분류
         //    - 제목이나 메모(도로명 주소 + 담당자 연락처 + 강의 장소 등)에 출강 현장 정보가 있으면 강의(true)로 판정
         const isExcluded = checkIfExcludedNonLectureEvent(s, it.rawDescription || "");
+        const eligibleColor = isEligibleLectureColor(it.googleColorId);
         const evaluatedIsLec = checkIfLectureEvent(
           s,
           it.rawDescription || "",
@@ -397,32 +425,73 @@ export default function HomePage() {
             lectureLocation: finalLectureLoc,
             visitLocation: finalVisitLoc,
             parking: it.parking || reparsed?.parking || "",
+            googleColorId: it.googleColorId,
           }
         );
 
-        // 💡 수동 조정 최상위 권한: 사용자가 수동으로 강의 여부를 직접 지정했거나(isLecture !== undefined),
-        // 수동 조정 플래그(manualLectureOverride)가 설정된 경우, 자동 파싱 평가(evaluatedIsLec)로 절대 번복하지 않음!
-        const resolvedIsLecture = isActualTravel
+        // 💡 이미 등록된 일정도 최신 분류 기준 및 기관명 정제를 소급 적용:
+        // 명백한 비강의 제외 대상(사후 사진정리/개발/루틴 등)이면 무조건 비강의(false)로 정정하고,
+        // 수동 고정이 없는 모든 기존 일정은 최신 evaluatedIsLec 결과를 즉시 반영!
+        const resolvedIsLecture = isActualTravel || isExcluded
           ? false
           : it.manualLectureOverride !== undefined
             ? Boolean(it.isLecture)
-            : isExcluded
+            : !eligibleColor
               ? false
-              : it.isLecture !== undefined
-                ? Boolean(it.isLecture)
-                : evaluatedIsLec;
+              : evaluatedIsLec;
+
+        const rawLocText = (it.rawLocation !== undefined ? it.rawLocation : finalOrgAddr).trim();
+        const cleanedRawLocation =
+          rawLocText && !isLikelyAddress(rawLocText) && !isValidOrganizationName(rawLocText)
+            ? ""
+            : rawLocText;
+        let cleanedRawDesc = it.rawDescription !== undefined ? it.rawDescription : (it.notes || "");
+        if (isInvalidOrg && rawOrg && cleanedRawDesc) {
+          cleanedRawDesc = cleanedRawDesc
+            .split(/\r?\n/)
+            .filter((line) => line.trim() !== rawOrg)
+            .join("\n")
+            .trim();
+        }
+
+        const structuredDesc = parseStructuredLectureSections(cleanedRawDesc);
+        const existingNotesOnly = structuredDesc
+          ? structuredDesc.notes
+          : parseStructuredLectureSections(it.notes)?.notes ?? it.notes;
+        const resolvedNotes = resolvedIsLecture
+          ? mergeNotesWithReparsed(existingNotesOnly, reparsed?.notes, it.parking, it.supplies)
+          : cleanedRawDesc || mergeNotesWithReparsed(it.notes, reparsed?.notes, it.parking, it.supplies);
+        const finalContactPhone2 = it.contactPhone2 || reparsed?.contactPhone2 || "";
+
+        const formattedRawDescription = resolvedIsLecture
+          ? formatStructuredLectureText({
+              organization: finalOrganization,
+              orgAddress: finalOrgAddr,
+              contactPerson: resolvedContact,
+              contactPhone1: finalContactPhone1,
+              contactPhone2: finalContactPhone2,
+              visitLocation: finalVisitLoc,
+              lectureLocation: finalLectureLoc,
+              notes: resolvedNotes,
+            })
+          : cleanedRawDesc;
 
         return {
           ...it,
+          rawLocation: cleanedRawLocation,
+          rawDescription: formattedRawDescription,
+          lectureTopic: resolvedIsLecture ? (it.lectureTopic || reparsed?.lectureTopic || "") : "",
           organization: resolvedIsLecture ? finalOrganization : "",
           orgAddress: finalOrgAddr,
           contactPerson: resolvedContact,
           contactPhone1: finalContactPhone1,
-          contactPhone2: it.contactPhone2 || reparsed?.contactPhone2 || "",
+          contactPhone2: finalContactPhone2,
           visitLocation: finalVisitLoc,
           lectureLocation: finalLectureLoc,
+          targetAgeOrGrade: it.targetAgeOrGrade || reparsed?.targetAgeOrGrade || "",
+          targetHeadcount: it.targetHeadcount || reparsed?.targetHeadcount || "",
           fee: resolvedIsLecture ? finalFee : 0,
-          notes: mergeNotesWithReparsed(it.notes, reparsed?.notes, it.parking, it.supplies),
+          notes: resolvedNotes,
           isLecture: resolvedIsLecture,
           manualLectureOverride: it.manualLectureOverride !== undefined ? Boolean(it.manualLectureOverride) : undefined,
           isTravelItem: isActualTravel,
@@ -720,10 +789,12 @@ export default function HomePage() {
             (googleItem.summary || "").replace(/\s+/g, " ").trim();
           const locationDiffers =
             (localItem.rawLocation || "").trim() !== (googleItem.rawLocation || "").trim();
+          const descriptionDiffers =
+            (localItem.rawDescription || "").trim() !== (googleItem.rawDescription || "").trim();
           const colorDiffers =
             (localItem.googleColorId || "") !== (googleItem.googleColorId || "");
           const hasScheduleDiff =
-            startDiffers || endDiffers || summaryDiffers || locationDiffers || colorDiffers;
+            startDiffers || endDiffers || summaryDiffers || locationDiffers || descriptionDiffers || colorDiffers;
 
           const isPendingLocalSync = Boolean((localItem as any).pendingLocalSync);
 
@@ -1467,11 +1538,14 @@ export default function HomePage() {
           description: it.rawDescription || "",
           location: it.rawLocation || it.orgAddress || "",
         });
+        const validOrg = isValidOrganizationName(it.organization)
+          ? it.organization
+          : (reparsed.organization || "");
         const evaluatedIsLec = checkIfLectureEvent(
           s,
           it.rawDescription || "",
           it.fee || reparsed.fee || 0,
-          it.organization || reparsed.organization || "",
+          validOrg,
           {
             orgAddress: it.orgAddress || reparsed.orgAddress || "",
             contactPerson: it.contactPerson || reparsed.contactPerson || "",
@@ -1479,13 +1553,14 @@ export default function HomePage() {
             lectureLocation: it.lectureLocation || reparsed.lectureLocation || "",
             visitLocation: it.visitLocation || reparsed.visitLocation || "",
             parking: it.parking || reparsed.parking || "",
+            googleColorId: it.googleColorId,
           }
         );
 
         // 💡 수동 조정 최상위 권한: 사용자가 명시적으로 강의 여부를 지정한 일정은 일괄 재평가에서도 변경하지 않음
         const nextIsLecture = it.manualLectureOverride !== undefined
           ? Boolean(it.isLecture)
-          : isExcluded
+          : isExcluded || !isEligibleLectureColor(it.googleColorId)
             ? false
             : evaluatedIsLec;
         if (it.isLecture && !nextIsLecture) {
@@ -1899,6 +1974,8 @@ export default function HomePage() {
           contactPhone2: it.contactPhone2 || "",
           visitLocation: it.visitLocation || "",
           lectureLocation: it.lectureLocation || "",
+          targetAgeOrGrade: it.targetAgeOrGrade || "",
+          targetHeadcount: it.targetHeadcount || "",
           fee: it.fee || 0,
           parking: it.parking || "",
           supplies: it.supplies || "",
@@ -2573,6 +2650,60 @@ export default function HomePage() {
             onSelectLecture={(item) => {
               setSelectedLecture(item);
               setIsDetailModalOpen(true);
+            }}
+            onPrevWeek={handlePrev}
+            onNextWeek={handleNext}
+            onToggleLecture={(item) => {
+              const nextIsLecture = !item.isLecture;
+              handleUpdateLecture(
+                {
+                  ...item,
+                  isLecture: nextIsLecture,
+                  manualLectureOverride: true,
+                  hasTravelEvent: nextIsLecture,
+                },
+                true
+              );
+            }}
+            onCreateLectureAtSlot={(startIso, endIso) => {
+              const newItem: LectureItem = {
+                id: "new_" + Date.now(),
+                summary: "",
+                startDateTime: startIso,
+                endDateTime: endIso,
+                rawLocation: "",
+                rawDescription: "",
+                lectureTopic: "",
+                organization: "",
+                orgAddress: "",
+                contactPerson: "",
+                contactPhone1: "",
+                contactPhone2: "",
+                visitLocation: "",
+                lectureLocation: "",
+                fee: 0,
+                parking: "",
+                supplies: "",
+                notes: "",
+                isCompleted: false,
+                isPaid: false,
+                colorPresetId: "blue-modern",
+                isLecture: true,
+                hasTravelEvent: true,
+                travelMinutes: 45,
+              };
+              setSelectedLecture(newItem);
+              setIsDetailModalOpen(true);
+            }}
+            onMoveLecture={(item, newStartIso, newEndIso) => {
+              handleUpdateLecture(
+                {
+                  ...item,
+                  startDateTime: newStartIso,
+                  endDateTime: newEndIso,
+                },
+                true
+              );
             }}
           />
         ) : (

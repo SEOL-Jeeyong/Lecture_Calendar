@@ -13,6 +13,7 @@ import {
   resolveShortLocationName,
   getEffectiveOriginForLecture,
   DEFAULT_ORIGIN_ADDRESS,
+  GEMINI_API_KEY_STORAGE_KEY,
   ArrivalBufferRule,
   getSavedArrivalBufferRules,
   DEFAULT_ARRIVAL_BUFFER_RULES,
@@ -51,6 +52,7 @@ import {
   RefreshCw,
   Key,
   Settings,
+  Users,
 } from "lucide-react";
 import {
   parseLectureText,
@@ -60,8 +62,15 @@ import {
   isValidContactPerson,
   cleanLectureRoomField,
   KOREAN_ADDRESS_REGEX,
+  formatStructuredLectureText,
+  parseStructuredLectureSections,
 } from "@/lib/parser";
-import { checkIfLectureEvent, checkIfTravelEvent } from "@/lib/lectureClassifier";
+import {
+  checkIfLectureEvent,
+  checkIfTravelEvent,
+  checkIfExcludedNonLectureEvent,
+  isEligibleLectureColor,
+} from "@/lib/lectureClassifier";
 import { cleanHtmlToPlainText } from "@/lib/utils";
 import { ArrivalBufferModal } from "@/components/ArrivalBufferModal";
 
@@ -136,6 +145,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const [formData, setFormData] = useState<LectureItem | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isExtractingCoreInfo, setIsExtractingCoreInfo] = useState(false);
   const [applyTravelSchedule, setApplyTravelSchedule] = useState(true);
   // T맵 실시간 경로 계산 상태
   const [isCalculatingTmap, setIsCalculatingTmap] = useState(false);
@@ -323,6 +333,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           contactPhone2: item.contactPhone2 || "",
           visitLocation: "", // 출발/이동 일정은 방문장소를 비워둠
           lectureLocation: "", // 출발/이동 일정은 강의장소를 비워둠
+          targetAgeOrGrade: "",
+          targetHeadcount: "",
           parking: "",
           supplies: "",
           notes: cleanHtmlToPlainText(item.notes || item.rawDescription || ""),
@@ -341,7 +353,16 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         return;
       }
 
-      const isLec = item.isLecture !== undefined ? item.isLecture : false;
+      const isExcluded = checkIfExcludedNonLectureEvent(summary, item.rawDescription || "");
+      const eligibleColor = isEligibleLectureColor(item.googleColorId);
+      const isLec =
+        item.manualLectureOverride !== undefined
+          ? Boolean(item.isLecture)
+          : isExcluded || !eligibleColor
+            ? false
+            : item.isLecture !== undefined
+              ? Boolean(item.isLecture)
+              : false;
       // 강의장소는 도로명 주소가 아닌 건물 실내 공간(몇 층, 어느 실 - 교실, 과학실, 시청각실 등)만 정제 추출
       const cleanedLectureLoc = cleanLectureRoomField(item.lectureLocation);
 
@@ -405,23 +426,93 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       const { contactPhone1: resolvedPhone1, contactPhone2: resolvedPhone2 } = sortContactPhones(rawPhone1, rawPhone2);
 
       const reparsedOrgAddr = (autoReparsed.orgAddress && isLikelyAddress(autoReparsed.orgAddress)) ? autoReparsed.orgAddress : "";
+      const rawLocCandidate = (
+        item.rawLocation !== undefined
+          ? item.rawLocation
+          : cleanedOrgAddr || reparsedOrgAddr || ""
+      ).trim();
+      const initialRawLocation =
+        rawLocCandidate && !isLikelyAddress(rawLocCandidate) && !isValidOrganizationName(rawLocCandidate)
+          ? ""
+          : rawLocCandidate;
+      let initialRawDescription = cleanHtmlToPlainText(
+        item.rawDescription !== undefined && item.rawDescription !== ""
+          ? item.rawDescription
+          : item.notes || ""
+      );
+      if (isInvalidOrg && rawOrg && initialRawDescription) {
+        initialRawDescription = initialRawDescription
+          .split(/\r?\n/)
+          .filter((line) => line.trim() !== rawOrg)
+          .join("\n")
+          .trim();
+      }
+
+      const candidateOrg = resolveShortLocationName(cleanedOrg || autoReparsed.organization || "");
+      const validOrg = isValidOrganizationName(candidateOrg) ? candidateOrg : "";
+      const finalInitialOrgAddr =
+        cleanedOrgAddr ||
+        reparsedOrgAddr ||
+        (isLikelyAddress(initialRawLocation) ? initialRawLocation : "");
+      const finalInitialFee = item.fee || autoReparsed.fee || 0;
+
+      // 이미 등록된 일정도 최신 분류 기준 소급 적용
+      const evaluatedModalIsLec =
+        !isExcluded && eligibleColor
+          ? checkIfLectureEvent(summary, initialRawDescription, finalInitialFee, validOrg, {
+              orgAddress: finalInitialOrgAddr,
+              contactPerson: resolvedContactPerson,
+              contactPhone1: resolvedPhone1,
+              lectureLocation: resolvedLectureLocation,
+              visitLocation: item.visitLocation || autoReparsed.visitLocation || "",
+              parking: item.parking || autoReparsed.parking || "",
+              googleColorId: item.googleColorId,
+            })
+          : false;
+
+      const resolvedModalIsLec = isExcluded
+        ? false
+        : item.manualLectureOverride !== undefined
+          ? Boolean(item.isLecture)
+          : !eligibleColor
+            ? false
+            : evaluatedModalIsLec;
+
+      const finalVisitLoc = item.visitLocation || autoReparsed.visitLocation || "";
+      const cleanedMergedNotes = cleanHtmlToPlainText(mergedNotes);
+      const structuredInitialDesc = resolvedModalIsLec
+        ? formatStructuredLectureText({
+            organization: validOrg,
+            orgAddress: finalInitialOrgAddr,
+            contactPerson: resolvedContactPerson,
+            contactPhone1: resolvedPhone1,
+            contactPhone2: resolvedPhone2,
+            visitLocation: finalVisitLoc,
+            lectureLocation: resolvedLectureLocation,
+            notes: cleanedMergedNotes,
+          })
+        : initialRawDescription || cleanedMergedNotes;
 
       const initialData: LectureItem = {
         ...item,
-        rawDescription: cleanHtmlToPlainText(item.rawDescription || ""),
-        organization: resolveShortLocationName(cleanedOrg || autoReparsed.organization || ""),
-        orgAddress: cleanedOrgAddr || reparsedOrgAddr || "",
+        rawLocation: initialRawLocation,
+        rawDescription: structuredInitialDesc,
+        lectureTopic: resolvedModalIsLec ? (item.lectureTopic || autoReparsed.lectureTopic || "") : "",
+        organization: resolvedModalIsLec ? validOrg : "",
+        orgAddress: finalInitialOrgAddr,
         contactPerson: resolvedContactPerson,
         contactPhone1: resolvedPhone1,
         contactPhone2: resolvedPhone2,
-        visitLocation: item.visitLocation || autoReparsed.visitLocation || "",
+        visitLocation: finalVisitLoc,
         lectureLocation: resolvedLectureLocation,
+        targetAgeOrGrade: item.targetAgeOrGrade || autoReparsed.targetAgeOrGrade || "",
+        targetHeadcount: item.targetHeadcount || autoReparsed.targetHeadcount || "",
         parking: "",
         supplies: "",
-        notes: cleanHtmlToPlainText(mergedNotes),
+        notes: cleanedMergedNotes,
         isTravelItem: isActualTravel, // "도착완료 카톡발송" 등 일반 일정은 출발 일정으로 절대 오인하지 않음
-        isLecture: isLec,
-        hasTravelEvent: item.hasTravelEvent !== undefined ? item.hasTravelEvent : true,
+        isLecture: resolvedModalIsLec,
+        hasTravelEvent: item.hasTravelEvent !== undefined ? item.hasTravelEvent : resolvedModalIsLec,
         travelMinutes: item.travelMinutes || 45,
         googleColorId: item.googleColorId || "", // 색상이 지정되지 않은 경우 구글 캘린더 기본 색상 유지
       };
@@ -433,7 +524,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       setTmapNeedsKey(false);
 
       // 강의 일정이고 목적지 정보가 있으면 모달 열릴 때 T맵 실시간 소요시간 자동 조회
-      if (isLec && extractDestinationQuery(initialData)) {
+      if (resolvedModalIsLec && extractDestinationQuery(initialData)) {
         fetchTmapTravelTime(initialData, false);
       }
     }
@@ -458,7 +549,68 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   if (!isOpen || !formData) return null;
 
   const handleChange = (field: keyof LectureItem, value: any) => {
-    setFormData((prev) => (prev ? { ...prev, [field]: value } : null));
+    setFormData((prev) => {
+      if (!prev) return null;
+      const next = { ...prev, [field]: value };
+
+      if (!next.isTravelItem && (field === "summary" || field === "rawDescription")) {
+        const structured = parseStructuredLectureSections(next.rawDescription || "");
+        if (structured && structured.isStructured) {
+          next.organization = structured.organization;
+          next.orgAddress = structured.orgAddress;
+          next.rawLocation = structured.orgAddress || next.rawLocation || "";
+          next.contactPerson = structured.contactPerson;
+          next.contactPhone1 = structured.contactPhone1;
+          next.contactPhone2 = structured.contactPhone2;
+          next.visitLocation = structured.visitLocation;
+          next.lectureLocation = structured.lectureLocation;
+          next.notes = structured.notes;
+        }
+
+        const parsed = parseLectureText({
+          title: next.summary || "",
+          description: next.rawDescription || "",
+          location: next.orgAddress || next.rawLocation || "",
+        });
+        if (!structured?.isStructured) {
+          const candOrg = resolveShortLocationName(
+            parsed.organization || (isValidOrganizationName(next.organization) ? next.organization : "") || ""
+          );
+          next.organization = isValidOrganizationName(candOrg) ? candOrg : "";
+          next.orgAddress = parsed.orgAddress || next.rawLocation || next.orgAddress || "";
+          if (parsed.contactPerson && isValidContactPerson(parsed.contactPerson)) {
+            next.contactPerson = parsed.contactPerson;
+          }
+          if (parsed.contactPhone1 || parsed.contactPhone2) {
+            const sorted = sortContactPhones(
+              parsed.contactPhone1 || next.contactPhone1,
+              parsed.contactPhone2 || next.contactPhone2
+            );
+            next.contactPhone1 = sorted.contactPhone1;
+            next.contactPhone2 = sorted.contactPhone2;
+          }
+          if (parsed.visitLocation) next.visitLocation = parsed.visitLocation;
+          if (parsed.lectureLocation) {
+            next.lectureLocation = cleanLectureRoomField(parsed.lectureLocation) || next.lectureLocation;
+          }
+          next.notes = parsed.notes || "";
+        }
+        if (parsed.lectureTopic) {
+          next.lectureTopic = parsed.lectureTopic;
+        }
+        if (parsed.targetAgeOrGrade) {
+          next.targetAgeOrGrade = parsed.targetAgeOrGrade;
+        }
+        if (parsed.targetHeadcount) {
+          next.targetHeadcount = parsed.targetHeadcount;
+        }
+        if (!next.fee && parsed.fee) {
+          next.fee = parsed.fee;
+        }
+      }
+
+      return next;
+    });
   };
 
   // 날짜/시간 포맷 및 수정 헬퍼 함수
@@ -600,28 +752,36 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       // 연락처1에는 010 번호, 연락처2에는 지역번호가 우선 배정되도록 자동 정렬
       const { contactPhone1: nextContactPhone1, contactPhone2: nextContactPhone2 } = sortContactPhones(rawNextPhone1, rawNextPhone2);
       const nextVisitLoc = parsed.visitLocation || prev.visitLocation;
-      const nextLectureLoc = cleanLectureRoomField(parsed.lectureLocation) || cleanLectureRoomField(prev.lectureLocation);
+      const nextLectureLoc =
+        cleanLectureRoomField(parsed.lectureLocation) ||
+        cleanLectureRoomField(prev.lectureLocation) ||
+        prev.lectureLocation ||
+        "";
+      const nextTargetAgeOrGrade = parsed.targetAgeOrGrade || prev.targetAgeOrGrade || "";
+      const nextTargetHeadcount = parsed.targetHeadcount || prev.targetHeadcount || "";
       const nextFee = parsed.fee || prev.fee;
 
       // 💡 수동 조정 최상위 권한 보장:
-      // 사용자가 수동으로 강의ON/OFF를 지정했거나 현재 상태가 있으면,
-      // '자동 파싱'을 누르더라도 사용자가 설정한 강의 여부를 절대 번복하지 않고 100% 보존합니다!
+      // 사용자가 수동으로 강의ON/OFF를 직접 지정한 경우(manualLectureOverride !== undefined)에만 보존하고,
+      // 그 외에는 최신 판정 기준(제외 키워드, 색상 기준 등)으로 재평가합니다.
+      const isExcluded = checkIfExcludedNonLectureEvent(prev.summary, prev.rawDescription || mergedParsedNotes);
+      const eligibleColor = isEligibleLectureColor(prev.googleColorId);
       const userPreservedIsLecture = prev.manualLectureOverride !== undefined
         ? prev.isLecture
-        : prev.isLecture !== undefined
-          ? prev.isLecture
-          : undefined;
+        : undefined;
 
-      const evaluatedIsLecture = prev.isTravelItem
-        ? false
-        : checkIfLectureEvent(prev.summary, prev.rawDescription || mergedParsedNotes, nextFee, nextOrg, {
-            orgAddress: nextOrgAddr,
-            contactPerson: nextContactPerson,
-            contactPhone1: nextContactPhone1,
-            lectureLocation: nextLectureLoc,
-            visitLocation: nextVisitLoc,
-            parking: parsed.parking || "",
-          });
+      const evaluatedIsLecture =
+        prev.isTravelItem || isExcluded || !eligibleColor
+          ? false
+          : checkIfLectureEvent(prev.summary, prev.rawDescription || mergedParsedNotes, nextFee, nextOrg, {
+              orgAddress: nextOrgAddr,
+              contactPerson: nextContactPerson,
+              contactPhone1: nextContactPhone1,
+              lectureLocation: nextLectureLoc,
+              visitLocation: nextVisitLoc,
+              parking: parsed.parking || "",
+              googleColorId: prev.googleColorId,
+            });
 
       const nextIsLecture = userPreservedIsLecture !== undefined ? userPreservedIsLecture : evaluatedIsLecture;
 
@@ -634,9 +794,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         orgAddress: nextOrgAddr,
         contactPerson: nextContactPerson,
         contactPhone1: nextContactPhone1,
-        contactPhone2: parsed.contactPhone2 || prev.contactPhone2,
+        contactPhone2: nextContactPhone2 || parsed.contactPhone2 || prev.contactPhone2,
         visitLocation: nextVisitLoc,
         lectureLocation: nextLectureLoc,
+        targetAgeOrGrade: nextTargetAgeOrGrade,
+        targetHeadcount: nextTargetHeadcount,
         fee: nextIsLecture ? nextFee : 0,
         parking: "",
         supplies: "",
@@ -645,15 +807,69 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     });
   };
 
-  // '강의ON' 설정 시 출발시간 일정표 자동 기록, 해제(강의OFF) 시 출발시간 일정표 즉시 삭제
+  // 제목(Summary)과 메모(Description)에서 8가지 핵심 항목을 즉시 재추출 (정규식 + Gemini API 보강)
+  const handleExtractCoreInfo = async () => {
+    if (!formData || formData.isTravelItem) return;
+    handleAutoReParse();
+    setIsExtractingCoreInfo(true);
+    try {
+      const savedGeminiKey =
+        typeof window !== "undefined"
+          ? localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY) || ""
+          : "";
+      const res = await fetch("/api/parse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: formData.summary || "",
+          text: formData.rawDescription ?? formData.notes ?? "",
+          location: formData.rawLocation ?? formData.orgAddress ?? "",
+          apiKey: savedGeminiKey,
+        }),
+      });
+      const json = await res.json();
+      if (json.success && json.data) {
+        const d = json.data;
+        setFormData((prev) => {
+          if (!prev) return null;
+          const { contactPhone1: p1, contactPhone2: p2 } = sortContactPhones(
+            d.contactPhone1 || prev.contactPhone1,
+            d.contactPhone2 || prev.contactPhone2
+          );
+          return {
+            ...prev,
+            organization: d.organization || prev.organization || "",
+            orgAddress: d.orgAddress || prev.orgAddress || "",
+            lectureLocation: d.lectureLocation || prev.lectureLocation || "",
+            contactPerson: d.contactPerson || prev.contactPerson || "",
+            contactPhone1: p1,
+            contactPhone2: p2,
+            targetAgeOrGrade: d.targetAgeOrGrade || prev.targetAgeOrGrade || "",
+            targetHeadcount: d.targetHeadcount || prev.targetHeadcount || "",
+            fee: d.fee || prev.fee || 0,
+          };
+        });
+      }
+    } catch (err) {
+      console.warn("핵심정보 추출 API 호출 오류:", err);
+    } finally {
+      setIsExtractingCoreInfo(false);
+    }
+  };
+
+  // '강의ON' 설정 시 출발시간 일정표 자동 기록 및 1~7번 텍스트 형식 적용, 해제(강의OFF) 시 출발시간 일정표 즉시 삭제
   const handleToggleLecture = async () => {
     if (!formData) return;
     const nextIsLecture = !formData.isLecture;
+    const nextRawDescription = nextIsLecture
+      ? formatStructuredLectureText(formData)
+      : formData.rawDescription || formData.notes || "";
     const updatedItem: LectureItem = {
       ...formData,
       isLecture: nextIsLecture,
       manualLectureOverride: true, // 💡 사용자가 직접 수동 조정한 상태임을 명시하여 자동 파싱에 의한 재전환 차단
       hasTravelEvent: nextIsLecture,
+      rawDescription: nextRawDescription,
       departureTime: trafficCalc.departureTime,
       arrivalTargetTime: trafficCalc.arrivalTargetTime,
     };
@@ -674,16 +890,73 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     if (!formData) return;
     setIsSaving(true);
     try {
-      // 연락처1에는 010 번호, 연락처2에는 지역번호가 우선 배정되도록 자동 정렬 및 동일 번호 중복 제거
-      const { contactPhone1: cleanPhone1, contactPhone2: cleanPhone2 } = sortContactPhones(
-        formData.contactPhone1,
-        formData.contactPhone2
-      );
+      const structured = !formData.isTravelItem
+        ? parseStructuredLectureSections(formData.rawDescription || "")
+        : null;
+      const parsed = !formData.isTravelItem
+        ? parseLectureText({
+            title: formData.summary || "",
+            description: formData.rawDescription || "",
+            location: formData.orgAddress || formData.rawLocation || "",
+          })
+        : null;
 
-      const finalItem = {
+      const resolvedOrg = structured?.isStructured
+        ? structured.organization
+        : resolveShortLocationName(formData.organization || parsed?.organization || "");
+      const resolvedAddr = structured?.isStructured
+        ? structured.orgAddress
+        : (formData.orgAddress || parsed?.orgAddress || formData.rawLocation || "");
+      const resolvedPerson = structured?.isStructured
+        ? structured.contactPerson
+        : ((formData.contactPerson && isValidContactPerson(formData.contactPerson)
+            ? formData.contactPerson
+            : parsed?.contactPerson && isValidContactPerson(parsed.contactPerson)
+              ? parsed.contactPerson
+              : "") || "");
+      const { contactPhone1: cleanPhone1, contactPhone2: cleanPhone2 } = sortContactPhones(
+        structured?.isStructured ? structured.contactPhone1 : (formData.contactPhone1 || parsed?.contactPhone1),
+        structured?.isStructured ? structured.contactPhone2 : (formData.contactPhone2 || parsed?.contactPhone2)
+      );
+      const resolvedVisitLoc = structured?.isStructured
+        ? structured.visitLocation
+        : (formData.visitLocation || parsed?.visitLocation || "");
+      const resolvedLectureLoc = structured?.isStructured
+        ? structured.lectureLocation
+        : (formData.lectureLocation || cleanLectureRoomField(parsed?.lectureLocation) || "");
+      const resolvedNotes = structured?.isStructured
+        ? structured.notes
+        : (parsed?.notes || formData.notes || "");
+
+      const finalStructuredText = formData.isLecture
+        ? formatStructuredLectureText({
+            organization: resolvedOrg,
+            orgAddress: resolvedAddr,
+            contactPerson: resolvedPerson,
+            contactPhone1: cleanPhone1,
+            contactPhone2: cleanPhone2,
+            visitLocation: resolvedVisitLoc,
+            lectureLocation: resolvedLectureLoc,
+            notes: resolvedNotes,
+          })
+        : (formData.rawDescription ?? formData.notes ?? "");
+
+      const finalItem: LectureItem = {
         ...formData,
+        rawLocation: resolvedAddr || formData.rawLocation || "",
+        rawDescription: finalStructuredText,
+        notes: resolvedNotes,
+        lectureTopic: formData.lectureTopic || parsed?.lectureTopic || "",
+        organization: resolvedOrg,
+        orgAddress: resolvedAddr,
+        contactPerson: resolvedPerson,
         contactPhone1: cleanPhone1,
         contactPhone2: cleanPhone2,
+        visitLocation: resolvedVisitLoc,
+        lectureLocation: resolvedLectureLoc,
+        targetAgeOrGrade: formData.targetAgeOrGrade || parsed?.targetAgeOrGrade || "",
+        targetHeadcount: formData.targetHeadcount || parsed?.targetHeadcount || "",
+        fee: formData.fee || parsed?.fee || 0,
         departureTime: trafficCalc.departureTime,
         arrivalTargetTime: trafficCalc.arrivalTargetTime,
       };
@@ -760,16 +1033,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             </span>
           </div>
           <div className="flex items-center space-x-1.5 shrink-0">
-            {!formData.isTravelItem && (
-              <button
-                type="button"
-                onClick={handleAutoReParse}
-                className="flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors border border-indigo-200/60"
-              >
-                <Wand2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">자동 파싱</span>
-              </button>
-            )}
             <button
               onClick={onClose}
               className="p-1.5 rounded-full hover:bg-slate-200 text-slate-500 transition-colors"
@@ -1130,117 +1393,75 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             </div>
           )}
 
-          {/* 상세 관리 항목 그리드 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3.5 gap-y-2.5">
-            {/* 1. 기관명 */}
-            <div>
-              <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
-                <Building className="w-3.5 h-3.5 text-blue-600" />
-                <span>1. 기관명</span>
-              </label>
-              <input
-                type="text"
-                value={formData.organization}
-                onChange={(e) => handleChange("organization", e.target.value)}
-                placeholder="예: 현민초등학교, 도박센터"
-                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
-
-            {/* 2. 기관주소 */}
-            <div>
-              <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
-                <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                <span>2. 기관주소</span>
-              </label>
-              <input
-                type="text"
-                value={formData.orgAddress}
-                onChange={(e) => handleChange("orgAddress", e.target.value)}
-                placeholder="기관 도로명/지번 주소"
-                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
-
-            {/* 3. 담당자 */}
-            <div>
-              <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
-                <User className="w-3.5 h-3.5 text-blue-600" />
-                <span>3. 담당자</span>
-              </label>
-              <input
-                type="text"
-                value={formData.contactPerson}
-                onChange={(e) => handleChange("contactPerson", e.target.value)}
-                placeholder="담당자 이름"
-                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-
-            {/* 4. 담당자연락처 */}
-            <div>
-              <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
-                <Phone className="w-3.5 h-3.5 text-blue-600" />
-                <span>4. 담당자연락처</span>
-              </label>
-              <div className="flex items-center gap-1.5">
+          {/* 항목 칸막이를 없애고 1~7번 번호와 줄바꿈 텍스트로 구글 캘린더와 동일하게 기록하는 통합 영역 */}
+          <div className="space-y-2.5">
+            {/* 강의 일정일 때 강의 주제 표시 */}
+            {formData.isLecture && (
+              <div>
+                <label className="flex items-center space-x-1 font-bold text-slate-700 mb-1 text-xs">
+                  <GraduationCap className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>강의 주제</span>
+                </label>
                 <input
                   type="text"
-                  value={formData.contactPhone1 || ""}
-                  onChange={(e) => handleChange("contactPhone1", e.target.value)}
-                  placeholder="010-0000-0000"
-                  className="w-full min-w-0 px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
-                />
-                <span className="text-slate-400 font-bold text-xs shrink-0">/</span>
-                <input
-                  type="text"
-                  value={formData.contactPhone2 || ""}
-                  onChange={(e) => handleChange("contactPhone2", e.target.value)}
-                  placeholder="031-000-0000"
-                  className="w-full min-w-0 px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                  value={formData.lectureTopic || ""}
+                  onChange={(e) => handleChange("lectureTopic", e.target.value)}
+                  placeholder="제목/설명에서 강의 주제가 자동 인식되며 직접 수정할 수 있습니다"
+                  className="w-full px-3 py-1.5 border border-indigo-200 bg-indigo-50/40 focus:bg-white rounded-lg text-xs font-semibold text-indigo-900 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 />
               </div>
-            </div>
+            )}
 
-            {/* 5. 방문장소 */}
+            {/* 단일 통합 텍스트창 (1. 기관명 ~ 7. 참고사항 번호와 줄바꿈 형식, 내용이 없어도 번호 유지) */}
             <div>
-              <label className="font-bold text-slate-700 mb-1 text-xs block">
-                5. 방문장소
-              </label>
-              <input
-                type="text"
-                value={formData.visitLocation}
-                onChange={(e) => handleChange("visitLocation", e.target.value)}
-                placeholder="본관 1층 교무실 등"
-                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-
-            {/* 6. 강의장소 */}
-            <div>
-              <label className="font-bold text-slate-700 mb-1 text-xs block">
-                6. 강의장소
-              </label>
-              <input
-                type="text"
-                value={formData.lectureLocation}
-                onChange={(e) => handleChange("lectureLocation", e.target.value)}
-                placeholder="2학년 3반 교실"
-                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs"
-              />
-            </div>
-
-            {/* 7. 참고사항 (주차 정보, 준비물, 참고사항 통합 - 기본 3줄 높이) */}
-            <div className="sm:col-span-2">
-              <label className="font-bold text-slate-700 mb-1 text-xs block">
-                7. 참고사항
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs">
+                  <FileText className="w-3.5 h-3.5 text-blue-600" />
+                  <span>
+                    {formData.isLecture
+                      ? "강의 상세 내용 (1~7번 텍스트 형식 · 구글 캘린더와 동일 저장)"
+                      : "설명 / 메모"}
+                  </span>
+                </label>
+                {formData.isLecture && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const formatted = formatStructuredLectureText(formData);
+                      setFormData((prev) => (prev ? { ...prev, rawDescription: formatted } : null));
+                    }}
+                    className="text-[11px] font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded border border-blue-200 transition-colors"
+                    title="1~7번 번호 양식을 다시 정렬합니다 (내용이 없어도 번호 유지)"
+                  >
+                    1~7번 양식 정렬
+                  </button>
+                )}
+              </div>
               <textarea
-                rows={3}
-                value={formData.notes}
-                onChange={(e) => handleChange("notes", e.target.value)}
-                placeholder="주차 정보, 준비물, 특이사항 메모"
-                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                rows={16}
+                value={formData.rawDescription ?? ""}
+                onChange={(e) => handleChange("rawDescription", e.target.value)}
+                onBlur={() => {
+                  if (formData.isLecture) {
+                    const structured = parseStructuredLectureSections(formData.rawDescription || "");
+                    if (structured && structured.isStructured) {
+                      const normalized = formatStructuredLectureText({
+                        ...formData,
+                        ...structured,
+                      });
+                      setFormData((prev) =>
+                        prev ? { ...prev, ...structured, rawDescription: normalized } : null
+                      );
+                    }
+                    if (extractDestinationQuery(formData)) {
+                      fetchTmapTravelTime(formData, false);
+                    }
+                  }
+                }}
+                placeholder={
+                  "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 참고사항\n"
+                }
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-y leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white"
               />
             </div>
           </div>

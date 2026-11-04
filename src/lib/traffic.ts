@@ -689,16 +689,23 @@ export function extractDestinationQuery(item: Partial<LectureItem>): string {
   // 제목에 포함된 지역명 힌트 추출 (예: "도박예방화성 신동초(3)" -> "화성")
   const regionHint = extractRegionHint(summary);
 
-  // 2. [2순위] 기관명(organization) 확인
+  // 2. [2순위] 기관명(organization) 확인 ('2개기관', '2개 기관', '교육기관' 등 수량·보통명사는 목적지에서 제외)
   if (item.organization && item.organization.trim()) {
     const org = item.organization.trim();
-    const resolvedOrg = resolveShortLocationName(org);
-    // 기관명에 이미 시/군/구 명칭(예: 오산고등학교의 '오산', 수원고의 '수원')이 포함되어 있다면 다른 지역힌트를 억지로 덧붙이지 않음
-    const hasAnyRegion = REGION_KEYWORDS.some((r) => resolvedOrg.includes(r));
-    if (regionHint && !resolvedOrg.includes(regionHint) && !hasAnyRegion) {
-      return `${regionHint} ${resolvedOrg}`;
+    const compactOrg = org.replace(/\s+/g, "");
+    const isCountOrGenericOrg =
+      /^\d+\s*(?:개|곳|군데|개교|개소)/.test(org) ||
+      /기관$/.test(compactOrg) ||
+      isKoreanPredicateOrEnding(org);
+    if (!isCountOrGenericOrg) {
+      const resolvedOrg = resolveShortLocationName(org);
+      // 기관명에 이미 시/군/구 명칭(예: 오산고등학교의 '오산', 수원고의 '수원')이 포함되어 있다면 다른 지역힌트를 억지로 덧붙이지 않음
+      const hasAnyRegion = REGION_KEYWORDS.some((r) => resolvedOrg.includes(r));
+      if (regionHint && !resolvedOrg.includes(regionHint) && !hasAnyRegion) {
+        return `${regionHint} ${resolvedOrg}`;
+      }
+      return resolvedOrg;
     }
-    return resolvedOrg;
   }
 
   // 3. [3순위] 단축 장소명(쉼센터, 아청센터 등) 매핑 확인

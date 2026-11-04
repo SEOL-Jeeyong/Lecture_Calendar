@@ -457,14 +457,69 @@ export async function GET(req: NextRequest) {
       console.log(`[Google Sync] 출발일정 표준화 동기화 완료: ${patchedCount}/${autoPatchTasks.length}개 성공.`);
     }
 
+    const retroactivePatchPromises: Promise<any>[] = [];
     const rawMappedLectures: LectureItem[] = activeValidItems.map((ev) => {
       const it = mapEventToLectureItem(ev);
       // 구글 캘린더에서 별도 colorId를 지정하지 않은 일정은 사용자의 주 캘린더 색상(진한 남색 #3f51b5) 100% 일치 적용
       if (!it.googleColorId && !it.isTravelItem) {
         it.calendarDefaultBg = primaryBgColor;
       }
+
+      // 🔄 이미 구글 캘린더에 등록되어 있던 일정에 대해 최신 판정 기준 및 기관명 정제 규칙 소급 적용 동기화
+      if (!it.isTravelItem && ev.id) {
+        let needsRetroPatch = false;
+        const origLoc = (ev.location || "").trim();
+        if (origLoc && origLoc !== (it.rawLocation || "").trim()) {
+          needsRetroPatch = true;
+        }
+        if (ev.extendedProperties?.private?.lectureData) {
+          try {
+            const oldSaved = JSON.parse(ev.extendedProperties.private.lectureData);
+            if (
+              Boolean(oldSaved.isLecture) !== Boolean(it.isLecture) ||
+              (oldSaved.organization || "").trim() !== (it.organization || "").trim()
+            ) {
+              needsRetroPatch = true;
+            }
+          } catch {}
+        }
+
+        if (needsRetroPatch) {
+          const updatedProps = formatLectureToPrivateProps(it);
+          retroactivePatchPromises.push(
+            calendar.events
+              .patch({
+                calendarId: "primary",
+                eventId: ev.id,
+                requestBody: {
+                  location: it.rawLocation || "",
+                  description: formatLectureDescription(it),
+                  extendedProperties: {
+                    private: {
+                      lectureData: JSON.stringify(updatedProps),
+                    },
+                  },
+                },
+              })
+              .then(() => {
+                console.log(
+                  `[Google Sync] 기존 일정 소급 정제 반영 완료(${ev.id}, ${it.summary}): isLecture=${it.isLecture}, org="${it.organization}"`
+                );
+              })
+              .catch((err) => {
+                console.warn(`[Google Sync] 기존 일정 소급 패치 실패(${ev.id}):`, err?.message || err);
+              })
+          );
+        }
+      }
+
       return it;
     });
+
+    if (retroactivePatchPromises.length > 0) {
+      await Promise.allSettled(retroactivePatchPromises);
+      patchedCount += retroactivePatchPromises.length;
+    }
 
     // 🔗 동일 날짜·동일 기관에서 10분~20분(최대 30분) 간격으로 연속 진행되는 분할 강의들을
     // 1개의 긴 강의 일정으로 자동 병합하고 제목 뒤에 (N) 표시 (병합된 나머지 분할 강의는 구글 캘린더에서도 자동 정리)
@@ -499,7 +554,7 @@ export async function GET(req: NextRequest) {
                   eventId: primary.id,
                   requestBody: {
                     summary: primary.summary,
-                    location: primary.orgAddress || primary.organization || "",
+                    location: primary.rawLocation !== undefined ? primary.rawLocation : (primary.orgAddress || primary.organization || ""),
                     description: formatLectureDescription(primary),
                     start: {
                       dateTime: isNaN(dStart.getTime()) ? primary.startDateTime : dStart.toISOString(),
@@ -588,7 +643,7 @@ export async function PATCH(req: NextRequest) {
 
       const patchPayload: any = {
         summary: effectiveSummary,
-        location: isTravel ? "" : (item.orgAddress || item.organization || ""),
+        location: isTravel ? "" : (item.rawLocation !== undefined ? item.rawLocation : (item.orgAddress || item.organization || "")),
         description: formatLectureDescription(normalizedPatchItem),
         extendedProperties: {
           private: {
@@ -687,6 +742,9 @@ export async function POST(req: NextRequest) {
         summary: it.summary || `${it.organization || "강의"} 특강`,
         startDateTime: it.startDateTime || new Date().toISOString(),
         endDateTime: it.endDateTime || new Date().toISOString(),
+        rawLocation: it.rawLocation ?? it.orgAddress ?? "",
+        rawDescription: it.rawDescription ?? it.notes ?? "",
+        lectureTopic: it.lectureTopic || "",
         organization: it.organization || "",
         orgAddress: it.orgAddress || "",
         contactPerson: it.contactPerson || "",
@@ -747,7 +805,7 @@ export async function POST(req: NextRequest) {
 
       const requestBody: any = {
         summary,
-        location: isTravel ? "" : (it.orgAddress || it.organization || ""),
+        location: isTravel ? "" : (it.rawLocation !== undefined ? it.rawLocation : (it.orgAddress || it.organization || "")),
         description,
         start: {
           dateTime: safeStartIso,

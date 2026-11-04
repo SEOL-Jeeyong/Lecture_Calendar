@@ -14,18 +14,21 @@ export interface LectureItem {
   googleColorId?: string; // 구글 캘린더 원본 colorId (1~11)
   calendarDefaultBg?: string; // 구글 주 캘린더 기본 배경색 (#3f51b5 등)
 
-  // 11개 핵심 관리 항목
-  organization: string; // 1. 기관명
-  orgAddress: string; // 2. 기관주소
-  contactPerson: string; // 3. 담당자
-  contactPhone1: string; // 4. 담당자연락처1
-  contactPhone2: string; // 5. 담당자연락처2
-  visitLocation: string; // 6. 방문장소 (예: 본관 3층 교무실 등)
-  lectureLocation: string; // 7. 강의장소 (예: 5학년 2반 교실, 대강당 등)
-  fee: number; // 8. 강사료 (숫자, 원 단위)
-  parking: string; // 9. 주차 정보 (주차 가능 여부, 사전 등록 등)
-  supplies: string; // 10. 준비물
-  notes: string; // 11. 참고사항
+  // 핵심 추출 항목 (docs/2. 강의일정의_핵심정보_추출방법.txt 기준 8대 항목 + 부가 관리 항목)
+  lectureTopic?: string; // 강의 주제 (예: 개인정보보호, 도박예방, ICT진로 등)
+  organization: string; // 1. 기관이름 (institution_name: 현민초등학교, 초월중학교 등)
+  orgAddress: string; // 2. 기관주소 (institution_address: 도로명 주소 또는 지번 주소)
+  lectureLocation: string; // 3. 강의장소 (venue: 후관 1층 시청각실, 2층 방송실, 강당 등)
+  contactPerson: string; // 4. 담당자 이름 (contact_name: 교육 담당자 또는 담당 교사 성함)
+  contactPhone1: string; // 5. 담당자 전화번호1 (contact_phone: 010 휴대전화 우선)
+  contactPhone2: string; // 5-2. 담당자 전화번호2 (지역번호 유선전화 등)
+  targetAgeOrGrade?: string; // 6. 강의대상연령/학년 (target_age_or_grade: 초등 5학년, 전교생 등)
+  targetHeadcount?: string; // 7. 강의대상인원 (target_headcount: 64명, 1,137명 등)
+  fee: number; // 8. 강사료 (fee: 숫자, 원 단위)
+  visitLocation: string; // 방문장소 (예: 본관 3층 교무실 등)
+  parking: string; // 주차 정보 (주차 가능 여부, 사전 등록 등)
+  supplies: string; // 준비물
+  notes: string; // 참고사항
 
   // 상태값
   isCompleted: boolean; // 강의 완료 여부
@@ -53,4 +56,16 @@ export interface MonthlyStats {
   totalCount: number; // 총 강의 건수
   completedCount: number; // 강의 완료 건수
   paidCount: number; // 수납 완료 건수
+}
+
+// docs/2. 강의일정의_핵심정보_추출방법.txt 표준 8대 추출 항목 JSON 구조
+export interface ExtractedLectureCoreInfo {
+  institution_name: string | null; // 1. 기관이름 (예: 현민초등학교, 초월중학교)
+  institution_address: string | null; // 2. 기관주소 (예: 경기도 화성시 동탄구 동탄신리천로3길 11)
+  venue: string | null; // 3. 강의장소 (예: 후관 1층 시청각실, 2층 방송실, 강당)
+  contact_name: string | null; // 4. 담당자 이름 (예: 김정서)
+  contact_phone: string | null; // 5. 담당자 전화번호 (예: 010-4549-8885)
+  target_age_or_grade: string | null; // 6. 강의대상연령/학년 (예: 초등 5학년, 전교생 등)
+  target_headcount: string | null; // 7. 강의대상인원 (예: 64명, 1,137명)
+  fee: string | null; // 8. 강사료 (예: 200,000원)
 }
