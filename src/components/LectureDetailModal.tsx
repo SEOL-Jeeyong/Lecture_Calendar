@@ -1361,20 +1361,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               </div>
 
               <div
-                onClick={() => {
-                  const nextIsPaid = !formData.isPaid;
-                  const todayStr = getKstDateString();
-                  setFormData((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          isPaid: nextIsPaid,
-                          paidDate: nextIsPaid ? prev.paidDate || todayStr : "",
-                        }
-                      : null
-                  );
-                }}
-                className={`flex-1 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg border cursor-pointer select-none transition-all ${
+                onClick={() => handleChange("isPaid", !formData.isPaid)}
+                className={`flex-1 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border cursor-pointer select-none transition-all ${
                   formData.isPaid
                     ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                     : "bg-white text-rose-700 border-rose-200"
@@ -1387,60 +1375,54 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   </div>
                 </div>
 
-                {/* 입금 날짜 및 강사료 통합 영역 (클릭 시 수납 토글 방지) */}
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="flex flex-wrap items-center gap-2 cursor-default min-w-0"
-                >
+                {/* 입금 날짜 및 강사료 통합 영역 (각 입력창만 클릭 전파 차단하여 박스 클릭 시 수납 토글 동작) */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 min-w-0">
                   {/* 입금일 기록 입력창 */}
-                  <div className="flex items-center space-x-1">
+                  <div className="flex items-center space-x-1.5">
                     <label
-                      className={`flex items-center space-x-0.5 font-bold text-xs shrink-0 ${
+                      className={`flex items-center space-x-1 font-bold text-xs w-14 shrink-0 ${
                         formData.isPaid ? "text-emerald-50" : "text-slate-600"
                       }`}
                     >
                       <CalendarCheck
-                        className={`w-3.5 h-3.5 ${
+                        className={`w-3.5 h-3.5 shrink-0 ${
                           formData.isPaid ? "text-emerald-200" : "text-slate-500"
                         }`}
                       />
                       <span>입금일</span>
                     </label>
-                    <input
-                      type="date"
-                      value={formData.paidDate || ""}
-                      onChange={(e) => {
-                        const newPaidDate = e.target.value;
-                        setFormData((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                paidDate: newPaidDate,
-                                isPaid: newPaidDate ? true : prev.isPaid,
-                              }
-                            : null
-                        );
-                      }}
-                      title="입금된 날짜를 선택하세요 (날짜 선택 시 수납 완료로 자동 전환)"
-                      className="w-[122px] px-2 py-1 border border-slate-300 rounded-md text-xs bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold text-slate-800"
-                    />
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-36 h-8 px-2 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
+                    >
+                      <input
+                        type="date"
+                        value={formData.paidDate || ""}
+                        onChange={(e) => handleChange("paidDate", e.target.value)}
+                        title="입금된 날짜를 선택하세요 (수납 완료 상태와 별개로 저장됩니다)"
+                        className="w-full h-full bg-transparent border-0 p-0 text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
+                      />
+                    </div>
                   </div>
 
                   {/* 강사료 입력창 */}
-                  <div className="flex items-center space-x-1">
+                  <div className="flex items-center space-x-1.5">
                     <label
-                      className={`flex items-center space-x-0.5 font-bold text-xs shrink-0 ${
+                      className={`flex items-center space-x-1 font-bold text-xs w-14 shrink-0 ${
                         formData.isPaid ? "text-emerald-50" : "text-slate-700"
                       }`}
                     >
                       <DollarSign
-                        className={`w-3.5 h-3.5 ${
+                        className={`w-3.5 h-3.5 shrink-0 ${
                           formData.isPaid ? "text-emerald-200" : "text-emerald-600"
                         }`}
                       />
                       <span>강사료</span>
                     </label>
-                    <div className="relative w-24 sm:w-28">
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-36 h-8 px-2 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
+                    >
                       <input
                         type="number"
                         value={formData.fee || ""}
@@ -1448,9 +1430,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                           handleChange("fee", parseInt(e.target.value, 10) || 0)
                         }
                         placeholder="0"
-                        className="w-full px-2 py-1 border border-slate-300 rounded-md text-xs bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none pr-5 font-bold text-slate-800"
+                        className="w-full h-full bg-transparent border-0 p-0 text-xs font-bold text-slate-800 focus:outline-none min-w-0"
                       />
-                      <span className="absolute right-1.5 top-1 text-xs font-semibold text-slate-400">
+                      <span className="ml-1 text-xs font-semibold text-slate-400 shrink-0 select-none">
                         원
                       </span>
                     </div>
@@ -1464,28 +1446,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           <div className="space-y-2.5">
             {/* 단일 통합 텍스트창 (1. 기관명 ~ 7. 참고사항 번호와 줄바꿈 형식, 내용이 없어도 번호 유지) */}
             <div>
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center mb-1">
                 <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs">
                   <FileText className="w-3.5 h-3.5 text-blue-600" />
-                  <span>
-                    {formData.isLecture
-                      ? "강의 상세 내용 (1~7번 텍스트 형식 · 구글 캘린더와 동일 저장)"
-                      : "설명 / 메모"}
-                  </span>
+                  <span>세부 내용</span>
                 </label>
-                {formData.isLecture && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const formatted = formatStructuredLectureText(formData);
-                      setFormData((prev) => (prev ? { ...prev, rawDescription: formatted } : null));
-                    }}
-                    className="text-[11px] font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded border border-blue-200 transition-colors"
-                    title="1~7번 번호 양식을 다시 정렬합니다 (내용이 없어도 번호 유지)"
-                  >
-                    1~7번 양식 정렬
-                  </button>
-                )}
               </div>
               <textarea
                 rows={16}

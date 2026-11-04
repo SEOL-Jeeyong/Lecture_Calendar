@@ -1724,13 +1724,15 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                             {/* 시간 표시는 강의ON(isLecture === true) 상태의 일정에만 표시 */}
                             {item.isLecture && (
                               <div
-                                className={`opacity-95 truncate flex items-center gap-0.5 sm:gap-1 font-normal ${
+                                className={`opacity-95 flex items-start sm:items-center gap-0.5 sm:gap-1 font-normal leading-tight ${
                                   isMultiColumn ? "text-[9px] sm:text-[10px]" : "text-[9.5px] sm:text-[11px]"
                                 }`}
                               >
                                 <Clock className="hidden sm:block w-3 h-3 shrink-0 opacity-80" />
-                                <span>
-                                  {startTimeFormatted}~{endTimeFormatted}
+                                <span className="truncate">
+                                  {startTimeFormatted}~
+                                  <br className="sm:hidden" />
+                                  {endTimeFormatted}
                                 </span>
                               </div>
                             )}

@@ -1978,12 +1978,10 @@ export default function HomePage() {
   const handleTogglePaid = (e: React.MouseEvent, item: LectureItem) => {
     e.stopPropagation();
     const nextIsPaid = !item.isPaid;
-    const todayStr = getKstDateString();
     handleUpdateLecture(
       {
         ...item,
         isPaid: nextIsPaid,
-        paidDate: nextIsPaid ? item.paidDate || todayStr : "",
       },
       false
     );
