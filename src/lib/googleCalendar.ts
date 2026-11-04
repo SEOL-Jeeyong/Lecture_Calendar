@@ -12,7 +12,7 @@ import {
   formatStructuredLectureText,
   parseStructuredLectureSections,
 } from "@/lib/parser";
-import { sanitizeAddressField, isLikelyAddress, resolveShortLocationName, formatTravelSummary, format24HourTime } from "@/lib/traffic";
+import { sanitizeAddressField, isLikelyAddress, resolveShortLocationName, formatTravelSummary, format24HourTime, isLectureTimePassed } from "@/lib/traffic";
 import { cleanHtmlToPlainText } from "@/lib/utils";
 import {
   checkIfTravelEvent,
@@ -269,7 +269,10 @@ export function mapEventToLectureItem(event: any): LectureItem {
         parking: parsed.parking || "",
         supplies: parsed.supplies || "",
         notes: finalNotes,
-        isCompleted: Boolean(parsed.isCompleted),
+        isCompleted:
+          Boolean(parsed.isCompleted) ||
+          (resolvedIsLecture &&
+            isLectureTimePassed({ startDateTime, endDateTime }, new Date(), "end")),
         isPaid: Boolean(parsed.isPaid),
         paidDate: parsed.paidDate || "",
         colorPresetId: isTravel ? "gray-travel" : parsed.colorPresetId,
@@ -358,7 +361,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
     parking: autoParsed.parking || "",
     supplies: autoParsed.supplies || "",
     notes: autoNotes,
-    isCompleted: false,
+    isCompleted:
+      isLec && isLectureTimePassed({ startDateTime, endDateTime }, new Date(), "end"),
     isPaid: false,
     paidDate: "",
     colorPresetId: isTravel ? "gray-travel" : undefined,

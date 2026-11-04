@@ -18,6 +18,7 @@ import {
   getSavedArrivalBufferRules,
   DEFAULT_ARRIVAL_BUFFER_RULES,
   extractSimpleRegion,
+  isLectureTimePassed,
 } from "@/lib/traffic";
 import {
   resolveEventColors,
@@ -511,6 +512,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           })
         : initialRawDescription || cleanedMergedNotes;
 
+      const autoCompletedOnOpen =
+        Boolean(item.isCompleted) ||
+        (resolvedModalIsLec && isLectureTimePassed(item, new Date(), "end"));
+
       const initialData: LectureItem = {
         ...item,
         rawLocation: initialRawLocation,
@@ -528,6 +533,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         parking: "",
         supplies: "",
         notes: cleanedMergedNotes,
+        isCompleted: autoCompletedOnOpen,
         isTravelItem: isActualTravel, // "도착완료 카톡발송" 등 일반 일정은 출발 일정으로 절대 오인하지 않음
         isLecture: resolvedModalIsLec,
         hasTravelEvent: item.hasTravelEvent !== undefined ? item.hasTravelEvent : resolvedModalIsLec,
