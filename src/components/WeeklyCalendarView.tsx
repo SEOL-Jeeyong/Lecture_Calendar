@@ -13,7 +13,7 @@ import {
   isValid,
 } from "date-fns";
 import { ko } from "date-fns/locale";
-import { getKstNow, getEventDateRange } from "@/lib/utils";
+import { getKstNow, getEventDateRange, formatDateTimeRange } from "@/lib/utils";
 import { Car, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Columns3, Grid, Plus } from "lucide-react";
 import {
   format24HourTime,
@@ -1340,6 +1340,110 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     return { allDayEvents: allDay, timedEvents: timed };
   }, [lectures]);
 
+  // 주간 캘린더 상단 '종일' 영역에 표시될 연속 바(Multi-day Event Bar) 배치 계산 (3일이면 3일만큼 가로로 길게 연결)
+  const { positionedAllDayEvents, allDayTrackCount } = useMemo(() => {
+    if (!weekDays || weekDays.length === 0 || allDayEvents.length === 0) {
+      return { positionedAllDayEvents: [], allDayTrackCount: 1 };
+    }
+
+    const weekDayStrs = weekDays.map((d) => format(d, "yyyy-MM-dd"));
+    const weekStartStr = weekDayStrs[0];
+    const weekEndStr = weekDayStrs[weekDayStrs.length - 1];
+
+    // 이번 주 범위와 겹치는 종일 일정 필터링 및 시작/종료 열 인덱스 계산
+    const currentWeekEvents: {
+      item: LectureItem;
+      startIdx: number;
+      endIdx: number;
+      spanDays: number;
+      isStartInWeek: boolean;
+      isEndInWeek: boolean;
+      startDateStr: string;
+      endDateStr: string;
+    }[] = [];
+
+    allDayEvents.forEach((item) => {
+      const range = getEventDateRange(item.startDateTime, item.endDateTime);
+      if (!range) return;
+
+      // 이번 주 범위를 완전히 벗어난 일정은 배제
+      if (range.endDayStr < weekStartStr || range.startDayStr > weekEndStr) {
+        return;
+      }
+
+      let startIdx = 0;
+      let isStartInWeek = true;
+      if (range.startDayStr < weekStartStr) {
+        startIdx = 0;
+        isStartInWeek = false;
+      } else {
+        const found = weekDayStrs.indexOf(range.startDayStr);
+        startIdx = found >= 0 ? found : 0;
+      }
+
+      let endIdx = weekDayStrs.length - 1;
+      let isEndInWeek = true;
+      if (range.endDayStr > weekEndStr) {
+        endIdx = weekDayStrs.length - 1;
+        isEndInWeek = false;
+      } else {
+        const found = weekDayStrs.indexOf(range.endDayStr);
+        endIdx = found >= 0 ? found : weekDayStrs.length - 1;
+      }
+
+      startIdx = Math.max(0, Math.min(weekDayStrs.length - 1, startIdx));
+      endIdx = Math.max(startIdx, Math.min(weekDayStrs.length - 1, endIdx));
+      const spanDays = endIdx - startIdx + 1;
+
+      currentWeekEvents.push({
+        item,
+        startIdx,
+        endIdx,
+        spanDays,
+        isStartInWeek,
+        isEndInWeek,
+        startDateStr: range.startDayStr,
+        endDateStr: range.endDayStr,
+      });
+    });
+
+    // 정렬: 1) 시작 요일 오름차순, 2) 긴 기간(spanDays 내림차순), 3) 제목 가나다순
+    currentWeekEvents.sort((a, b) => {
+      if (a.startIdx !== b.startIdx) return a.startIdx - b.startIdx;
+      if (b.spanDays !== a.spanDays) return b.spanDays - a.spanDays;
+      return (a.item.summary || "").localeCompare(b.item.summary || "");
+    });
+
+    // 다중 트랙(Row Track) 그리디 배치 (겹치지 않는 가장 낮은 트랙 번호 할당)
+    const trackEndDays: number[] = [];
+    const positioned = currentWeekEvents.map((ev) => {
+      let assignedTrack = -1;
+      for (let t = 0; t < trackEndDays.length; t++) {
+        if (trackEndDays[t] < ev.startIdx) {
+          assignedTrack = t;
+          trackEndDays[t] = ev.endIdx;
+          break;
+        }
+      }
+      if (assignedTrack === -1) {
+        assignedTrack = trackEndDays.length;
+        trackEndDays.push(ev.endIdx);
+      }
+
+      return {
+        ...ev,
+        track: assignedTrack,
+        colStart: ev.startIdx + 2, // 1열은 '종일' 헤더이므로 +2
+        colEnd: ev.endIdx + 3,     // exclusive end column이므로 +2 + 1 = +3
+      };
+    });
+
+    return {
+      positionedAllDayEvents: positioned,
+      allDayTrackCount: Math.max(1, trackEndDays.length),
+    };
+  }, [weekDays, allDayEvents]);
+
   // 각 일정의 그리드 위치(top, height) 계산
   const calculatePosition = (startIso: string, endIso?: string, isTravel: boolean = false) => {
     try {
@@ -1636,75 +1740,113 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
               </div>
             </div>
 
-            {/* 2. 종일 일정 섹션 */}
+            {/* 2. 종일 일정 섹션 (다일 일정은 3일이면 3일만큼 길게 연결되는 연속 바로 표시) */}
             <div className="flex border-b border-slate-200 bg-slate-50/90 text-xs">
-              <div className={`flex-1 ${gridColsClass} min-w-0`}>
-                <div className="sticky left-0 z-20 bg-slate-50 p-1 sm:p-2 text-[9px] sm:text-[10px] font-bold text-slate-400 text-center border-r border-slate-200 flex items-center justify-center">
+              <div
+                className={`flex-1 ${gridColsClass} min-w-0 relative py-1`}
+                style={{
+                  gridTemplateRows: `repeat(${allDayTrackCount}, minmax(26px, auto))`,
+                  rowGap: "3px",
+                }}
+              >
+                {/* 1) 좌측 "종일" 고정 라벨 (가로 스크롤 시에도 왼쪽에 고정) */}
+                <div
+                  style={{ gridRow: `1 / span ${allDayTrackCount}` }}
+                  className="sticky left-0 z-20 bg-slate-50 p-1 sm:p-2 text-[9px] sm:text-[10px] font-bold text-slate-400 text-center border-r border-slate-200 flex items-center justify-center select-none"
+                >
                   종일
                 </div>
+
+                {/* 2) 7개 요일 배경 그리드 (세로 구분선 및 '오늘' 날짜 하이라이트) */}
                 {weekDays.map((day, dIdx) => {
                   const isCurrentToday = currentTime ? isSameDay(day, currentTime) : false;
-                  const todayStart = startOfDay(currentTime || new Date());
-                  const isPastDate = startOfDay(day).getTime() < todayStart.getTime();
-                  const dayStr = format(day, "yyyy-MM-dd");
-                  const dayEvents = allDayEvents.filter((e) => {
-                    const range = getEventDateRange(e.startDateTime, e.endDateTime);
-                    if (!range) return false;
-                    return dayStr >= range.startDayStr && dayStr <= range.endDayStr;
-                  });
                   return (
                     <div
-                      key={dIdx}
-                      className={`p-0.5 sm:p-1 border-r border-slate-200 space-y-1 min-h-[30px] sm:min-h-[38px] min-w-0 ${
+                      key={`allday-bg-${dIdx}`}
+                      style={{
+                        gridColumn: dIdx + 2,
+                        gridRow: `1 / span ${allDayTrackCount}`,
+                      }}
+                      className={`border-r border-slate-200 pointer-events-none min-h-[30px] sm:min-h-[36px] ${
                         isCurrentToday ? "bg-blue-50/60" : ""
                       }`}
+                    />
+                  );
+                })}
+
+                {/* 3) 가로로 길게 연결되는 종일 일정 뱃지들 (N일이면 N일만큼 긴 연속 바) */}
+                {positionedAllDayEvents.map((pos) => {
+                  const ev = pos.item;
+                  const todayStr = format(currentTime || new Date(), "yyyy-MM-dd");
+                  const isPastDate = pos.endDateStr < todayStr;
+                  const colors = resolveEventColors(ev, isPastDate);
+
+                  return (
+                    <div
+                      key={ev.id}
+                      onTouchStart={() => {
+                        lastTouchTimeRef.current = Date.now();
+                      }}
+                      onClick={() => onSelectLecture(ev)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        // 스마트폰(터치 롱프레스)에서는 강의 ON/OFF 전환을 실행하지 않음 (PC 마우스 우클릭 전용)
+                        const isTouchOrMobile =
+                          (typeof window !== "undefined" && window.innerWidth < 640) ||
+                          Date.now() - lastTouchTimeRef.current < 1500 ||
+                          (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType !== "mouse");
+                        if (isTouchOrMobile) return;
+                        if (onToggleLecture && !ev.isTravelItem) {
+                          onToggleLecture(ev);
+                          showActionNotice(
+                            `'${(ev.summary || "일정").replace(/\n+/g, " ")}' → ${
+                              !ev.isLecture ? "📘 강의 ON" : "🗓️ 강의 OFF"
+                            }`
+                          );
+                        }
+                      }}
+                      style={{
+                        gridColumn: `${pos.colStart} / ${pos.colEnd}`,
+                        gridRow: pos.track + 1,
+                        backgroundColor: colors.bg,
+                        color: colors.text,
+                      }}
+                      title={`${ev.summary || "종일 일정"}\n기간: ${formatDateTimeRange(ev.startDateTime, ev.endDateTime)}\n(좌클릭: 상세 수정 / 우클릭: 강의 ON·OFF 전환)`}
+                      className={`z-10 mx-0.5 my-0.5 px-2 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-medium cursor-pointer shadow-xs hover:brightness-105 transition-all flex items-center justify-between min-w-0 select-none ${
+                        pos.isStartInWeek && pos.isEndInWeek
+                          ? "rounded-md"
+                          : pos.isStartInWeek
+                          ? "rounded-l-md rounded-r-xs"
+                          : pos.isEndInWeek
+                          ? "rounded-r-md rounded-l-xs"
+                          : "rounded-none"
+                      }`}
                     >
-                      {dayEvents.map((ev) => {
-                        const colors = resolveEventColors(ev, isPastDate);
-                        return (
-                          <div
-                            key={ev.id}
-                            onTouchStart={() => {
-                              lastTouchTimeRef.current = Date.now();
-                            }}
-                            onClick={() => onSelectLecture(ev)}
-                            onContextMenu={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              // 스마트폰(터치 롱프레스)에서는 강의 ON/OFF 전환을 실행하지 않음 (PC 마우스 우클릭 전용)
-                              const isTouchOrMobile =
-                                (typeof window !== "undefined" && window.innerWidth < 640) ||
-                                Date.now() - lastTouchTimeRef.current < 1500 ||
-                                (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType !== "mouse");
-                              if (isTouchOrMobile) return;
-                              if (onToggleLecture && !ev.isTravelItem) {
-                                onToggleLecture(ev);
-                                showActionNotice(
-                                  `'${(ev.summary || "일정").replace(/\n+/g, " ")}' → ${
-                                    !ev.isLecture ? "📘 강의 ON" : "🗓️ 강의 OFF"
-                                  }`
-                                );
-                              }
-                            }}
-                            style={{
-                              backgroundColor: colors.bg,
-                              color: colors.text,
-                            }}
-                            title="좌클릭: 상세 수정 / 우클릭: 강의 ON·OFF 전환"
-                            className="px-1 sm:px-2.5 py-0.5 sm:py-1 rounded-md font-medium text-[9.5px] sm:text-[11px] truncate cursor-pointer shadow-xs hover:brightness-105 transition-all leading-tight text-center sm:text-left"
-                          >
-                            {ev.summary}
-                          </div>
-                        );
-                      })}
+                      <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+                        {!pos.isStartInWeek && (
+                          <span className="text-[8px] opacity-75 shrink-0 select-none">◀</span>
+                        )}
+                        <span className="truncate leading-tight font-semibold">
+                          {ev.summary}
+                        </span>
+                        {pos.spanDays >= 2 && (
+                          <span className="text-[9px] opacity-85 shrink-0 font-normal hidden sm:inline select-none">
+                            ({pos.spanDays}일간)
+                          </span>
+                        )}
+                      </div>
+                      {!pos.isEndInWeek && (
+                        <span className="text-[8px] opacity-75 shrink-0 ml-1 select-none">▶</span>
+                      )}
                     </div>
                   );
-                  })}
-                </div>
-              </div>
+                })}
               </div>
             </div>
           </div>
+        </div>
+      </div>
 
           {/* 3. 24시간 타임테이블 본문 영역 */}
           <div
