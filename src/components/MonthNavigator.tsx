@@ -11,8 +11,7 @@ import {
   History,
   GraduationCap,
 } from "lucide-react";
-import { startOfWeek, endOfWeek, getWeekOfMonth, format } from "date-fns";
-import { ko } from "date-fns/locale";
+import { getWeekOfMonth } from "date-fns";
 
 export type ViewMode = "week" | "month";
 
@@ -52,11 +51,6 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
   const weekOfMonth = getWeekOfMonth(currentDate, { weekStartsOn: 0 });
   const navLabelText = viewMode === "week" ? `${month}월${weekOfMonth}주` : `${month}월`;
 
-  // 주간 범위 계산 (예: 11.1 ~ 11.7)
-  const weekStart = startOfWeek(currentDate, { weekStartsOn: 0 });
-  const weekEnd = endOfWeek(currentDate, { weekStartsOn: 0 });
-  const weekRangeText = `${format(weekStart, "M.d", { locale: ko })} ~ ${format(weekEnd, "M.d", { locale: ko })}`;
-
   return (
     <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-1.5 sm:gap-3 bg-white rounded-xl px-2.5 sm:px-4 py-1.5 sm:py-2 border border-slate-200/80 shadow-xs">
       {/* 1. 좌측 영역 (모바일 1단 전체폭 / PC 좌측): 날짜 확인 + 날짜 이동 그룹 */}
@@ -93,34 +87,17 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
                 <ChevronRight className="w-3.5 h-3.5 stroke-[2.5] group-active:scale-90 transition-transform" />
               </button>
 
-              {/* 중앙 주/월 표시 라벨 (주간: '11월1주' 아래에 '11.1 ~ 11.7' 2단 표시 / 월간: '11월' 단독 중앙 표시) */}
+              {/* 중앙 주/월 표시 라벨 (예: '11월1주', '11월') */}
               <div
                 suppressHydrationWarning
-                className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center whitespace-nowrap"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center whitespace-nowrap"
               >
-                {viewMode === "week" ? (
-                  <>
-                    <div className="flex items-center space-x-1 leading-none">
-                      <CalIcon className="w-3 h-3 text-blue-600 shrink-0" />
-                      <span suppressHydrationWarning className="font-bold text-slate-800 text-[11px] sm:text-xs tracking-tight">
-                        {navLabelText}
-                      </span>
-                    </div>
-                    <span
-                      suppressHydrationWarning
-                      className="mt-0.5 px-1.5 py-[1px] rounded-full bg-blue-50/90 text-[10px] sm:text-[10.5px] font-extrabold text-blue-600 leading-none tracking-tight"
-                    >
-                      {weekRangeText}
-                    </span>
-                  </>
-                ) : (
-                  <div className="flex items-center space-x-1">
-                    <CalIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                    <span suppressHydrationWarning className="font-bold text-slate-700 text-xs sm:text-sm">
-                      {navLabelText}
-                    </span>
-                  </div>
-                )}
+                <div className="flex items-center space-x-1">
+                  <CalIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span suppressHydrationWarning className="font-bold text-slate-700 text-xs sm:text-sm">
+                    {navLabelText}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
