@@ -698,6 +698,7 @@ export default function HomePage() {
           manualLectureOverride: effectiveManualOverride,
           isTravelItem: isActualTravel,
           calendarDefaultBg: "#4b8ffe",
+          pendingLocalSync: (it as any).pendingLocalSync,
         };
       });
 
@@ -848,6 +849,7 @@ export default function HomePage() {
   const idleAutoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasPendingScheduleIdleSyncRef = useRef<boolean>(false);
   const pendingDeleteIdsRef = useRef<Set<string>>(new Set());
+  const inFlightTravelSyncTimestampRef = useRef<number>(0);
   const fetchLecturesRef = useRef<(isManual?: boolean) => Promise<void>>(async () => {});
 
   // 현재 입력/수정 모달이나 백그라운드 작업이 진행 중인지 확인하는 헬퍼
@@ -886,11 +888,17 @@ export default function HomePage() {
 
   const fetchLectures = async (isManual: boolean = false) => {
     // 자동 동기화 호출 시 이미 동기화 중이거나 출발일정 생성 중이면 중복 실행 방지
+    // 단, 출발일정 생성이 4초 이상 걸렸다면 락을 해제하여 전체 일정 동기화가 무한 지연되는 현상 방지
     if (!isManual) {
       if (isSyncingInFlightRef.current) return;
+      const now = Date.now();
       if (inFlightTravelSyncIdsRef.current.size > 0) {
-        scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
-        return;
+        if (now - inFlightTravelSyncTimestampRef.current > 4000) {
+          inFlightTravelSyncIdsRef.current.clear();
+        } else {
+          scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
+          return;
+        }
       }
     }
     isSyncingInFlightRef.current = true;
@@ -1073,7 +1081,7 @@ export default function HomePage() {
           const googleStructured = parseStructuredLectureSections(googleItem.rawDescription || "");
           const googleHasStructuredDesc = Boolean(googleStructured?.isStructured);
 
-          // 로컬(예: PC앱)에는 1~7번 세부 항목(예: 3. 담당자 '최수정 선생님')이 입력되어 있는데
+          // 로컬(예: PC앱)에는 1~7번 세부 항목(예: 3. 담당자 '최수정 선생님', 4. 담당자 연락처)이 입력되어 있는데
           // 구글 캘린더 본문에는 해당 항목이 비어 있는 경우(과거 동기화로 누락된 경우 등) 판별
           let localHasMoreStructuredFields = false;
           if (localStructured?.isStructured && googleStructured?.isStructured) {
@@ -1088,17 +1096,14 @@ export default function HomePage() {
               "notes",
             ];
             let localExtraCount = 0;
-            let googleExtraCount = 0;
-            let conflictCount = 0;
             for (const key of sectionKeys) {
               if (key === "isStructured") continue;
               const lVal = String(localStructured[key] || "").trim();
               const gVal = String(googleStructured[key] || "").trim();
               if (lVal && !gVal) localExtraCount++;
-              else if (!lVal && gVal) googleExtraCount++;
-              else if (lVal && gVal && lVal !== gVal) conflictCount++;
             }
-            if (localExtraCount > 0 && googleExtraCount === 0 && conflictCount === 0) {
+            // 담당자, 연락처 등 로컬에만 의미 있게 채워진 항목이 있다면 무조건 구글 전송 대상
+            if (localExtraCount > 0) {
               localHasMoreStructuredFields = true;
             }
           }
@@ -1443,6 +1448,7 @@ export default function HomePage() {
         }
         syncedChainKeysRef.current.add(syncKey);
         inFlightTravelSyncIdsRef.current.add(lec.id);
+        inFlightTravelSyncTimestampRef.current = Date.now();
 
         try {
           const currentBufferRules = getSavedArrivalBufferRules();
