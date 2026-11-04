@@ -1866,13 +1866,17 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                         width: "calc(100% - 4px)",
                       }}
                       title="클릭하여 이 시간대에 새 일정 생성"
-                      className="absolute z-20 rounded-lg sm:rounded-xl border-2 border-blue-600 bg-blue-500/15 hover:bg-blue-500/25 shadow-sm flex flex-col items-center justify-center p-1 cursor-pointer select-none transition-all ring-2 ring-blue-400/30"
+                      className="absolute z-20 rounded-lg sm:rounded-xl border-2 border-blue-600 bg-blue-500/15 hover:bg-blue-500/25 shadow-sm flex flex-col items-center justify-center p-0.5 sm:p-1 cursor-pointer select-none transition-all ring-2 ring-blue-400/30"
                     >
-                      <div className="flex items-center gap-0.5 text-[10px] sm:text-xs font-extrabold text-blue-700 bg-white/90 px-2 py-0.5 rounded-full shadow-2xs border border-blue-200">
-                        <Plus className="w-3 h-3 stroke-[2.5]" />
-                        <span>일정 생성</span>
+                      {/* 모바일 좁은 열에서도 글자가 1자씩 세로로 깨지지 않도록 2줄('일정' / '생성') 배치 및 + 아이콘 수직 중앙 정렬 */}
+                      <div className="flex items-center justify-center gap-0.5 text-[10px] sm:text-xs font-extrabold text-blue-700 bg-white/95 px-1 sm:px-2 py-0.5 rounded-lg sm:rounded-xl shadow-2xs border border-blue-200 whitespace-nowrap">
+                        <Plus className="w-2.5 h-2.5 sm:w-3 sm:h-3 stroke-[2.5] shrink-0" />
+                        <span className="flex flex-col items-center leading-[1.15]">
+                          <span>일정</span>
+                          <span>생성</span>
+                        </span>
                       </div>
-                      <span className="text-[9px] sm:text-[10px] font-bold text-blue-800 mt-0.5">
+                      <span className="text-[8.5px] sm:text-[10px] font-bold text-blue-800 mt-0.5 leading-none whitespace-nowrap tracking-tighter sm:tracking-normal">
                         {selectedSlot.timeLabel}
                       </span>
                     </div>
