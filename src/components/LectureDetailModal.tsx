@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { LectureItem } from "@/types/lecture";
 import { formatCurrency, formatDateTimeRange, getEventDateRange, addDaysToDateStr } from "@/lib/utils";
 import {
@@ -160,6 +160,85 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   // 이동시간 구간별 도착 여유시간 설정 모달 상태
   const [isBufferModalOpen, setIsBufferModalOpen] = useState(false);
   const [bufferRules, setBufferRules] = useState<ArrivalBufferRule[]>(DEFAULT_ARRIVAL_BUFFER_RULES);
+
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const touchStartYRef = useRef<number>(0);
+  const touchStartScrollTopRef = useRef<number>(0);
+  const isTouchDraggingRef = useRef<boolean>(false);
+
+  // 세부내용 텍스트 유무 및 엔터(줄바꿈)에 따른 스마트 높이 자동 조절
+  // - 텍스트가 없으면 3~4칸 높이(약 88px)로 축소하여 하단 버튼이 바로 보이도록 함
+  // - 텍스트 입력 및 엔터 줄바꿈 시 내용에 맞춰 최대 12~14줄(모바일 280px, PC 360px)까지 자동 확장
+  const adjustTextareaHeight = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const rawVal = el.value || "";
+    const minHeight = 88; // 3~4칸 기본 높이
+    const maxHeight = typeof window !== "undefined" && window.innerWidth >= 640 ? 360 : 280;
+
+    if (!rawVal.trim()) {
+      el.style.height = `${minHeight}px`;
+      el.style.overflowY = "hidden";
+      return;
+    }
+
+    const calculatedHeight = Math.min(Math.max(el.scrollHeight, minHeight), maxHeight);
+    el.style.height = `${calculatedHeight}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      const t = setTimeout(adjustTextareaHeight, 0);
+      return () => clearTimeout(t);
+    }
+  }, [isOpen, formData?.rawDescription, formData?.isLecture]);
+
+  // 스마트폰 터치 환경에서 세부내용 박스(textarea)를 터치하고 위아래로 쓸어올려도
+  // 팝업창 전체 폼이 멈추지 않고 부드럽게 스크롤되도록 터치 이벤트 연동
+  const handleTextareaTouchStart = (e: React.TouchEvent<HTMLTextAreaElement>) => {
+    if (e.touches.length === 1) {
+      touchStartYRef.current = e.touches[0].clientY;
+      touchStartScrollTopRef.current = formRef.current?.scrollTop || 0;
+      isTouchDraggingRef.current = true;
+    }
+  };
+
+  const handleTextareaTouchMove = (e: React.TouchEvent<HTMLTextAreaElement>) => {
+    if (!isTouchDraggingRef.current || e.touches.length !== 1) return;
+    const textarea = e.currentTarget;
+    const form = formRef.current;
+    if (!form) return;
+
+    const currentY = e.touches[0].clientY;
+    const deltaY = touchStartYRef.current - currentY; // 위로 쓸어올리면 양수(화면 아래로 스크롤)
+
+    const isTextareaScrollable =
+      textarea.scrollHeight > textarea.clientHeight + 4 &&
+      textarea.style.overflowY !== "hidden";
+
+    if (!isTextareaScrollable) {
+      // textarea 내부에 스크롤할 내용이 없으면 모달 팝업 폼 전체를 직접 스크롤
+      form.scrollTop = touchStartScrollTopRef.current + deltaY;
+      return;
+    }
+
+    // textarea 내부에 자체 스크롤할 내용이 있는 경우:
+    // 맨 위에서 더 아래로 내리거나 맨 아래에서 더 위로 올릴 때 폼 스크롤 연동
+    const atTop = textarea.scrollTop <= 0 && deltaY < 0;
+    const atBottom =
+      textarea.scrollTop + textarea.clientHeight >= textarea.scrollHeight - 2 && deltaY > 0;
+
+    if (atTop || atBottom) {
+      form.scrollTop = touchStartScrollTopRef.current + deltaY;
+    }
+  };
+
+  const handleTextareaTouchEnd = () => {
+    isTouchDraggingRef.current = false;
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -1275,8 +1354,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
         {/* 폼 본문 - 각 칼럼 및 섹션의 세로 간격과 높이를 여유 있게 조정 (캘린더와 스크롤 완전 분리) */}
         <form
+          ref={formRef}
           onSubmit={handleSubmit}
-          className="px-4 sm:px-5 py-3.5 overflow-y-auto overscroll-contain touch-pan-y space-y-2.5 flex-1 min-h-0 text-sm"
+          className="px-4 sm:px-5 py-3.5 pb-6 overflow-y-auto overscroll-contain touch-pan-y space-y-2.5 flex-1 min-h-0 text-sm"
           style={{ WebkitOverflowScrolling: "touch" }}
         >
           {/* 📝 일정 제목 및 날짜/시간 직접 수정 섹션 */}
@@ -1704,9 +1784,17 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 </label>
               </div>
               <textarea
-                rows={16}
+                ref={textareaRef}
+                rows={3}
                 value={formData.rawDescription ?? ""}
-                onChange={(e) => handleChange("rawDescription", e.target.value)}
+                onChange={(e) => {
+                  handleChange("rawDescription", e.target.value);
+                  adjustTextareaHeight();
+                }}
+                onTouchStart={handleTextareaTouchStart}
+                onTouchMove={handleTextareaTouchMove}
+                onTouchEnd={handleTextareaTouchEnd}
+                onTouchCancel={handleTextareaTouchEnd}
                 onBlur={() => {
                   if (formData.isLecture) {
                     const structured = parseStructuredLectureSections(formData.rawDescription || "");
@@ -1727,15 +1815,15 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 placeholder={
                   formData.isLecture
                     ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 참고사항\n"
-                    : ""
+                    : "세부 내용을 입력하세요 (엔터키로 줄바꿈 가능)"
                 }
-                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-y leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white overscroll-contain touch-pan-y"
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white touch-pan-y min-h-[88px] max-h-[280px] sm:max-h-[360px] transition-[height] duration-75"
               />
             </div>
           </div>
 
-          {/* 하단 버튼 영역 */}
-          <div className="flex items-center justify-between pt-2.5 border-t border-slate-200">
+          {/* 하단 버튼 영역: 스크롤 시에도 바닥에 예쁘게 떠있는 스티키 바 */}
+          <div className="sticky bottom-0 z-10 flex items-center justify-between pt-3 pb-1 -mx-4 sm:-mx-5 px-4 sm:px-5 bg-white/95 backdrop-blur-xs border-t border-slate-200 mt-2 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.03)]">
             {/* 왼쪽: 일정 삭제 버튼 */}
             {onDelete ? (
               <button
