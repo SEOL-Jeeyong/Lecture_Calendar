@@ -12,6 +12,7 @@ interface ScheduleSearchBarProps {
   lectures: LectureItem[];
   onSelectLecture: (lecture: LectureItem) => void;
   placeholder?: string;
+  compactMobile?: boolean;
 }
 
 /**
@@ -59,6 +60,7 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
   lectures,
   onSelectLecture,
   placeholder = "일정 검색 (강의명, 기관, 장소 등)...",
+  compactMobile = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
@@ -224,11 +226,18 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative flex-1 sm:flex-initial">
+    <div
+      ref={containerRef}
+      className={compactMobile ? "sm:relative flex-1 min-w-0" : "relative flex-1 sm:flex-initial"}
+    >
       {/* 검색 입력창 필드 */}
       <div className="relative flex items-center">
-        <div className="absolute left-2.5 pointer-events-none text-slate-400">
-          <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+        <div
+          className={`absolute ${
+            compactMobile ? "left-2" : "left-2.5"
+          } pointer-events-none text-slate-400`}
+        >
+          <Search className={compactMobile ? "w-3 h-3" : "w-3.5 h-3.5 sm:w-4 sm:h-4"} />
         </div>
 
         <input
@@ -247,19 +256,23 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
           }}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          className="w-full sm:w-56 md:w-64 lg:w-72 pl-8 sm:pl-9 pr-8 py-1.5 text-xs sm:text-sm bg-slate-50 hover:bg-slate-100/90 focus:bg-white text-slate-800 placeholder:text-slate-400 rounded-xl border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all shadow-2xs"
+          className={
+            compactMobile
+              ? "w-full pl-6 pr-6 py-1 text-[11px] bg-slate-50 hover:bg-slate-100/90 focus:bg-white text-slate-800 placeholder:text-slate-400 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100 outline-none transition-all shadow-2xs"
+              : "w-full sm:w-56 md:w-64 lg:w-72 pl-8 sm:pl-9 pr-8 py-1.5 text-xs sm:text-sm bg-slate-50 hover:bg-slate-100/90 focus:bg-white text-slate-800 placeholder:text-slate-400 rounded-xl border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all shadow-2xs"
+          }
         />
 
         {/* 검색어가 있을 때 지우기 버튼 및 개수 배지 */}
         {searchQuery && (
-          <div className="absolute right-2 flex items-center space-x-1">
+          <div className={`absolute ${compactMobile ? "right-1" : "right-2"} flex items-center space-x-1`}>
             <button
               type="button"
               onClick={handleClear}
               className="p-0.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200/80 transition-colors"
               title="검색어 지우기"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className={compactMobile ? "w-3 h-3" : "w-3.5 h-3.5"} />
             </button>
           </div>
         )}

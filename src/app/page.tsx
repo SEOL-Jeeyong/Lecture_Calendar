@@ -80,6 +80,20 @@ export default function HomePage() {
   const [filter, setFilter] = useState<FilterType>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
+  // ↩ 일정 수정 1칸씩 되돌리기(Undo) 스택 상태 (PC/스마트폰 공통)
+  const [undoStack, setUndoStack] = useState<{ label: string; lectures: LectureItem[] }[]>([]);
+  const [undoToast, setUndoToast] = useState<string>("");
+  const undoToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const pushUndoState = (label: string, currentList: LectureItem[]) => {
+    try {
+      const cloned: LectureItem[] = JSON.parse(JSON.stringify(currentList || []));
+      setUndoStack((prev) => [...prev.slice(-19), { label, lectures: cloned }]);
+    } catch (e) {
+      console.warn("되돌리기 스택 저장 실패:", e);
+    }
+  };
+
   // 모달 상태
   const [selectedLecture, setSelectedLecture] = useState<LectureItem | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -763,7 +777,56 @@ export default function HomePage() {
   };
 
   // 양방향 일정 동기화 (강의 캘린더와 구글 캘린더 중 나중에 수정한 내용이 다른 캘린더로 상호 복사)
+  const isSyncingInFlightRef = useRef<boolean>(false);
+  const lastSyncCompletedAtRef = useRef<number>(0);
+  const idleAutoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasPendingScheduleIdleSyncRef = useRef<boolean>(false);
+  const fetchLecturesRef = useRef<(isManual?: boolean) => Promise<void>>(async () => {});
+
+  // 현재 입력/수정 모달이나 백그라운드 작업이 진행 중인지 확인하는 헬퍼
+  const isEditingOrBusy = () => {
+    const m = modalStateRef.current;
+    return (
+      m.isDetailModalOpen ||
+      m.isBatchModalOpen ||
+      m.isSettingsOpen ||
+      m.isVersionModalOpen ||
+      inFlightTravelSyncIdsRef.current.size > 0
+    );
+  };
+
+  // 일정표 수정·조작 후 20초 동안 추가 조작이 없을 때 1회 자동 동기화 예약 (디바운스)
+  const scheduleIdleAutoSync = (delayMs: number = 20000) => {
+    hasPendingScheduleIdleSyncRef.current = true;
+    if (idleAutoSyncTimerRef.current) {
+      clearTimeout(idleAutoSyncTimerRef.current);
+    }
+    idleAutoSyncTimerRef.current = setTimeout(() => {
+      idleAutoSyncTimerRef.current = null;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        // 화면이 가려진 상태라면 대기 상태를 유지하고 화면 복귀 시 즉시(0초) 동기화
+        return;
+      }
+      if (isEditingOrBusy() || isSyncingInFlightRef.current) {
+        // 상세 모달이 열려 있거나 작업 중이면 입력 방해를 막기 위해 20초 뒤로 재연기
+        scheduleIdleAutoSync(20000);
+        return;
+      }
+      hasPendingScheduleIdleSyncRef.current = false;
+      fetchLecturesRef.current(false);
+    }, delayMs);
+  };
+
   const fetchLectures = async (isManual: boolean = false) => {
+    // 자동 동기화 호출 시 이미 동기화 중이거나 출발일정 생성 중이면 중복 실행 방지
+    if (!isManual) {
+      if (isSyncingInFlightRef.current) return;
+      if (inFlightTravelSyncIdsRef.current.size > 0) {
+        scheduleIdleAutoSync(20000);
+        return;
+      }
+    }
+    isSyncingInFlightRef.current = true;
     setIsLoading(true);
     try {
       const year = currentDate.getFullYear();
@@ -1077,13 +1140,73 @@ export default function HomePage() {
         alert("동기화 중 오류가 발생했습니다: " + (e?.message || e));
       }
     } finally {
+      isSyncingInFlightRef.current = false;
+      lastSyncCompletedAtRef.current = Date.now();
       setIsLoading(false);
     }
   };
+  fetchLecturesRef.current = fetchLectures;
 
   useEffect(() => {
     fetchLectures();
   }, [currentDate, status]);
+
+  // 🔄 자동 동기화 (1: 앱 화면 복귀 시 즉시 0초 동기화 / 2: 일정표 수정·조작 후 20초 유휴 시 1회 디바운스 동기화)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    // 1. 앱 화면으로 돌아올 때 (창 클릭 / 스마트폰 화면 켜짐 / 네트워크 복구): 즉시(0초) 자동 동기화
+    const handleAppReturnImmediateSync = () => {
+      if (document.visibilityState === "hidden") return;
+      if (isEditingOrBusy()) {
+        // 모달 창을 열어 수정 중인 상태라면 창을 닫은 뒤 20초 유휴 후 동기화하도록 예약
+        scheduleIdleAutoSync(20000);
+        return;
+      }
+      if (isSyncingInFlightRef.current) return;
+      // visibilitychange와 focus 이벤트가 동시에 발생하는 경우 중복 호출 방지 (3초 쿨다운)
+      if (Date.now() - lastSyncCompletedAtRef.current < 3000) return;
+
+      if (idleAutoSyncTimerRef.current) {
+        clearTimeout(idleAutoSyncTimerRef.current);
+        idleAutoSyncTimerRef.current = null;
+      }
+      hasPendingScheduleIdleSyncRef.current = false;
+      fetchLecturesRef.current(false);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        handleAppReturnImmediateSync();
+      }
+    };
+
+    // 2. 일정 수정·조작 후 대기 중인 20초 타이머가 있을 때, 사용자의 추가 조작이 감지되면 20초 카운트다운 리셋
+    const handleUserActivityResetIdleTimer = () => {
+      if (!hasPendingScheduleIdleSyncRef.current) return;
+      scheduleIdleAutoSync(20000);
+    };
+
+    window.addEventListener("focus", handleAppReturnImmediateSync);
+    window.addEventListener("online", handleAppReturnImmediateSync);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pointerdown", handleUserActivityResetIdleTimer, { passive: true });
+    window.addEventListener("keydown", handleUserActivityResetIdleTimer, { passive: true });
+    window.addEventListener("touchstart", handleUserActivityResetIdleTimer, { passive: true });
+
+    return () => {
+      window.removeEventListener("focus", handleAppReturnImmediateSync);
+      window.removeEventListener("online", handleAppReturnImmediateSync);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pointerdown", handleUserActivityResetIdleTimer);
+      window.removeEventListener("keydown", handleUserActivityResetIdleTimer);
+      window.removeEventListener("touchstart", handleUserActivityResetIdleTimer);
+      if (idleAutoSyncTimerRef.current) {
+        clearTimeout(idleAutoSyncTimerRef.current);
+        idleAutoSyncTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const saveToLocal = (newLectures: LectureItem[]) => {
     const cleaned = sanitizeLectures(newLectures);
@@ -1445,6 +1568,7 @@ export default function HomePage() {
 
     // 변경 전 현재 상태를 버전 스냅샷으로 자동 백업
     saveVersionSnapshot("T맵 출발시간 일괄 계산 전 백업", "batch_tmap", currentList, currentYM);
+    pushUndoState("T맵 출발시간 일괄 계산", currentList);
 
     setIsBatchCalculatingTmap(true);
     setBatchTmapProgress({
@@ -1686,6 +1810,7 @@ export default function HomePage() {
 
     // 변경 전 현재 상태를 버전 스냅샷으로 자동 백업
     saveVersionSnapshot("전체 일정 자동 파싱 및 정제 전 백업", "batch_parse", currentList, currentYM);
+    pushUndoState("전체 일정 자동 파싱", currentList);
 
     setIsBatchParsing(true);
     try {
@@ -1803,6 +1928,7 @@ export default function HomePage() {
         ? `새 일정 추가 전: ${updated.summary || "일정"}`
         : `일정 수정 전: ${updated.summary || "일정"}`;
       saveVersionSnapshot(label, "update", lecturesRef.current, currentYM);
+      pushUndoState(updated.summary || "일정 수정", lecturesRef.current);
     }
 
     const nowIso = new Date().toISOString();
@@ -2046,6 +2172,9 @@ export default function HomePage() {
         );
       }
     }
+
+    // 일정 수정·조작 후 20초 동안 추가 조작이 없으면 백그라운드 자동 동기화 예약
+    scheduleIdleAutoSync(20000);
   };
 
   /**
@@ -2057,6 +2186,7 @@ export default function HomePage() {
     // 삭제 전 현재 상태를 버전 스냅샷으로 자동 백업
     if (currentList.length > 0) {
       saveVersionSnapshot(`일정 삭제 전: ${item.summary || "일정"}`, "delete", currentList, currentYM);
+      pushUndoState(`삭제: ${item.summary || "일정"}`, currentList);
     }
 
     const relatedTravels = currentList.filter((it) => isRelatedTravelEvent(it, item));
@@ -2065,6 +2195,7 @@ export default function HomePage() {
     // 1. 상태 및 로컬 스토리지에서 삭제 (saveToLocal 내부에서 잔여 출발일정 추가 검증 및 정리)
     const nextList = currentList.filter((it) => it.id !== item.id && !relatedIds.has(it.id));
     saveToLocal(nextList);
+    scheduleIdleAutoSync(20000);
 
     // 2. 구글 캘린더 API 호출 (DELETE)
     try {
@@ -2117,6 +2248,7 @@ export default function HomePage() {
       // 일괄 추가 전 현재 상태를 버전 스냅샷으로 자동 백업
       if (lecturesRef.current && lecturesRef.current.length > 0) {
         saveVersionSnapshot(`일정 일괄 추가 전 백업 (${mergedRawItems.length}건)`, "batch_import", lecturesRef.current, currentYM);
+        pushUndoState(`일괄 추가 (${mergedRawItems.length}건)`, lecturesRef.current);
       }
 
       const currentBufferRules = getSavedArrivalBufferRules();
@@ -2261,6 +2393,7 @@ export default function HomePage() {
 
       const nextList = [...savedTravels, ...savedLectures, ...cleanedOldLectures];
       saveToLocal(nextList);
+      scheduleIdleAutoSync(20000);
       alert(`총 ${savedLectures.length}건의 강의와 출발 일정이 구글 캘린더에 성공적으로 등록되었습니다.`);
     } catch (e: any) {
       alert("일괄 등록 중 오류가 발생했습니다: " + (e?.message || e));
@@ -2289,6 +2422,7 @@ export default function HomePage() {
     // 2. 화면 및 로컬 스토리지 상태를 스냅샷의 일정 데이터로 즉시 복원
     const targetLectures = snapshot.lectures || [];
     saveToLocal(targetLectures);
+    scheduleIdleAutoSync(20000);
 
     // 3. 구글 캘린더 동기화 옵션이 켜져있고 로그인되어 있는 경우
     if (syncToGoogle && status === "authenticated" && (session as any)?.accessToken) {
@@ -2344,6 +2478,102 @@ export default function HomePage() {
         }
       } catch (err) {
         console.error("구글 캘린더 복원 동기화 오류:", err);
+      }
+    }
+  };
+
+  /**
+   * ↩ 일정표 수정을 잘못했을 때 바로 이전 상태로 1칸 되돌리는 핸들러 (PC/스마트폰 공통)
+   */
+  const handleUndoLastAction = async () => {
+    if (undoStack.length === 0) return;
+
+    const lastSnapshot = undoStack[undoStack.length - 1];
+    const currentList = lecturesRef.current;
+    const targetLectures = lastSnapshot.lectures || [];
+
+    // 1. 스택에서 마지막 상태 pop 및 화면/로컬스토리지 즉시 복원
+    setUndoStack((prev) => prev.slice(0, -1));
+    saveToLocal(targetLectures);
+    scheduleIdleAutoSync(20000);
+
+    // 2. 토스트 안내 표시
+    if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
+    setUndoToast(`↩ 되돌리기 완료: ${lastSnapshot.label}`);
+    undoToastTimerRef.current = setTimeout(() => {
+      setUndoToast("");
+    }, 2800);
+
+    // 3. 구글 캘린더에 변경된 항목만 빠르게 차분(Diff) 동기화
+    if (status === "authenticated" && (session as any)?.accessToken) {
+      try {
+        const currentMap = new Map(currentList.map((it) => [it.id, it]));
+        const targetMap = new Map(targetLectures.map((it) => [it.id, it]));
+
+        // (a) 방금 추가되었다가 취소되어야 할 일정 -> DELETE
+        for (const cur of currentList) {
+          if (
+            cur.id &&
+            !cur.id.startsWith("lec_") &&
+            !cur.id.startsWith("new_") &&
+            !cur.id.startsWith("local_") &&
+            !cur.id.startsWith("travel_") &&
+            !targetMap.has(cur.id)
+          ) {
+            fetch(`/api/calendar/events?id=${encodeURIComponent(cur.id)}`, {
+              method: "DELETE",
+            }).catch((err) => console.warn(`[되돌리기] 추가 취소 일정(${cur.id}) 삭제 실패:`, err));
+          }
+        }
+
+        // (b) 방금 수정되었다가 이전 값으로 되돌려야 할 일정 -> PATCH
+        // (c) 방금 삭제되었다가 다시 복구되어야 할 일정 -> POST
+        const itemsToRecreate: LectureItem[] = [];
+        for (const target of targetLectures) {
+          const cur = currentMap.get(target.id);
+          if (!cur) {
+            if (!target.isTravelItem) {
+              itemsToRecreate.push(target);
+            }
+          } else {
+            const changed =
+              cur.startDateTime !== target.startDateTime ||
+              cur.endDateTime !== target.endDateTime ||
+              cur.summary !== target.summary ||
+              cur.isLecture !== target.isLecture ||
+              cur.isCompleted !== target.isCompleted ||
+              cur.isPaid !== target.isPaid ||
+              cur.fee !== target.fee ||
+              cur.organization !== target.organization ||
+              cur.orgAddress !== target.orgAddress ||
+              cur.lectureLocation !== target.lectureLocation ||
+              cur.notes !== target.notes;
+            if (
+              changed &&
+              target.id &&
+              !target.id.startsWith("lec_") &&
+              !target.id.startsWith("new_") &&
+              !target.id.startsWith("local_") &&
+              !target.id.startsWith("travel_")
+            ) {
+              fetch("/api/calendar/events", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ item: target }),
+              }).catch((err) => console.warn(`[되돌리기] 일정(${target.id}) 복원 패치 실패:`, err));
+            }
+          }
+        }
+
+        if (itemsToRecreate.length > 0) {
+          fetch("/api/calendar/events", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ items: itemsToRecreate }),
+          }).catch((err) => console.warn("[되돌리기] 삭제 일정 복구 생성 실패:", err));
+        }
+      } catch (err) {
+        console.warn("되돌리기 구글 캘린더 동기화 오류:", err);
       }
     }
   };
@@ -2513,14 +2743,14 @@ export default function HomePage() {
 
   return (
     <div
-      className={`min-h-screen overflow-x-hidden max-w-full flex flex-col ${
+      className={`min-h-screen overflow-x-clip sm:overflow-x-hidden max-w-full flex flex-col ${
         viewMode === "week"
           ? "pb-16 sm:pb-0 sm:h-screen sm:overflow-hidden"
           : "pb-16 sm:pb-3"
       }`}
     >
-      {/* 🔴 화면 상단 고정 영역: 헤더 + 캘린더 네비게이션 + 필터 탭 및 새 강의 등록 바 (전체 고정, 검색 드롭다운이 캘린더 요일 헤더보다 항상 위에 표시되도록 z-40 적용) */}
-      <div className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all shrink-0">
+      {/* 🔴 화면 상단 영역: 모바일에서는 일정표 스크롤 시 위로 올라가서 요일 헤더가 화면 맨 위(top-0)에 붙도록 하고, PC(sm 이상)에서는 상단 전체 고정 */}
+      <div className="relative sm:sticky sm:top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all shrink-0">
         <Header
           onRefresh={() => fetchLectures(true)}
           isLoading={isLoading}
@@ -2536,6 +2766,9 @@ export default function HomePage() {
             onPrev={handlePrev}
             onNext={handleNext}
             onToday={() => setCurrentDate(getKstNow())}
+            canUndo={undoStack.length > 0}
+            undoLabel={undoStack[undoStack.length - 1]?.label}
+            onUndo={handleUndoLastAction}
             rightAction={
               <ImageParserDropzone
                 onParsed={handleImageParsed}
@@ -2545,6 +2778,13 @@ export default function HomePage() {
             }
           />
         </div>
+
+        {/* ↩ 일정 되돌리기 완료 토스트 배너 */}
+        {undoToast && (
+          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-slate-900/95 text-white text-xs sm:text-sm font-bold shadow-lg border border-slate-700 whitespace-nowrap animate-in fade-in slide-in-from-bottom-2 duration-150">
+            {undoToast}
+          </div>
+        )}
 
         {/* 📱 모바일 전용 컴팩트 툴바 (스마트폰 화면 가림 방지용 접이식 바) */}
         <div className="sm:hidden px-2.5 pb-1.5 pt-1 border-t border-slate-100/80 space-y-1.5">
@@ -2561,19 +2801,19 @@ export default function HomePage() {
             />
           </div>
 
-          {/* 2줄(한 줄 아래): '도구'와 '+ 등록' 버튼 나란히 배치 */}
+          {/* 2줄(한 줄 아래): '도구 더보기'와 '+ 등록' 버튼 나란히 배치 */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setIsMobileToolsOpen((prev) => !prev)}
               className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold border transition-all ${
-                isMobileToolsOpen || monthlyLectureOnly || searchQuery
+                isMobileToolsOpen
                   ? "bg-indigo-50 text-indigo-700 border-indigo-200"
                   : "bg-slate-100 text-slate-700 border-slate-200/80"
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>도구 · 검색</span>
+              <span>도구 더보기</span>
               {isMobileToolsOpen ? (
                 <ChevronUp className="w-3.5 h-3.5" />
               ) : (
@@ -2616,41 +2856,45 @@ export default function HomePage() {
             </button>
           </div>
 
-          {/* 모바일에서 [도구 ▾] 버튼을 눌렀을 때만 펼쳐지는 확장 패널 */}
+          {/* 모바일에서 [도구 더보기 ▾] 버튼을 눌렀을 때만 펼쳐지는 확장 패널 */}
           {isMobileToolsOpen && (
             <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2 animate-in fade-in duration-150">
-              <ScheduleSearchBar
-                searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
-                lectures={lectures}
-                onSelectLecture={(item) => {
-                  const itemDate = new Date(item.startDateTime);
-                  if (!isNaN(itemDate.getTime())) {
-                    setCurrentDate(itemDate);
-                  }
-                  setSelectedLecture(item);
-                  setIsDetailModalOpen(true);
-                  setIsMobileToolsOpen(false);
-                }}
-              />
+              {viewMode === "month" && (
+                <ScheduleSearchBar
+                  searchQuery={searchQuery}
+                  onSearchChange={setSearchQuery}
+                  lectures={lectures}
+                  onSelectLecture={(item) => {
+                    const itemDate = new Date(item.startDateTime);
+                    if (!isNaN(itemDate.getTime())) {
+                      setCurrentDate(itemDate);
+                    }
+                    setSelectedLecture(item);
+                    setIsDetailModalOpen(true);
+                    setIsMobileToolsOpen(false);
+                  }}
+                />
+              )}
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <label
-                  className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer select-none transition-all ${
-                    monthlyLectureOnly
-                      ? "bg-blue-600 text-white border-blue-600"
-                      : "bg-white text-slate-700 border-slate-200"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={monthlyLectureOnly}
-                    onChange={(e) => handleToggleMonthlyLectureOnly(e.target.checked)}
-                    className="w-3.5 h-3.5 rounded accent-blue-600"
-                  />
-                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                  <span>강의만 보기</span>
-                </label>
+                {viewMode === "month" && (
+                  <label
+                    className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer select-none transition-all ${
+                      monthlyLectureOnly
+                        ? "bg-blue-600 text-white border-blue-600"
+                        : "bg-white text-slate-700 border-slate-200"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={monthlyLectureOnly}
+                      onChange={(e) => handleToggleMonthlyLectureOnly(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded accent-blue-600"
+                    />
+                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                    <span>강의만 보기</span>
+                  </label>
+                )}
 
                 <button
                   type="button"
@@ -2828,6 +3072,19 @@ export default function HomePage() {
           <WeeklyCalendarView
             currentDate={currentDate}
             lectures={filteredLectures}
+            allLectures={lectures}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onSelectSearchResult={(item) => {
+              const itemDate = new Date(item.startDateTime);
+              if (!isNaN(itemDate.getTime())) {
+                setCurrentDate(itemDate);
+              }
+              setSelectedLecture(item);
+              setIsDetailModalOpen(true);
+            }}
+            monthlyLectureOnly={monthlyLectureOnly}
+            onToggleMonthlyLectureOnly={handleToggleMonthlyLectureOnly}
             onSelectLecture={(item) => {
               setSelectedLecture(item);
               setIsDetailModalOpen(true);

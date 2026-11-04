@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ChevronLeft, ChevronRight, Calendar as CalIcon, LayoutGrid, CalendarRange } from "lucide-react";
+import { ChevronLeft, ChevronRight, Calendar as CalIcon, LayoutGrid, CalendarRange, Undo2 } from "lucide-react";
 import { startOfWeek, endOfWeek, format } from "date-fns";
 import { ko } from "date-fns/locale";
 
@@ -14,6 +14,9 @@ interface MonthNavigatorProps {
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
+  canUndo?: boolean;
+  undoLabel?: string;
+  onUndo?: () => void;
   rightAction?: React.ReactNode; // 우측에 배치될 액션 (예: 캡처 이미지 파싱 창)
 }
 
@@ -24,6 +27,9 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
   onPrev,
   onNext,
   onToday,
+  canUndo = false,
+  undoLabel,
+  onUndo,
   rightAction,
 }) => {
   const year = currentDate.getFullYear();
@@ -84,8 +90,31 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
         </div>
 
         <div className="flex items-center space-x-1">
+          {/* 일정표 수정 1단계 되돌리기(뒤로가기) 버튼 (PC/스마트폰 공통) */}
+          {onUndo && (
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo}
+              title={
+                canUndo
+                  ? `방금 수정한 작업 한 칸 되돌리기${undoLabel ? ` (${undoLabel})` : ""}`
+                  : "되돌릴 최근 일정 수정 내역이 없습니다"
+              }
+              className={`flex items-center space-x-1 px-2 sm:px-3 h-8 sm:h-9 text-xs sm:text-sm font-bold rounded-xl transition-all border whitespace-nowrap ${
+                canUndo
+                  ? "text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-300 shadow-2xs active:scale-95 cursor-pointer"
+                  : "text-slate-300 bg-slate-50 border-slate-200/60 cursor-not-allowed"
+              }`}
+            >
+              <Undo2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="hidden xs:inline sm:inline">되돌리기</span>
+            </button>
+          )}
+
           {/* 오늘 버튼 */}
           <button
+            type="button"
             onClick={onToday}
             className="px-2.5 sm:px-3.5 h-8 sm:h-9 text-xs sm:text-sm font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all active:scale-95 border border-slate-200/50 whitespace-nowrap"
           >
