@@ -248,6 +248,7 @@ export default function HomePage() {
     try {
       localStorage.removeItem("AI_LECTURE_CLASSIFICATION_CACHE");
       localStorage.removeItem("AI_LECTURE_CLASSIFICATION_CACHE_V2");
+      localStorage.removeItem("AI_LECTURE_CLASSIFICATION_CACHE_V3");
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
         if (key && key.startsWith("lecture_events_")) {
@@ -458,17 +459,6 @@ export default function HomePage() {
           }
         );
 
-        // 💡 이미 등록된 일정도 최신 분류 기준 및 기관명 정제를 소급 적용:
-        // 명백한 비강의 제외 대상(사후 사진정리/개발/루틴 등)이면 무조건 비강의(false)로 정정하고,
-        // 수동 고정이 없는 모든 기존 일정은 최신 evaluatedIsLec 결과를 즉시 반영!
-        const resolvedIsLecture = isActualTravel || isExcluded
-          ? false
-          : it.manualLectureOverride !== undefined
-            ? Boolean(it.isLecture)
-            : !eligibleColor
-              ? false
-              : evaluatedIsLec;
-
         const rawLocText = (it.rawLocation !== undefined ? it.rawLocation : finalOrgAddr).trim();
         const cleanedRawLocation =
           rawLocText && !isLikelyAddress(rawLocText) && !isValidOrganizationName(rawLocText)
@@ -484,6 +474,30 @@ export default function HomePage() {
         }
 
         const structuredDesc = parseStructuredLectureSections(cleanedRawDesc);
+
+        // 💡 이미 등록된 일정도 최신 분류 기준 및 기관명 정제를 소급 적용:
+        // 명백한 비강의 제외 대상(사후 사진정리/개발/루틴 등)이면 무조건 비강의(false)로 정정하고,
+        // 과거 약칭 파싱 누락(예: '상촌중S' 등)으로 1. 기관명이 비어 있던 일정이 유효 기관명으로 복구된 경우 강의ON으로 자동 복원!
+        const wasMissingStructuredOrg =
+          !rawOrg || (structuredDesc?.isStructured && !structuredDesc.organization);
+        const isRecoveredSchoolOrg =
+          wasMissingStructuredOrg &&
+          Boolean(finalOrganization) &&
+          evaluatedIsLec &&
+          eligibleColor &&
+          !isExcluded;
+        const effectiveManualOverride = isRecoveredSchoolOrg
+          ? undefined
+          : it.manualLectureOverride !== undefined
+            ? Boolean(it.manualLectureOverride)
+            : undefined;
+        const resolvedIsLecture = isActualTravel || isExcluded
+          ? false
+          : effectiveManualOverride !== undefined
+            ? Boolean(it.isLecture)
+            : !eligibleColor
+              ? false
+              : evaluatedIsLec;
         const existingNotesOnly = structuredDesc?.isStructured
           ? structuredDesc.notes
           : parseStructuredLectureSections(it.notes)?.notes ?? it.notes;
@@ -529,7 +543,7 @@ export default function HomePage() {
           notes: resolvedNotes,
           isCompleted: autoCompleted,
           isLecture: resolvedIsLecture,
-          manualLectureOverride: it.manualLectureOverride !== undefined ? Boolean(it.manualLectureOverride) : undefined,
+          manualLectureOverride: effectiveManualOverride,
           isTravelItem: isActualTravel,
           calendarDefaultBg: "#4b8ffe",
         };
@@ -848,14 +862,17 @@ export default function HomePage() {
             copiedToGoogleCount++;
           } else if (hasScheduleDiff) {
             // 💡 2) 구글 캘린더에서 일정 위치(일시), 제목, 장소, 색상 등이 수정됨 -> 강의 캘린더로 즉시 복사 반영!
+            const recoveredByGoogle =
+              !localItem.organization && Boolean(googleItem.organization) && Boolean(googleItem.isLecture);
             const mergedFromGoogle: LectureItem = {
               ...googleItem,
               isCompleted: googleItem.isCompleted ?? localItem.isCompleted,
               isPaid: googleItem.isPaid ?? localItem.isPaid,
               paidDate: googleItem.paidDate || localItem.paidDate || "",
               colorPresetId: googleItem.colorPresetId || localItem.colorPresetId,
-              manualLectureOverride:
-                googleItem.manualLectureOverride !== undefined
+              manualLectureOverride: recoveredByGoogle
+                ? googleItem.manualLectureOverride
+                : googleItem.manualLectureOverride !== undefined
                   ? googleItem.manualLectureOverride
                   : localItem.manualLectureOverride,
               updatedAt: googleItem.updatedAt,
@@ -865,6 +882,8 @@ export default function HomePage() {
           } else {
             // 💡 3) 일정 위치(시작/종료 일시), 제목, 장소 등이 이미 일치된 상태
             // 구글 캘린더의 원본 일시/제목/위치를 기준으로 유지하면서 강의 캘린더의 정산/완료 정보 병합
+            const recoveredByGoogle =
+              !localItem.organization && Boolean(googleItem.organization) && Boolean(googleItem.isLecture);
             const preserved: LectureItem = {
               ...localItem,
               ...googleItem,
@@ -872,8 +891,9 @@ export default function HomePage() {
               isPaid: localItem.isPaid ?? googleItem.isPaid,
               paidDate: localItem.paidDate || googleItem.paidDate || "",
               colorPresetId: localItem.colorPresetId || googleItem.colorPresetId,
-              manualLectureOverride:
-                localItem.manualLectureOverride !== undefined
+              manualLectureOverride: recoveredByGoogle
+                ? googleItem.manualLectureOverride
+                : localItem.manualLectureOverride !== undefined
                   ? localItem.manualLectureOverride
                   : googleItem.manualLectureOverride,
               updatedAt: googleItem.updatedAt || localItem.updatedAt,
@@ -2425,8 +2445,8 @@ export default function HomePage() {
           : "pb-16 sm:pb-3"
       }`}
     >
-      {/* 🔴 화면 상단 고정 영역: 헤더 + 캘린더 네비게이션 + 필터 탭 및 새 강의 등록 바 (전체 고정) */}
-      <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all shrink-0">
+      {/* 🔴 화면 상단 고정 영역: 헤더 + 캘린더 네비게이션 + 필터 탭 및 새 강의 등록 바 (전체 고정, 검색 드롭다운이 캘린더 요일 헤더보다 항상 위에 표시되도록 z-40 적용) */}
+      <div className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all shrink-0">
         <Header
           onRefresh={() => fetchLectures(true)}
           isLoading={isLoading}
@@ -2722,7 +2742,7 @@ export default function HomePage() {
       </div>
 
       <main
-        className={`w-full max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 pt-2 sm:pt-3 ${
+        className={`relative z-10 isolate w-full max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 pt-2 sm:pt-3 ${
           viewMode === "week"
             ? "sm:pb-2 sm:flex-1 sm:min-h-0 sm:flex sm:flex-col"
             : "space-y-3 sm:space-y-4 sm:flex-1 sm:flex sm:flex-col"

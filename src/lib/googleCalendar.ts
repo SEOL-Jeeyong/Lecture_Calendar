@@ -197,12 +197,30 @@ export function mapEventToLectureItem(event: any): LectureItem {
           )
         : false;
 
+      const structuredFromSaved = parseStructuredLectureSections(parsed.rawDescription || "");
+      const structuredFromGoogle = parseStructuredLectureSections(rawDescription);
+
       // 이미 등록된 일정도 최신 분류 기준 및 기관명 검증을 소급 적용:
       // 수동 고정(manualLectureOverride)이더라도 명백한 비강의 제외 대상(사후 사진정리 등)이면 비강의로 전환하며,
-      // 수동 고정이 없는 모든 기존 일정은 최신 evaluatedIsLecture로 재판정
+      // 과거 약칭 파싱 누락(예: '상촌중S' 등)으로 인해 1. 기관명이 비어 있던 일정이 유효 기관명으로 복구된 경우 강의ON으로 자동 복원
+      const wasMissingStructuredOrg =
+        !savedOrgRaw ||
+        (structuredFromGoogle?.isStructured && !structuredFromGoogle.organization) ||
+        (structuredFromSaved?.isStructured && !structuredFromSaved.organization);
+      const isRecoveredSchoolOrg =
+        wasMissingStructuredOrg &&
+        Boolean(finalOrg) &&
+        evaluatedIsLecture &&
+        eligibleColor &&
+        !isExcludedRoutineOrDev;
+      const effectiveManualOverride = isRecoveredSchoolOrg
+        ? undefined
+        : parsed.manualLectureOverride !== undefined
+          ? Boolean(parsed.manualLectureOverride)
+          : undefined;
       const resolvedIsLecture = isTravel || isExcludedRoutineOrDev
         ? false
-        : parsed.manualLectureOverride !== undefined
+        : effectiveManualOverride !== undefined
           ? Boolean(parsed.isLecture)
           : !eligibleColor
             ? false
@@ -211,9 +229,6 @@ export function mapEventToLectureItem(event: any): LectureItem {
       const finalTopic = isTravel
         ? ""
         : (parsed.lectureTopic || fallbackParsed.lectureTopic || extractLectureTopic(restoredSummary, rawDescription, finalOrg) || "");
-
-      const structuredFromSaved = parseStructuredLectureSections(parsed.rawDescription || "");
-      const structuredFromGoogle = parseStructuredLectureSections(rawDescription);
 
       const finalNotes = isTravel
         ? normalizeTravelNotes(cleanHtmlToPlainText(parsed.notes || fallbackParsed.notes || ""))
@@ -253,7 +268,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
         rawDescription: canonicalRawDescription,
         googleColorId,
         isLecture: resolvedIsLecture,
-        manualLectureOverride: parsed.manualLectureOverride !== undefined ? Boolean(parsed.manualLectureOverride) : undefined,
+        manualLectureOverride: effectiveManualOverride,
         isTravelItem: isTravel, // 과거에 잘못 저장된 isTravelItem 플래그에 휘둘리지 않고 엄격히 판별
         lectureTopic: resolvedIsLecture ? finalTopic : "",
         organization: resolvedIsLecture ? finalOrg : "",

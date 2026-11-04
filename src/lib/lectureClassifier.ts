@@ -62,11 +62,21 @@ export function checkIfExcludedNonLectureEvent(summary: string, description: str
     return true;
   }
 
-  // 본문/제목에 명백한 병원/수술/검사 일정이 포함되어 있고 명시적 [강의] 태그나 강사료가 없는 경우 비강의 제외
+  // 출강 현장 핵심 증거(선생님/담당자 연락처 + 도로명주소 또는 학교 강의실/선생님 명시) 여부
+  const hasRealAddress = /(?:로|길)\s*\d+/.test(d);
+  const hasTeacherPhone = /(?:01[016789]|02|0[3-6][1-5]|070)[-.\s]?\d{3,4}[-.\s]?\d{4}/.test(d);
+  const hasSchoolLectureContext =
+    /(?:방송실|시청각실|대강당|소강당|강당|교실|체육관|컴퓨터실|과학실|도서실|세미나실|다목적실|교무실|행정실|선생님)/.test(
+      d
+    );
+
+  // 본문/제목에 명백한 병원/수술/검사 일정이 포함되어 있고 실제 학교 출강 정보(연락처+강의실/주소)가 없는 경우 비강의 제외
   const medicalRoutineRegex =
     /(?:뇌파검사|심리검사|혈관종|건강검진|병원\s*진료|혈관종\s*수술|수술|입원|퇴원|조직검사|피검사)/i;
   if (medicalRoutineRegex.test(combined)) {
-    return true;
+    if (!hasTeacherPhone || (!hasRealAddress && !hasSchoolLectureContext)) {
+      return true;
+    }
   }
 
   // 3. 개발 및 개인 업무 (소프트웨어 개발, 프로그래밍, GPT/커서 작업, 프롬프트 작성 등)
@@ -75,10 +85,8 @@ export function checkIfExcludedNonLectureEvent(summary: string, description: str
   const devWorkDescRegex =
     /(프롬프트\s*작성|프롬프트\s*지침|시스템\s*프롬프트|코드\s*작성|컴포넌트\s*구현|요구사항\s*정의서|기능\s*명세|라우트\s*구현|Next\.js|React|TypeScript|Tailwind|개발하려고)/i;
   if (devWorkTitleRegex.test(s) || devWorkDescRegex.test(combined)) {
-    // 실제 도로명 주소와 선생님 연락처, 강사료가 명시되지 않은 단순 개발 메모는 무조건 비강의로 제외
-    const hasRealAddress = /(?:로|길)\s*\d+/.test(d);
-    const hasTeacherPhone = /(?:01[016789])[-.\s]?\d{3,4}[-.\s]?\d{4}/.test(d);
-    if (!hasRealAddress || !hasTeacherPhone) {
+    // 실제 도로명 주소(또는 학교 강의실)와 선생님 연락처가 명시되지 않은 단순 개발 메모는 무조건 비강의로 제외
+    if (!hasTeacherPhone || (!hasRealAddress && !hasSchoolLectureContext)) {
       return true;
     }
   }
@@ -180,9 +188,11 @@ export function checkIfLectureEvent(
 
   let hasOrgInTitle = orgInTitleRegex.test(s);
   if (!hasOrgInTitle) {
-    // 1글자 약칭은 교육 문맥이 있고 어미/용언이 아닐 때만 제한적 매칭
-    const shortMatch = s.match(/(?<=^|[\s([\]])([가-힣]{1,4}(?:초|중|고|대|유))(?=[\s)\]]|$)/);
-    if (shortMatch && !isKoreanPredicateOrEnding(shortMatch[1])) {
+    // 1글자 약칭(예: 상촌중, 상촌중S, 오산고S 등 끝에 영문/숫자 기호가 붙은 형태 포함) 매칭
+    const shortMatches = Array.from(
+      s.matchAll(/(?<=^|[\s([\]])([가-힣]{1,5}(?:초|중|고|대|유))(?:[A-Za-z]|\d+)?(?=[\s)\]]|$)/g)
+    );
+    if (shortMatches.some((m) => !isKoreanPredicateOrEnding(m[1]))) {
       hasOrgInTitle = true;
     }
   }

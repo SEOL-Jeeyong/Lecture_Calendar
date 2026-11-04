@@ -471,15 +471,27 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             })
           : false;
 
+      const existingStructured = parseStructuredLectureSections(initialRawDescription);
+      const wasMissingStructuredOrg =
+        !rawOrg || (existingStructured?.isStructured && !existingStructured.organization);
+      const isRecoveredSchoolOrg =
+        wasMissingStructuredOrg &&
+        Boolean(validOrg) &&
+        evaluatedModalIsLec &&
+        eligibleColor &&
+        !isExcluded;
+      const effectiveModalManualOverride = isRecoveredSchoolOrg
+        ? undefined
+        : item.manualLectureOverride !== undefined
+          ? Boolean(item.manualLectureOverride)
+          : undefined;
       const resolvedModalIsLec = isExcluded
         ? false
-        : item.manualLectureOverride !== undefined
+        : effectiveModalManualOverride !== undefined
           ? Boolean(item.isLecture)
           : !eligibleColor
             ? false
             : evaluatedModalIsLec;
-
-      const existingStructured = parseStructuredLectureSections(initialRawDescription);
       const finalVisitLoc =
         (existingStructured?.isStructured ? existingStructured.visitLocation : "") ||
         item.visitLocation ||
@@ -536,6 +548,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         isCompleted: autoCompletedOnOpen,
         isTravelItem: isActualTravel, // "도착완료 카톡발송" 등 일반 일정은 출발 일정으로 절대 오인하지 않음
         isLecture: resolvedModalIsLec,
+        manualLectureOverride: effectiveModalManualOverride,
         hasTravelEvent: item.hasTravelEvent !== undefined ? item.hasTravelEvent : resolvedModalIsLec,
         travelMinutes: item.travelMinutes || 45,
         googleColorId: item.googleColorId || "", // 색상이 지정되지 않은 경우 구글 캘린더 기본 색상 유지

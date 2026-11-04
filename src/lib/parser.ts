@@ -1077,23 +1077,24 @@ export function parseLectureText(params: {
   }
 
   if (!candidateOrg) {
-    // 2단계: 단독 1글자 초/중/고/대/유 매칭
-    // 교육/학교/출강 관련 키워드가 전체 텍스트에 포함되어 있을 때만 허용
+    // 2단계: 단독 1글자 초/중/고/대/유 매칭 (예: '수원(교) 상촌중S', '오산고S' 등)
+    // 제목(cleanTitle)에 있는 학교 약칭은 즉시 허용하고, 본문(description)은 교육 관련 문맥이 있을 때 허용
     const hasEducationContext =
-      /(?:초등학교|중학교|고등학교|대학교|유치원|어린이집|학교|교실|학년|반|교무실|행정실|학생|학부모|교사|선생님|특강|강의|강사료|교육|연수|출강|캠프|수업)/i.test(
+      /(?:초등학교|중학교|고등학교|대학교|유치원|어린이집|학교|교실|학년|반|교무실|행정실|학생|학부모|교사|선생님|특강|강의|강사료|교육|연수|출강|캠프|수업|\(교\))/i.test(
         combinedText
       );
+    const searchTargetForShortSchool = hasEducationContext ? combinedText : cleanTitle;
 
-    if (hasEducationContext) {
+    if (searchTargetForShortSchool) {
       const shortSchoolRegex =
-        /(?<=^|[\s\r\n,()[\]])([가-힣]{1,3}(?:초|중|고|대|유)(?:[a-zA-Z]|\d+)?)(?=[\s\r\n,()[\]]|$)/g;
-      const shortMatches = Array.from(combinedText.matchAll(shortSchoolRegex));
+        /(?<=^|[\s\r\n,()[\]])([가-힣]{1,4}(?:초|중|고|대|유)(?:[a-zA-Z]|\d+)?)(?=[\s\r\n,()[\]]|$)/g;
+      const shortMatches = Array.from(searchTargetForShortSchool.matchAll(shortSchoolRegex));
       for (const matchItem of shortMatches) {
         let cleaned = matchItem[1]
           .replace(/^(도박예방|부모교육|학부모교육|학부모|교원연수|교사연수|특강|강의|교육|연수|캠프|MBTI|진로|성교육|폭력예방|중독예방)+/i, "")
           .trim();
-        // '오산고S' 등 끝에 붙은 영문 식별 기호나 번호 분리 (초/중/고/대/유 뒤의 알파벳/숫자)
-        cleaned = cleaned.replace(/^([가-힣]{1,3}(?:초|중|고|대|유))(?:[a-zA-Z]|\d+)$/, "$1");
+        // '상촌중S', '오산고S' 등 끝에 붙은 영문 식별 기호나 번호 분리 (초/중/고/대/유 뒤의 알파벳/숫자)
+        cleaned = cleaned.replace(/^([가-힣]{1,4}(?:초|중|고|대|유))(?:[a-zA-Z]|\d+)$/, "$1");
 
         // 서술어/어미('겪고', '끝난다고', '듣고', '먹고' 등) 및 비기관명 완벽 차단
         if (

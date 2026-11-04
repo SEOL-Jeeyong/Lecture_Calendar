@@ -4,7 +4,7 @@ import { LectureItem } from "@/types/lecture";
 import { checkIfExcludedNonLectureEvent, isEligibleLectureColor } from "@/lib/lectureClassifier";
 import { isValidOrganizationName } from "@/lib/parser";
 
-const CACHE_STORAGE_KEY = "AI_LECTURE_CLASSIFICATION_CACHE_V3";
+const CACHE_STORAGE_KEY = "AI_LECTURE_CLASSIFICATION_CACHE_V4";
 
 export interface CachedAiClassification {
   isLecture: boolean;
