@@ -188,10 +188,66 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   onToggleMonthlyLectureOnly,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const headerWrapperRef = useRef<HTMLDivElement>(null);
   const headerScrollRef = useRef<HTMLDivElement>(null);
   const bodyScrollRef = useRef<HTMLDivElement>(null);
   const timetableGridRef = useRef<HTMLDivElement>(null);
   const hasInitializedScrollRef = useRef<boolean>(false);
+
+  // 스마트폰 스크롤 시 날짜(1(일), 2(월) 등) 표시 바가 화면 맨 위(top: 0)에 도착하면 화면 밖으로 나가지 않고 고정되도록 상태 관리
+  const [mobilePinnedHeader, setMobilePinnedHeader] = useState<{
+    left: number;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const updateMobileHeaderPin = () => {
+      if (window.innerWidth >= 640) {
+        setMobilePinnedHeader((prev) => (prev ? null : prev));
+        return;
+      }
+      const container = scrollContainerRef.current;
+      const headerEl = headerWrapperRef.current;
+      if (!container || !headerEl) return;
+
+      const rect = container.getBoundingClientRect();
+      const headerH = headerEl.offsetHeight || 68;
+
+      // 일정표 상단이 화면 맨 위(top <= 0)에 도달했고 일정표 본문이 아직 화면에 남아있으면 최상단에 고정
+      if (rect.top <= 0 && rect.bottom > headerH + 24) {
+        setMobilePinnedHeader((prev) => {
+          if (
+            prev &&
+            Math.abs(prev.left - rect.left) < 0.5 &&
+            Math.abs(prev.width - rect.width) < 0.5 &&
+            Math.abs(prev.height - headerH) < 0.5
+          ) {
+            return prev;
+          }
+          return {
+            left: rect.left,
+            width: rect.width,
+            height: headerH,
+          };
+        });
+      } else {
+        setMobilePinnedHeader((prev) => (prev ? null : prev));
+      }
+    };
+
+    updateMobileHeaderPin();
+    window.addEventListener("scroll", updateMobileHeaderPin, { passive: true, capture: true });
+    window.addEventListener("touchmove", updateMobileHeaderPin, { passive: true });
+    window.addEventListener("resize", updateMobileHeaderPin);
+    return () => {
+      window.removeEventListener("scroll", updateMobileHeaderPin, true);
+      window.removeEventListener("touchmove", updateMobileHeaderPin);
+      window.removeEventListener("resize", updateMobileHeaderPin);
+    };
+  }, []);
   // 초기값은 고정 기본값으로 설정하여 SSR과 클라이언트 간 Hydration Mismatch를 방지
   const [hourHeight, setHourHeight] = useState<number>(RESET_HOUR_HEIGHT);
   const hourHeightRef = useRef<number>(RESET_HOUR_HEIGHT);
@@ -1479,10 +1535,34 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         className="flex-1 isolate z-10 bg-white rounded-2xl border border-slate-200/90 shadow-sm h-auto sm:h-full min-w-0 overflow-visible sm:overflow-y-auto sm:overflow-x-hidden relative scrollbar-thin scrollbar-thumb-slate-200"
       >
         <div className="flex flex-col min-h-full min-w-0 w-full">
+          {/* 모바일에서 상단 요일 바가 화면 맨 위(top:0)에 fixed 고정될 때 레이아웃 밀림 방지용 스페이서 */}
+          {mobilePinnedHeader && (
+            <div
+              style={{ height: `${mobilePinnedHeader.height}px` }}
+              className="sm:hidden shrink-0 pointer-events-none"
+            />
+          )}
+
           {/* 상단 고정 헤더 래퍼 (1. 요일 헤더 + 2. 종일 일정 섹션 — 스마트폰 스크롤 시에도 화면 맨 위 top-0에 고정) */}
           <div
+            ref={headerWrapperRef}
             data-weekly-header="true"
-            className="sticky top-0 z-30 bg-white rounded-t-2xl shadow-2xs"
+            style={
+              mobilePinnedHeader
+                ? {
+                    position: "fixed",
+                    top: 0,
+                    left: `${mobilePinnedHeader.left}px`,
+                    width: `${mobilePinnedHeader.width}px`,
+                    zIndex: 45,
+                  }
+                : undefined
+            }
+            className={`sticky top-0 z-30 bg-white ${
+              mobilePinnedHeader
+                ? "rounded-none border-x border-slate-200/90 shadow-md"
+                : "rounded-t-2xl shadow-2xs"
+            }`}
           >
             {/* 우클릭 강의 ON/OFF 및 드래그 이동 안내 플로팅 배너 */}
             {actionNotice && (

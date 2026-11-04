@@ -11,7 +11,7 @@ import { FilterTabs, FilterType } from "@/components/FilterTabs";
 import { LectureCard } from "@/components/LectureCard";
 import { LectureDetailModal } from "@/components/LectureDetailModal";
 import { BatchImportModal } from "@/components/BatchImportModal";
-import { ImageParserDropzone, ParseImageMeta } from "@/components/ImageParserDropzone";
+import { ImageParserDropzone, ImageParserDropzoneHandle, ParseImageMeta } from "@/components/ImageParserDropzone";
 import { SettingsModal } from "@/components/SettingsModal";
 import { WeeklyCalendarView } from "@/components/WeeklyCalendarView";
 import { MonthlyCalendarView } from "@/components/MonthlyCalendarView";
@@ -62,7 +62,7 @@ import {
   isRelatedTravelEventCommon,
 } from "@/lib/traffic";
 import { addWeeks, subWeeks, addMonths, subMonths, isSameMonth } from "date-fns";
-import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp } from "lucide-react";
+import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp, PenLine, FileUp } from "lucide-react";
 
 export default function HomePage() {
   const { data: session, status } = useSession();
@@ -71,6 +71,10 @@ export default function HomePage() {
   const [viewMode, setViewMode] = useState<ViewMode>("week"); // 기본 뷰: 주간 단위 캘린더
   const [monthlyLectureOnly, setMonthlyLectureOnly] = useState<boolean>(false); // 월간 캘린더에서 강의 일정만 보기 옵션
   const [isMobileToolsOpen, setIsMobileToolsOpen] = useState<boolean>(false); // 모바일 상단 도구/검색 접기·펼치기 상태
+  const [isAddMenuOpen, setIsAddMenuOpen] = useState<boolean>(false); // '+ 새 강의 등록' 드롭다운 메뉴 상태
+  const imageParserRef = useRef<ImageParserDropzoneHandle>(null);
+  const mobileAddMenuRef = useRef<HTMLDivElement>(null);
+  const desktopAddMenuRef = useRef<HTMLDivElement>(null);
   const [lectures, setLectures] = useState<LectureItem[]>([]);
   const lecturesRef = useRef<LectureItem[]>([]);
   useEffect(() => {
@@ -2596,6 +2600,60 @@ export default function HomePage() {
     setIsBatchModalOpen(true);
   };
 
+  // '+ 새 강의 등록' 드롭다운 외부 클릭 시 닫기
+  useEffect(() => {
+    if (!isAddMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        mobileAddMenuRef.current &&
+        !mobileAddMenuRef.current.contains(target) &&
+        desktopAddMenuRef.current &&
+        !desktopAddMenuRef.current.contains(target)
+      ) {
+        setIsAddMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", handleClickOutside);
+    return () => window.removeEventListener("mousedown", handleClickOutside);
+  }, [isAddMenuOpen]);
+
+  // 직접 입력 강의 등록 모달 열기
+  const handleOpenDirectAdd = () => {
+    setIsAddMenuOpen(false);
+    const newItem: LectureItem = {
+      id: "new_" + Date.now(),
+      summary: "",
+      startDateTime: new Date().toISOString(),
+      endDateTime: new Date(Date.now() + 3600000).toISOString(),
+      organization: "",
+      orgAddress: "",
+      contactPerson: "",
+      contactPhone1: "",
+      contactPhone2: "",
+      visitLocation: "",
+      lectureLocation: "",
+      fee: 0,
+      parking: "",
+      supplies: "",
+      notes: "",
+      isCompleted: false,
+      isPaid: false,
+      colorPresetId: "blue-modern",
+      isLecture: true,
+      hasTravelEvent: true,
+      travelMinutes: 45,
+    };
+    setSelectedLecture(newItem);
+    setIsDetailModalOpen(true);
+  };
+
+  // 파일 업로드(이미지 선택) 열기
+  const handleOpenFileUpload = () => {
+    setIsAddMenuOpen(false);
+    imageParserRef.current?.openFilePicker();
+  };
+
   const handlePrev = () => {
     if (viewMode === "week") {
       setCurrentDate((prev) => subWeeks(prev, 1));
@@ -2769,13 +2827,13 @@ export default function HomePage() {
             canUndo={undoStack.length > 0}
             undoLabel={undoStack[undoStack.length - 1]?.label}
             onUndo={handleUndoLastAction}
-            rightAction={
-              <ImageParserDropzone
-                onParsed={handleImageParsed}
-                geminiApiKey={geminiApiKey}
-                compact
-              />
-            }
+          />
+          {/* 숨김 파일 업로더 및 전역 클립보드(Ctrl+V) 핸들러 */}
+          <ImageParserDropzone
+            ref={imageParserRef}
+            onParsed={handleImageParsed}
+            geminiApiKey={geminiApiKey}
+            hidden
           />
         </div>
 
@@ -2821,39 +2879,39 @@ export default function HomePage() {
               )}
             </button>
 
-            <button
-              onClick={() => {
-                const newItem: LectureItem = {
-                  id: "new_" + Date.now(),
-                  summary: "",
-                  startDateTime: new Date().toISOString(),
-                  endDateTime: new Date(Date.now() + 3600000).toISOString(),
-                  organization: "",
-                  orgAddress: "",
-                  contactPerson: "",
-                  contactPhone1: "",
-                  contactPhone2: "",
-                  visitLocation: "",
-                  lectureLocation: "",
-                  fee: 0,
-                  parking: "",
-                  supplies: "",
-                  notes: "",
-                  isCompleted: false,
-                  isPaid: false,
-                  colorPresetId: "blue-modern",
-                  isLecture: true,
-                  hasTravelEvent: true,
-                  travelMinutes: 45,
-                };
-                setSelectedLecture(newItem);
-                setIsDetailModalOpen(true);
-              }}
-              className="flex items-center justify-center space-x-1 py-1.5 px-3 rounded-xl text-xs font-bold text-white bg-blue-600 active:scale-95 transition-all shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>+ 새 강의 등록</span>
-            </button>
+            <div className="relative" ref={mobileAddMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsAddMenuOpen((prev) => !prev)}
+                className="w-full flex items-center justify-center space-x-1 py-1.5 px-3 rounded-xl text-xs font-bold text-white bg-blue-600 active:scale-95 transition-all shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ 새 강의 등록</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
+              </button>
+
+              {isAddMenuOpen && (
+                <div className="absolute right-0 mt-1.5 w-44 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <button
+                    type="button"
+                    onClick={handleOpenDirectAdd}
+                    className="w-full flex items-center space-x-2.5 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors text-left"
+                  >
+                    <PenLine className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>직접 입력</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    type="button"
+                    onClick={handleOpenFileUpload}
+                    className="w-full flex items-center space-x-2.5 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors text-left"
+                  >
+                    <FileUp className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>파일 업로드</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* 모바일에서 [도구 더보기 ▾] 버튼을 눌렀을 때만 펼쳐지는 확장 패널 */}
@@ -2915,12 +2973,6 @@ export default function HomePage() {
                   <Sparkles className={`w-3.5 h-3.5 text-indigo-600 ${isBatchParsing ? "animate-spin" : ""}`} />
                   <span>전체 자동 파싱</span>
                 </button>
-
-                <ImageParserDropzone
-                  onParsed={handleImageParsed}
-                  geminiApiKey={geminiApiKey}
-                  compact
-                />
               </div>
             </div>
           )}
@@ -3004,39 +3056,39 @@ export default function HomePage() {
               }}
             />
 
-            <button
-              onClick={() => {
-                const newItem: LectureItem = {
-                  id: "new_" + Date.now(),
-                  summary: "",
-                  startDateTime: new Date().toISOString(),
-                  endDateTime: new Date(Date.now() + 3600000).toISOString(),
-                  organization: "",
-                  orgAddress: "",
-                  contactPerson: "",
-                  contactPhone1: "",
-                  contactPhone2: "",
-                  visitLocation: "",
-                  lectureLocation: "",
-                  fee: 0,
-                  parking: "",
-                  supplies: "",
-                  notes: "",
-                  isCompleted: false,
-                  isPaid: false,
-                  colorPresetId: "blue-modern",
-                  isLecture: true,
-                  hasTravelEvent: true,
-                  travelMinutes: 45,
-                };
-                setSelectedLecture(newItem);
-                setIsDetailModalOpen(true);
-              }}
-              className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm shadow-blue-500/20 active:scale-95 transition-all shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>새 강의 등록</span>
-            </button>
+            <div className="relative shrink-0" ref={desktopAddMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsAddMenuOpen((prev) => !prev)}
+                className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm shadow-blue-500/20 active:scale-95 transition-all shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>새 강의 등록</span>
+                <ChevronDown className={`w-4 h-4 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
+              </button>
+
+              {isAddMenuOpen && (
+                <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <button
+                    type="button"
+                    onClick={handleOpenDirectAdd}
+                    className="w-full flex items-center space-x-2.5 px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors text-left"
+                  >
+                    <PenLine className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>직접 입력</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    type="button"
+                    onClick={handleOpenFileUpload}
+                    className="w-full flex items-center space-x-2.5 px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors text-left"
+                  >
+                    <FileUp className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <span>파일 업로드</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

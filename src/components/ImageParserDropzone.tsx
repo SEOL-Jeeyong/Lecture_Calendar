@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import { UploadCloud, Sparkles, Loader2 } from "lucide-react";
 import { LectureItem } from "@/types/lecture";
 import { GEMINI_API_KEY_STORAGE_KEY, normalizeGeminiApiKey } from "@/lib/traffic";
@@ -13,9 +13,14 @@ export interface ParseImageMeta {
   model?: string;
 }
 
+export interface ImageParserDropzoneHandle {
+  openFilePicker: () => void;
+}
+
 interface ImageParserDropzoneProps {
   onParsed: (items: Partial<LectureItem>[], meta?: ParseImageMeta) => void;
   compact?: boolean;
+  hidden?: boolean;
   geminiApiKey?: string;
 }
 
@@ -52,15 +57,22 @@ async function runBrowserOcr(
   return result?.data?.text || "";
 }
 
-export const ImageParserDropzone: React.FC<ImageParserDropzoneProps> = ({
+export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImageParserDropzoneProps>(({
   onParsed,
   compact = false,
+  hidden = false,
   geminiApiKey,
-}) => {
+}, ref) => {
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useImperativeHandle(ref, () => ({
+    openFilePicker: () => {
+      fileInputRef.current?.click();
+    },
+  }));
 
   // 이미지(또는 클립보드 텍스트) 전송 및 파싱 API 호출
   const processImage = async (fileOrBase64: File | string, pastedPlainText?: string) => {
@@ -227,6 +239,32 @@ export const ImageParserDropzone: React.FC<ImageParserDropzoneProps> = ({
     }
   };
 
+  // 숨김 모드: 화면에 박스를 표시하지 않고 파일 업로드 input 및 분석 중 상태 배너만 제공
+  if (hidden) {
+    return (
+      <>
+        <input
+          type="file"
+          ref={fileInputRef}
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files[0]) {
+              processImage(e.target.files[0]);
+              e.target.value = "";
+            }
+          }}
+        />
+        {isLoading && (
+          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[75] px-4 py-2.5 rounded-full bg-blue-600 text-white text-xs sm:text-sm font-bold shadow-xl flex items-center gap-2 whitespace-nowrap animate-in fade-in slide-in-from-bottom-2 duration-150">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            <span>{statusMessage || "AI가 파일을 분석하여 강의 일정을 추출 중입니다..."}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
   // 컴팩트 모드: 상단 네비게이션 바 우측에 쏙 들어가는 인라인 슬림 드롭존
   if (compact) {
     return (
@@ -365,4 +403,6 @@ export const ImageParserDropzone: React.FC<ImageParserDropzoneProps> = ({
       )}
     </div>
   );
-};
+});
+
+ImageParserDropzone.displayName = "ImageParserDropzone";
