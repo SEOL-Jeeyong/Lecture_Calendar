@@ -216,7 +216,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   };
 
   // T맵 API를 호출하여 강의 날짜 및 출발시간(강의 30분 전 도착 목표, 당일 이전 강의가 있으면 이전 강의장소 출발) 기준 예측 소요시간 산출
+  // (오로지 '강의ON' 일정에 대해서만 작동)
   const fetchTmapTravelTime = async (targetItem: LectureItem, manual: boolean = false) => {
+    if (!targetItem.isLecture || targetItem.isTravelItem) {
+      return;
+    }
     const destQuery = extractDestinationQuery(targetItem);
     if (!destQuery && !targetItem.organization && !targetItem.orgAddress) {
       if (manual) {
@@ -500,6 +504,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       const cleanedMergedNotes = existingStructured?.isStructured
         ? existingStructured.notes
         : cleanHtmlToPlainText(mergedNotes);
+      const plainGeneralDesc = existingStructured?.isStructured
+        ? (existingStructured.notes || "")
+        : initialRawDescription;
       const structuredInitialDesc = resolvedModalIsLec
         ? formatStructuredLectureText({
             organization:
@@ -522,7 +529,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               resolvedLectureLocation,
             notes: cleanedMergedNotes,
           })
-        : initialRawDescription || cleanedMergedNotes;
+        : plainGeneralDesc;
 
       const autoCompletedOnOpen =
         Boolean(item.isCompleted) ||
@@ -534,22 +541,23 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         rawDescription: structuredInitialDesc,
         lectureTopic: resolvedModalIsLec ? (item.lectureTopic || autoReparsed.lectureTopic || "") : "",
         organization: resolvedModalIsLec ? validOrg : "",
-        orgAddress: finalInitialOrgAddr,
-        contactPerson: resolvedContactPerson,
-        contactPhone1: resolvedPhone1,
-        contactPhone2: resolvedPhone2,
-        visitLocation: finalVisitLoc,
-        lectureLocation: resolvedLectureLocation,
-        targetAgeOrGrade: item.targetAgeOrGrade || autoReparsed.targetAgeOrGrade || "",
-        targetHeadcount: item.targetHeadcount || autoReparsed.targetHeadcount || "",
+        orgAddress: resolvedModalIsLec ? finalInitialOrgAddr : "",
+        contactPerson: resolvedModalIsLec ? resolvedContactPerson : "",
+        contactPhone1: resolvedModalIsLec ? resolvedPhone1 : "",
+        contactPhone2: resolvedModalIsLec ? resolvedPhone2 : "",
+        visitLocation: resolvedModalIsLec ? finalVisitLoc : "",
+        lectureLocation: resolvedModalIsLec ? resolvedLectureLocation : "",
+        targetAgeOrGrade: resolvedModalIsLec ? (item.targetAgeOrGrade || autoReparsed.targetAgeOrGrade || "") : "",
+        targetHeadcount: resolvedModalIsLec ? (item.targetHeadcount || autoReparsed.targetHeadcount || "") : "",
+        fee: resolvedModalIsLec ? finalInitialFee : 0,
         parking: "",
         supplies: "",
-        notes: cleanedMergedNotes,
+        notes: resolvedModalIsLec ? cleanedMergedNotes : plainGeneralDesc,
         isCompleted: autoCompletedOnOpen,
         isTravelItem: isActualTravel, // "도착완료 카톡발송" 등 일반 일정은 출발 일정으로 절대 오인하지 않음
         isLecture: resolvedModalIsLec,
         manualLectureOverride: effectiveModalManualOverride,
-        hasTravelEvent: item.hasTravelEvent !== undefined ? item.hasTravelEvent : resolvedModalIsLec,
+        hasTravelEvent: resolvedModalIsLec ? (item.hasTravelEvent !== undefined ? item.hasTravelEvent : true) : false,
         travelMinutes: item.travelMinutes || 45,
         googleColorId: item.googleColorId || "", // 색상이 지정되지 않은 경우 구글 캘린더 기본 색상 유지
       };
@@ -590,7 +598,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       if (!prev) return null;
       const next = { ...prev, [field]: value };
 
-      if (!next.isTravelItem && (field === "summary" || field === "rawDescription")) {
+      // 오로지 '강의ON'(isLecture === true) 일정에 대해서만 자동 파싱 수행
+      if (next.isLecture && !next.isTravelItem && (field === "summary" || field === "rawDescription")) {
         const structured = parseStructuredLectureSections(next.rawDescription || "");
         if (structured && structured.isStructured) {
           next.organization = structured.organization;
@@ -644,6 +653,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         if (!next.fee && parsed.fee) {
           next.fee = parsed.fee;
         }
+      } else if (!next.isLecture && !next.isTravelItem && field === "rawDescription") {
+        next.notes = value || "";
       }
 
       return next;
@@ -653,6 +664,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   // 날짜/시간 포맷 및 수정 헬퍼 함수
   const getDatePart = (isoStr?: string) => {
     if (!isoStr) return "";
+    // YYYY-MM-DD (10자리 종일 일정 날짜)인 경우 타임존 오차 없이 그대로 반환
+    if (/^\d{4}-\d{2}-\d{2}$/.test(isoStr.trim())) {
+      return isoStr.trim();
+    }
     try {
       const d = new Date(isoStr);
       if (isNaN(d.getTime())) return "";
@@ -663,6 +678,30 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     } catch {
       return "";
     }
+  };
+
+  // 종료 날짜 추출 헬퍼 (구글 캘린더 종일 일정의 exclusive end.date +1일 보정 포함)
+  const getEndDatePart = (startIso?: string, endIso?: string) => {
+    const startPart = getDatePart(startIso);
+    if (!endIso) return startPart;
+    const trimmedEnd = endIso.trim();
+    // 시작과 종료가 모두 YYYY-MM-DD (10자리 종일 일정) 형식인 경우:
+    // 구글 캘린더 API는 종료일을 '마지막 날의 다음 날(exclusive)'로 저장하므로 1일을 빼서 실제 종료일로 표시
+    if (
+      startIso &&
+      /^\d{4}-\d{2}-\d{2}$/.test(startIso.trim()) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(trimmedEnd)
+    ) {
+      const [y, m, d] = trimmedEnd.split("-").map(Number);
+      const endObj = new Date(y, m - 1, d);
+      endObj.setDate(endObj.getDate() - 1);
+      const adjY = endObj.getFullYear();
+      const adjM = String(endObj.getMonth() + 1).padStart(2, "0");
+      const adjD = String(endObj.getDate()).padStart(2, "0");
+      const adjStr = `${adjY}-${adjM}-${adjD}`;
+      return adjStr >= startPart ? adjStr : startPart;
+    }
+    return getDatePart(endIso) || startPart;
   };
 
   const getTimePart = (isoStr?: string) => {
@@ -678,19 +717,42 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     }
   };
 
-  const handleDateChange = (newDateStr: string) => {
+  const handleStartDateChange = (newDateStr: string) => {
     if (!formData || !newDateStr) return;
+    const prevStartDate = getDatePart(formData.startDateTime);
+    const prevEndDate = getEndDatePart(formData.startDateTime, formData.endDateTime);
     const startTime = getTimePart(formData.startDateTime);
     const endTime = getTimePart(formData.endDateTime);
 
+    // 기존에 시작일과 종료일이 같았거나 새 시작일이 기존 종료일보다 뒤라면 종료일도 새 시작일로 맞춤
+    const nextEndDateStr =
+      !prevEndDate || prevStartDate === prevEndDate || newDateStr > prevEndDate
+        ? newDateStr
+        : prevEndDate;
+
     const newStart = new Date(`${newDateStr}T${startTime}:00`).toISOString();
-    const newEnd = new Date(`${newDateStr}T${endTime}:00`).toISOString();
+    const newEnd = new Date(`${nextEndDateStr}T${endTime}:00`).toISOString();
 
     const updated = { ...formData, startDateTime: newStart, endDateTime: newEnd };
     setFormData(updated);
     if (updated.isLecture && extractDestinationQuery(updated)) {
       fetchTmapTravelTime(updated, false);
     }
+  };
+
+  const handleEndDateChange = (newEndDateStr: string) => {
+    if (!formData) return;
+    const startDateStr = getDatePart(formData.startDateTime) || new Date().toISOString().substring(0, 10);
+    const targetEndDateStr = !newEndDateStr || newEndDateStr < startDateStr ? startDateStr : newEndDateStr;
+    const startTime = getTimePart(formData.startDateTime);
+    const endTime = getTimePart(formData.endDateTime);
+
+    const newStart = new Date(`${startDateStr}T${startTime}:00`).toISOString();
+    const newEnd = new Date(`${targetEndDateStr}T${endTime}:00`).toISOString();
+
+    setFormData((prev) =>
+      prev ? { ...prev, startDateTime: newStart, endDateTime: newEnd } : null
+    );
   };
 
   const handleStartTimeChange = (newStartTime: string) => {
@@ -716,7 +778,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   const handleEndTimeChange = (newEndTime: string) => {
     if (!formData || !newEndTime) return;
-    const dateStr = getDatePart(formData.endDateTime) || getDatePart(formData.startDateTime) || new Date().toISOString().substring(0, 10);
+    const dateStr =
+      getEndDatePart(formData.startDateTime, formData.endDateTime) ||
+      getDatePart(formData.startDateTime) ||
+      new Date().toISOString().substring(0, 10);
     const newEndDate = new Date(`${dateStr}T${newEndTime}:00`);
 
     setFormData((prev) => (prev ? { ...prev, endDateTime: newEndDate.toISOString() } : null));
@@ -753,11 +818,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   );
 
   const handleAutoReParse = () => {
-    if (!formData) return;
-    if (formData.isTravelItem) {
-      alert("출발/이동 일정은 자동 파싱 대상이 아닙니다.");
-      return;
-    }
+    if (!formData || !formData.isLecture || formData.isTravelItem) return;
     const combinedDesc = [formData.rawDescription, formData.notes].filter(Boolean).join("\n");
     const parsed = parseLectureText({
       title: formData.summary,
@@ -846,7 +907,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   // 제목(Summary)과 메모(Description)에서 8가지 핵심 항목을 즉시 재추출 (정규식 + Gemini API 보강)
   const handleExtractCoreInfo = async () => {
-    if (!formData || formData.isTravelItem) return;
+    if (!formData || !formData.isLecture || formData.isTravelItem) return;
     handleAutoReParse();
     setIsExtractingCoreInfo(true);
     try {
@@ -894,23 +955,103 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     }
   };
 
-  // '강의ON' 설정 시 출발시간 일정표 자동 기록 및 1~7번 텍스트 형식 적용, 해제(강의OFF) 시 출발시간 일정표 즉시 삭제
+  // '강의ON' 설정 시에만 자동 파싱·1~7번 텍스트 형식·T맵 출발시간 계산을 적용하고, 해제(강의OFF) 시에는 강의 항목을 제거하고 일반 텍스트만 유지
   const handleToggleLecture = async () => {
     if (!formData) return;
     const nextIsLecture = !formData.isLecture;
-    const nextRawDescription = nextIsLecture
-      ? formatStructuredLectureText(formData)
-      : formData.rawDescription || formData.notes || "";
-    const updatedItem: LectureItem = {
-      ...formData,
-      isLecture: nextIsLecture,
-      manualLectureOverride: true, // 💡 사용자가 직접 수동 조정한 상태임을 명시하여 자동 파싱에 의한 재전환 차단
-      hasTravelEvent: nextIsLecture,
-      rawDescription: nextRawDescription,
-      departureTime: trafficCalc.departureTime,
-      arrivalTargetTime: trafficCalc.arrivalTargetTime,
-    };
+    let updatedItem: LectureItem;
+
+    if (nextIsLecture) {
+      const parsed = parseLectureText({
+        title: formData.summary || "",
+        description: formData.rawDescription || formData.notes || "",
+        location: formData.rawLocation || formData.orgAddress || "",
+      });
+      const candOrg = resolveShortLocationName(formData.organization || parsed.organization || "");
+      const validOrg = isValidOrganizationName(candOrg) ? candOrg : "";
+      const resolvedAddr = formData.orgAddress || parsed.orgAddress || formData.rawLocation || "";
+      const resolvedPerson =
+        (formData.contactPerson && isValidContactPerson(formData.contactPerson)
+          ? formData.contactPerson
+          : parsed.contactPerson && isValidContactPerson(parsed.contactPerson)
+            ? parsed.contactPerson
+            : "") || "";
+      const { contactPhone1: p1, contactPhone2: p2 } = sortContactPhones(
+        formData.contactPhone1 || parsed.contactPhone1,
+        formData.contactPhone2 || parsed.contactPhone2
+      );
+      const resolvedVisit = formData.visitLocation || parsed.visitLocation || "";
+      const resolvedLectureLoc =
+        formData.lectureLocation || cleanLectureRoomField(parsed.lectureLocation) || "";
+      const resolvedNotes = parsed.notes || formData.notes || formData.rawDescription || "";
+
+      const nextRawDescription = formatStructuredLectureText({
+        organization: validOrg,
+        orgAddress: resolvedAddr,
+        contactPerson: resolvedPerson,
+        contactPhone1: p1,
+        contactPhone2: p2,
+        visitLocation: resolvedVisit,
+        lectureLocation: resolvedLectureLoc,
+        notes: resolvedNotes,
+      });
+
+      updatedItem = {
+        ...formData,
+        isLecture: true,
+        manualLectureOverride: true,
+        hasTravelEvent: true,
+        organization: validOrg,
+        orgAddress: resolvedAddr,
+        contactPerson: resolvedPerson,
+        contactPhone1: p1,
+        contactPhone2: p2,
+        visitLocation: resolvedVisit,
+        lectureLocation: resolvedLectureLoc,
+        lectureTopic: formData.lectureTopic || parsed.lectureTopic || "",
+        targetAgeOrGrade: formData.targetAgeOrGrade || parsed.targetAgeOrGrade || "",
+        targetHeadcount: formData.targetHeadcount || parsed.targetHeadcount || "",
+        fee: formData.fee || parsed.fee || 0,
+        notes: resolvedNotes,
+        rawDescription: nextRawDescription,
+        departureTime: trafficCalc.departureTime,
+        arrivalTargetTime: trafficCalc.arrivalTargetTime,
+      };
+    } else {
+      const existingStructured = parseStructuredLectureSections(formData.rawDescription || "");
+      const plainText = existingStructured?.isStructured
+        ? (existingStructured.notes || "")
+        : (formData.rawDescription || formData.notes || "");
+
+      updatedItem = {
+        ...formData,
+        isLecture: false,
+        manualLectureOverride: true,
+        hasTravelEvent: false,
+        organization: "",
+        orgAddress: "",
+        contactPerson: "",
+        contactPhone1: "",
+        contactPhone2: "",
+        visitLocation: "",
+        lectureLocation: "",
+        lectureTopic: "",
+        targetAgeOrGrade: "",
+        targetHeadcount: "",
+        fee: 0,
+        notes: plainText,
+        rawDescription: plainText,
+      };
+      setTmapRouteSummary("");
+      setTmapError("");
+      setTmapNeedsKey(false);
+    }
+
     setFormData(updatedItem);
+
+    if (nextIsLecture && extractDestinationQuery(updatedItem)) {
+      fetchTmapTravelTime(updatedItem, false);
+    }
 
     // 이미 등록된 일정인 경우 토글 즉시 출발시간 일정표 생성/삭제를 반영
     if (!(updatedItem.id || "").startsWith("new_")) {
@@ -927,76 +1068,99 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     if (!formData) return;
     setIsSaving(true);
     try {
-      const structured = !formData.isTravelItem
-        ? parseStructuredLectureSections(formData.rawDescription || "")
-        : null;
-      const parsed = !formData.isTravelItem
-        ? parseLectureText({
-            title: formData.summary || "",
-            description: formData.rawDescription || "",
-            location: formData.orgAddress || formData.rawLocation || "",
-          })
-        : null;
+      let finalItem: LectureItem;
 
-      const resolvedOrg = structured?.isStructured
-        ? structured.organization
-        : resolveShortLocationName(formData.organization || parsed?.organization || "");
-      const resolvedAddr = structured?.isStructured
-        ? structured.orgAddress
-        : (formData.orgAddress || parsed?.orgAddress || formData.rawLocation || "");
-      const resolvedPerson = structured?.isStructured
-        ? structured.contactPerson
-        : ((formData.contactPerson && isValidContactPerson(formData.contactPerson)
-            ? formData.contactPerson
-            : parsed?.contactPerson && isValidContactPerson(parsed.contactPerson)
-              ? parsed.contactPerson
-              : "") || "");
-      const { contactPhone1: cleanPhone1, contactPhone2: cleanPhone2 } = sortContactPhones(
-        structured?.isStructured ? structured.contactPhone1 : (formData.contactPhone1 || parsed?.contactPhone1),
-        structured?.isStructured ? structured.contactPhone2 : (formData.contactPhone2 || parsed?.contactPhone2)
-      );
-      const resolvedVisitLoc = structured?.isStructured
-        ? structured.visitLocation
-        : (formData.visitLocation || parsed?.visitLocation || "");
-      const resolvedLectureLoc = structured?.isStructured
-        ? structured.lectureLocation
-        : (formData.lectureLocation || cleanLectureRoomField(parsed?.lectureLocation) || "");
-      const resolvedNotes = structured?.isStructured
-        ? structured.notes
-        : (parsed?.notes || formData.notes || "");
+      if (formData.isLecture && !formData.isTravelItem) {
+        const structured = parseStructuredLectureSections(formData.rawDescription || "");
+        const parsed = parseLectureText({
+          title: formData.summary || "",
+          description: formData.rawDescription || "",
+          location: formData.orgAddress || formData.rawLocation || "",
+        });
 
-      const finalStructuredText = formData.isLecture
-        ? formatStructuredLectureText({
-            organization: resolvedOrg,
-            orgAddress: resolvedAddr,
-            contactPerson: resolvedPerson,
-            contactPhone1: cleanPhone1,
-            contactPhone2: cleanPhone2,
-            visitLocation: resolvedVisitLoc,
-            lectureLocation: resolvedLectureLoc,
-            notes: resolvedNotes,
-          })
-        : (formData.rawDescription ?? formData.notes ?? "");
+        const resolvedOrg = structured?.isStructured
+          ? structured.organization
+          : resolveShortLocationName(formData.organization || parsed?.organization || "");
+        const resolvedAddr = structured?.isStructured
+          ? structured.orgAddress
+          : (formData.orgAddress || parsed?.orgAddress || formData.rawLocation || "");
+        const resolvedPerson = structured?.isStructured
+          ? structured.contactPerson
+          : ((formData.contactPerson && isValidContactPerson(formData.contactPerson)
+              ? formData.contactPerson
+              : parsed?.contactPerson && isValidContactPerson(parsed.contactPerson)
+                ? parsed.contactPerson
+                : "") || "");
+        const { contactPhone1: cleanPhone1, contactPhone2: cleanPhone2 } = sortContactPhones(
+          structured?.isStructured ? structured.contactPhone1 : (formData.contactPhone1 || parsed?.contactPhone1),
+          structured?.isStructured ? structured.contactPhone2 : (formData.contactPhone2 || parsed?.contactPhone2)
+        );
+        const resolvedVisitLoc = structured?.isStructured
+          ? structured.visitLocation
+          : (formData.visitLocation || parsed?.visitLocation || "");
+        const resolvedLectureLoc = structured?.isStructured
+          ? structured.lectureLocation
+          : (formData.lectureLocation || cleanLectureRoomField(parsed?.lectureLocation) || "");
+        const resolvedNotes = structured?.isStructured
+          ? structured.notes
+          : (parsed?.notes || formData.notes || "");
 
-      const finalItem: LectureItem = {
-        ...formData,
-        rawLocation: resolvedAddr || formData.rawLocation || "",
-        rawDescription: finalStructuredText,
-        notes: resolvedNotes,
-        lectureTopic: formData.lectureTopic || parsed?.lectureTopic || "",
-        organization: resolvedOrg,
-        orgAddress: resolvedAddr,
-        contactPerson: resolvedPerson,
-        contactPhone1: cleanPhone1,
-        contactPhone2: cleanPhone2,
-        visitLocation: resolvedVisitLoc,
-        lectureLocation: resolvedLectureLoc,
-        targetAgeOrGrade: formData.targetAgeOrGrade || parsed?.targetAgeOrGrade || "",
-        targetHeadcount: formData.targetHeadcount || parsed?.targetHeadcount || "",
-        fee: formData.fee || parsed?.fee || 0,
-        departureTime: trafficCalc.departureTime,
-        arrivalTargetTime: trafficCalc.arrivalTargetTime,
-      };
+        const finalStructuredText = formatStructuredLectureText({
+          organization: resolvedOrg,
+          orgAddress: resolvedAddr,
+          contactPerson: resolvedPerson,
+          contactPhone1: cleanPhone1,
+          contactPhone2: cleanPhone2,
+          visitLocation: resolvedVisitLoc,
+          lectureLocation: resolvedLectureLoc,
+          notes: resolvedNotes,
+        });
+
+        finalItem = {
+          ...formData,
+          rawLocation: resolvedAddr || formData.rawLocation || "",
+          rawDescription: finalStructuredText,
+          notes: resolvedNotes,
+          lectureTopic: formData.lectureTopic || parsed?.lectureTopic || "",
+          organization: resolvedOrg,
+          orgAddress: resolvedAddr,
+          contactPerson: resolvedPerson,
+          contactPhone1: cleanPhone1,
+          contactPhone2: cleanPhone2,
+          visitLocation: resolvedVisitLoc,
+          lectureLocation: resolvedLectureLoc,
+          targetAgeOrGrade: formData.targetAgeOrGrade || parsed?.targetAgeOrGrade || "",
+          targetHeadcount: formData.targetHeadcount || parsed?.targetHeadcount || "",
+          fee: formData.fee || parsed?.fee || 0,
+          departureTime: trafficCalc.departureTime,
+          arrivalTargetTime: trafficCalc.arrivalTargetTime,
+        };
+      } else {
+        // 강의ON이 아닌 일반/이동 일정: 자동 파싱 및 1~7번 강의 템플릿을 적용하지 않음
+        const existingStructured = parseStructuredLectureSections(formData.rawDescription || "");
+        const plainDesc = existingStructured?.isStructured
+          ? (existingStructured.notes || "")
+          : (formData.rawDescription ?? formData.notes ?? "");
+
+        finalItem = {
+          ...formData,
+          rawDescription: plainDesc,
+          notes: plainDesc,
+          lectureTopic: "",
+          organization: "",
+          orgAddress: formData.isTravelItem ? (formData.orgAddress || "") : "",
+          contactPerson: "",
+          contactPhone1: "",
+          contactPhone2: "",
+          visitLocation: "",
+          lectureLocation: "",
+          targetAgeOrGrade: "",
+          targetHeadcount: "",
+          fee: 0,
+          hasTravelEvent: false,
+        };
+      }
+
       // 강의ON이면 출발시간 일정표를 기록/갱신하고, 해제(강의OFF)이면 출발시간 일정표를 삭제합니다.
       await onSave(finalItem, true);
       onClose();
@@ -1131,47 +1295,87 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               />
             </div>
 
-            {/* 2. 날짜 및 시작/종료 시간 수정 */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
-                  <CalendarCheck className="w-3.5 h-3.5 text-blue-600" />
-                  <span>날짜</span>
-                </label>
-                <input
-                  type="date"
-                  value={getDatePart(formData.startDateTime)}
-                  onChange={(e) => handleDateChange(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
+            {/* 2. 시작 일정/시간 및 종료 일정/시간 2줄 구성 */}
+            {(() => {
+              const startDateVal = getDatePart(formData.startDateTime);
+              const endDateVal = getEndDatePart(formData.startDateTime, formData.endDateTime);
+              const isSameDate = Boolean(startDateVal && endDateVal && startDateVal === endDateVal);
 
-              <div>
-                <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
-                  <Clock className="w-3.5 h-3.5 text-blue-600" />
-                  <span>시작 시간</span>
-                </label>
-                <input
-                  type="time"
-                  value={getTimePart(formData.startDateTime)}
-                  onChange={(e) => handleStartTimeChange(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-blue-700"
-                />
-              </div>
+              return (
+                <div className="space-y-2">
+                  {/* 1줄: 시작 일정(날짜) + 시작 시간 */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
+                        <CalendarCheck className="w-3.5 h-3.5 text-blue-600" />
+                        <span>시작 일정</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={startDateVal}
+                        onChange={(e) => handleStartDateChange(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-900"
+                      />
+                    </div>
 
-              <div>
-                <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
-                  <Clock className="w-3.5 h-3.5 text-slate-500" />
-                  <span>종료 시간</span>
-                </label>
-                <input
-                  type="time"
-                  value={getTimePart(formData.endDateTime)}
-                  onChange={(e) => handleEndTimeChange(e.target.value)}
-                  className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-700"
-                />
-              </div>
-            </div>
+                    <div>
+                      <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
+                        <Clock className="w-3.5 h-3.5 text-blue-600" />
+                        <span>시작 시간</span>
+                      </label>
+                      <input
+                        type="time"
+                        value={getTimePart(formData.startDateTime)}
+                        onChange={(e) => handleStartTimeChange(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-blue-700"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 2줄: 종료 일정(시작일과 같으면 빈칸, 다르면 종료 날짜 표시) + 종료 시간 */}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
+                        <CalendarCheck className="w-3.5 h-3.5 text-slate-500" />
+                        <span>종료 일정</span>
+                      </label>
+                      <div className="relative group">
+                        <input
+                          type="date"
+                          value={endDateVal}
+                          min={startDateVal}
+                          onChange={(e) => handleEndDateChange(e.target.value)}
+                          className={`w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors ${
+                            isSameDate
+                              ? "text-transparent [&::-webkit-datetime-edit]:opacity-0 focus:text-slate-900 focus:[&::-webkit-datetime-edit]:opacity-100"
+                              : "text-slate-900"
+                          }`}
+                        />
+                        {isSameDate && (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-[2px] left-[2px] right-8 rounded-l-md bg-slate-50 group-focus-within:hidden"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
+                        <Clock className="w-3.5 h-3.5 text-slate-500" />
+                        <span>종료 시간</span>
+                      </label>
+                      <input
+                        type="time"
+                        value={getTimePart(formData.endDateTime)}
+                        onChange={(e) => handleEndTimeChange(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-700"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* 🎨 1. 일정 표시 색깔 바꾸기 팔레트 (구글 캘린더 12가지 공식 색상 팔레트 - 사각형 & 텍스트 입력 지원) */}
@@ -1495,7 +1699,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   }
                 }}
                 placeholder={
-                  "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 참고사항\n"
+                  formData.isLecture
+                    ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 참고사항\n"
+                    : ""
                 }
                 className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-y leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white"
               />

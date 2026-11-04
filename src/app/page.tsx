@@ -593,11 +593,14 @@ export default function HomePage() {
         const existingNotesOnly = structuredDesc?.isStructured
           ? structuredDesc.notes
           : parseStructuredLectureSections(it.notes)?.notes ?? it.notes;
+        const plainGeneralRawDesc = structuredDesc?.isStructured
+          ? (structuredDesc.notes || "")
+          : cleanedRawDesc;
         const resolvedNotes = resolvedIsLecture
           ? structuredDesc?.isStructured
             ? structuredDesc.notes
             : mergeNotesWithReparsed(existingNotesOnly, reparsed?.notes, it.parking, it.supplies, finalLectureLoc)
-          : cleanedRawDesc || mergeNotesWithReparsed(it.notes, reparsed?.notes, it.parking, it.supplies);
+          : plainGeneralRawDesc || cleanHtmlToPlainText(existingNotesOnly || "");
         const finalContactPhone2 = it.contactPhone2 || reparsed?.contactPhone2 || "";
 
         const formattedRawDescription = resolvedIsLecture
@@ -611,7 +614,7 @@ export default function HomePage() {
               lectureLocation: structuredDesc?.isStructured ? (structuredDesc.lectureLocation || finalLectureLoc) : finalLectureLoc,
               notes: resolvedNotes,
             })
-          : cleanedRawDesc;
+          : plainGeneralRawDesc;
 
         const autoCompleted =
           Boolean(it.isCompleted) ||
@@ -623,14 +626,14 @@ export default function HomePage() {
           rawDescription: formattedRawDescription,
           lectureTopic: resolvedIsLecture ? (it.lectureTopic || reparsed?.lectureTopic || "") : "",
           organization: resolvedIsLecture ? finalOrganization : "",
-          orgAddress: finalOrgAddr,
-          contactPerson: resolvedContact,
-          contactPhone1: finalContactPhone1,
-          contactPhone2: finalContactPhone2,
-          visitLocation: finalVisitLoc,
-          lectureLocation: finalLectureLoc,
-          targetAgeOrGrade: it.targetAgeOrGrade || reparsed?.targetAgeOrGrade || "",
-          targetHeadcount: it.targetHeadcount || reparsed?.targetHeadcount || "",
+          orgAddress: resolvedIsLecture ? finalOrgAddr : "",
+          contactPerson: resolvedIsLecture ? resolvedContact : "",
+          contactPhone1: resolvedIsLecture ? finalContactPhone1 : "",
+          contactPhone2: resolvedIsLecture ? finalContactPhone2 : "",
+          visitLocation: resolvedIsLecture ? finalVisitLoc : "",
+          lectureLocation: resolvedIsLecture ? finalLectureLoc : "",
+          targetAgeOrGrade: resolvedIsLecture ? (it.targetAgeOrGrade || reparsed?.targetAgeOrGrade || "") : "",
+          targetHeadcount: resolvedIsLecture ? (it.targetHeadcount || reparsed?.targetHeadcount || "") : "",
           fee: resolvedIsLecture ? finalFee : 0,
           notes: resolvedNotes,
           isCompleted: autoCompleted,

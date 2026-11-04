@@ -82,10 +82,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
+        className="relative w-full max-w-md max-h-[88dvh] sm:max-h-[90vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
       >
-        {/* 헤더 */}
-        <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        {/* 헤더 (상단 고정) */}
+        <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
           <div className="flex items-center space-x-2">
             <Navigation className="w-5 h-5 text-blue-600" />
             <h2 className="text-base font-bold text-slate-900">
@@ -100,8 +100,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        {/* 폼 본문 */}
-        <form onSubmit={handleSave} className="p-6 space-y-4 text-sm">
+        {/* 폼 (내부 본문 스크롤 + 하단 버튼 고정) */}
+        <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden text-sm">
+          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto overscroll-contain touch-pan-y flex-1 min-h-0">
           <div>
             <label className="flex items-center space-x-1.5 font-bold text-slate-700 mb-1.5">
               <MapPin className="w-4 h-4 text-blue-600" />
@@ -289,12 +290,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
           </div>
+          </div>
 
-          <div className="flex justify-end space-x-2 pt-2">
+          <div className="px-5 sm:px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end space-x-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+              className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-200/70 rounded-xl transition-colors"
             >
               닫기
             </button>

@@ -96,10 +96,10 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
+        className="relative w-full max-w-lg max-h-[88dvh] sm:max-h-[90vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
       >
         {/* 헤더 */}
-        <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
           <div className="flex items-center space-x-2">
             <div className="p-1.5 bg-blue-100 text-blue-700 rounded-lg">
               <Clock className="w-5 h-5" />
@@ -122,7 +122,7 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
         </div>
 
         {/* 본문 안내문 */}
-        <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y">
           <div className="p-3.5 bg-blue-50/70 rounded-2xl border border-blue-100 flex items-start space-x-2 text-xs text-blue-800">
             <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
             <div className="space-y-1">
@@ -173,7 +173,7 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
         </div>
 
         {/* 푸터 버튼 */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
           <button
             type="button"
             onClick={handleResetToDefault}

@@ -69,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
               {/* 사용자 기본정보 설정 버튼 */}
               <button
                 onClick={onOpenSettings}
-                className="flex items-center justify-center space-x-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all"
+                className="flex items-center justify-center space-x-1.5 w-16 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all"
                 title={originAddress ? `출발지: ${originAddress} (클릭하여 기본정보 설정)` : "사용자 기본정보 설정"}
               >
                 <Navigation className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-blue-600 shrink-0" />
@@ -82,7 +82,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 onClick={onRefresh}
                 disabled={isLoading}
-                className="flex items-center justify-center space-x-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all disabled:opacity-50"
+                className="flex items-center justify-center space-x-1.5 w-16 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all disabled:opacity-50"
                 title="구글 캘린더 일정 동기화 (새로고침)"
               >
                 <RefreshCw className={`w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0 ${isLoading ? "animate-spin text-blue-600" : ""}`} />

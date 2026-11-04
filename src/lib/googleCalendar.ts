@@ -246,6 +246,12 @@ export function mapEventToLectureItem(event: any): LectureItem {
                 )
               );
 
+      const plainGeneralDescription = structuredFromGoogle?.isStructured
+        ? (structuredFromGoogle.notes || "")
+        : structuredFromSaved?.isStructured
+          ? (structuredFromSaved.notes || "")
+          : rawDescription;
+
       const canonicalRawDescription = resolvedIsLecture
         ? formatStructuredLectureText({
             organization: finalOrg,
@@ -257,7 +263,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
             lectureLocation: finalLectureLoc,
             notes: finalNotes,
           })
-        : rawDescription;
+        : plainGeneralDescription;
 
       return {
         id,
@@ -272,18 +278,18 @@ export function mapEventToLectureItem(event: any): LectureItem {
         isTravelItem: isTravel, // 과거에 잘못 저장된 isTravelItem 플래그에 휘둘리지 않고 엄격히 판별
         lectureTopic: resolvedIsLecture ? finalTopic : "",
         organization: resolvedIsLecture ? finalOrg : "",
-        orgAddress: finalOrgAddr,
-        contactPerson: finalContactPerson,
-        contactPhone1: finalContactPhone1,
-        contactPhone2: finalContactPhone2,
-        visitLocation: finalVisitLoc,
-        lectureLocation: finalLectureLoc,
-        targetAgeOrGrade: finalTargetAgeOrGrade,
-        targetHeadcount: finalTargetHeadcount,
-        fee: finalFee,
-        parking: parsed.parking || "",
-        supplies: parsed.supplies || "",
-        notes: finalNotes,
+        orgAddress: resolvedIsLecture ? finalOrgAddr : "",
+        contactPerson: resolvedIsLecture ? finalContactPerson : "",
+        contactPhone1: resolvedIsLecture ? finalContactPhone1 : "",
+        contactPhone2: resolvedIsLecture ? finalContactPhone2 : "",
+        visitLocation: resolvedIsLecture ? finalVisitLoc : "",
+        lectureLocation: resolvedIsLecture ? finalLectureLoc : "",
+        targetAgeOrGrade: resolvedIsLecture ? finalTargetAgeOrGrade : "",
+        targetHeadcount: resolvedIsLecture ? finalTargetHeadcount : "",
+        fee: resolvedIsLecture ? finalFee : 0,
+        parking: resolvedIsLecture ? (parsed.parking || "") : "",
+        supplies: resolvedIsLecture ? (parsed.supplies || "") : "",
+        notes: resolvedIsLecture ? finalNotes : (isTravel ? finalNotes : plainGeneralDescription),
         isCompleted:
           Boolean(parsed.isCompleted) ||
           (resolvedIsLecture &&
@@ -339,6 +345,10 @@ export function mapEventToLectureItem(event: any): LectureItem {
       );
 
   const autoNotes = normalizeTravelNotes(cleanHtmlToPlainText(autoParsed.notes || ""));
+  const structuredNewGoogle = parseStructuredLectureSections(rawDescription);
+  const plainAutoGeneralDesc = structuredNewGoogle?.isStructured
+    ? (structuredNewGoogle.notes || "")
+    : rawDescription;
   const autoStructuredDesc = isLec
     ? formatStructuredLectureText({
         organization: autoParsed.organization || "",
@@ -350,7 +360,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
         lectureLocation: autoParsed.lectureLocation || "",
         notes: autoNotes,
       })
-    : rawDescription;
+    : plainAutoGeneralDesc;
 
   return {
     id,
@@ -364,18 +374,18 @@ export function mapEventToLectureItem(event: any): LectureItem {
     isTravelItem: isTravel,
     lectureTopic: isLec ? (autoParsed.lectureTopic || "") : "",
     organization: isLec ? (autoParsed.organization || "") : "",
-    orgAddress: resolvedOrgAddr,
-    contactPerson: autoParsed.contactPerson || "",
-    contactPhone1: autoPhone1,
-    contactPhone2: autoPhone2,
-    visitLocation: autoParsed.visitLocation || "",
-    lectureLocation: autoParsed.lectureLocation || "",
-    targetAgeOrGrade: autoParsed.targetAgeOrGrade || "",
-    targetHeadcount: autoParsed.targetHeadcount || "",
-    fee: isTravel ? 0 : autoParsed.fee || 0,
-    parking: autoParsed.parking || "",
-    supplies: autoParsed.supplies || "",
-    notes: autoNotes,
+    orgAddress: isLec ? resolvedOrgAddr : "",
+    contactPerson: isLec ? (autoParsed.contactPerson || "") : "",
+    contactPhone1: isLec ? autoPhone1 : "",
+    contactPhone2: isLec ? autoPhone2 : "",
+    visitLocation: isLec ? (autoParsed.visitLocation || "") : "",
+    lectureLocation: isLec ? (autoParsed.lectureLocation || "") : "",
+    targetAgeOrGrade: isLec ? (autoParsed.targetAgeOrGrade || "") : "",
+    targetHeadcount: isLec ? (autoParsed.targetHeadcount || "") : "",
+    fee: isLec ? (autoParsed.fee || 0) : 0,
+    parking: isLec ? (autoParsed.parking || "") : "",
+    supplies: isLec ? (autoParsed.supplies || "") : "",
+    notes: isLec ? autoNotes : (isTravel ? autoNotes : plainAutoGeneralDesc),
     isCompleted:
       isLec && isLectureTimePassed({ startDateTime, endDateTime }, new Date(), "end"),
     isPaid: false,
@@ -440,7 +450,12 @@ export function formatLectureDescription(it: Partial<LectureItem>): string {
   }
 
   if (it.isLecture === false) {
-    return (it.rawDescription ?? it.notes ?? "").trim();
+    const rawText = (it.rawDescription ?? it.notes ?? "").trim();
+    const structuredInGeneral = parseStructuredLectureSections(rawText);
+    if (structuredInGeneral && structuredInGeneral.isStructured) {
+      return (structuredInGeneral.notes || "").trim();
+    }
+    return rawText;
   }
 
   // rawDescription에 이미 1~7번 구조화 텍스트가 들어있다면 해당 항목들을 우선 반영하여
