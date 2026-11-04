@@ -2847,10 +2847,29 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* 📱 모바일 전용 컴팩트 툴바 (스마트폰 화면 가림 방지용 접이식 바) */}
+        {/* 📱 모바일 전용 3줄 툴바: [🛠 도구 더보기] · [📊 수납확인] · [+ 새 강의 등록] 한 줄(3버튼, h-9) 통합 */}
         <div className="sm:hidden px-2.5 pb-1.5 pt-1 border-t border-slate-100/80 space-y-1.5">
-          {/* 1줄: 월 통계 이동 및 수납확인 */}
-          <div className="flex items-center justify-center">
+          <div className="flex items-center justify-between gap-1.5">
+            {/* 좌측: 도구 더보기 */}
+            <button
+              type="button"
+              onClick={() => setIsMobileToolsOpen((prev) => !prev)}
+              className={`flex-1 flex items-center justify-center h-9 gap-1 px-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${
+                isMobileToolsOpen
+                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                  : "bg-slate-100 text-slate-700 border-slate-200/80"
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>도구 더보기</span>
+              {isMobileToolsOpen ? (
+                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+              )}
+            </button>
+
+            {/* 중앙: 수납확인 (은은한 로즈 톤, h-9 통일) */}
             <FilterTabs
               currentDate={currentDate}
               onPrevMonth={handlePrevMonth}
@@ -2860,37 +2879,17 @@ export default function HomePage() {
               totalCount={stats.totalCount}
               onOpenStats={() => setIsStatsModalOpen(true)}
             />
-          </div>
 
-          {/* 2줄(한 줄 아래): '도구 더보기'와 '+ 등록' 버튼 나란히 배치 */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setIsMobileToolsOpen((prev) => !prev)}
-              className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold border transition-all ${
-                isMobileToolsOpen
-                  ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                  : "bg-slate-100 text-slate-700 border-slate-200/80"
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>도구 더보기</span>
-              {isMobileToolsOpen ? (
-                <ChevronUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
-            </button>
-
-            <div className="relative" ref={mobileAddMenuRef}>
+            {/* 우측: + 새 강의 등록 (부드러운 파란 톤, h-9 통일) */}
+            <div className="relative flex-1" ref={mobileAddMenuRef}>
               <button
                 type="button"
                 onClick={() => setIsAddMenuOpen((prev) => !prev)}
-                className="w-full flex items-center justify-center space-x-1 py-1.5 px-3 rounded-xl text-xs font-bold text-white bg-blue-600 active:scale-95 transition-all shadow-xs"
+                className="w-full flex items-center justify-center h-9 space-x-1 px-2.5 rounded-xl text-xs font-bold text-white bg-blue-500/85 hover:bg-blue-500 border border-blue-400/30 active:scale-95 transition-all shadow-2xs whitespace-nowrap"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>+ 새 강의 등록</span>
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>새 강의 등록</span>
+                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
               </button>
 
               {isAddMenuOpen && (
@@ -2917,51 +2916,17 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* 모바일에서 [도구 더보기 ▾] 버튼을 눌렀을 때만 펼쳐지는 확장 패널 */}
+          {/* 모바일에서 [도구 더보기 ▾] 버튼을 눌렀을 때만 펼쳐지는 일괄 정리 도구 패널 */}
           {isMobileToolsOpen && (
-            <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2 animate-in fade-in duration-150">
-              {viewMode === "month" && (
-                <ScheduleSearchBar
-                  searchQuery={searchQuery}
-                  onSearchChange={setSearchQuery}
-                  lectures={lectures}
-                  onSelectLecture={(item) => {
-                    const itemDate = new Date(item.startDateTime);
-                    if (!isNaN(itemDate.getTime())) {
-                      setCurrentDate(itemDate);
-                    }
-                    setSelectedLecture(item);
-                    setIsDetailModalOpen(true);
-                    setIsMobileToolsOpen(false);
-                  }}
-                />
-              )}
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <label
-                  className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer select-none transition-all ${
-                    monthlyLectureOnly
-                      ? "bg-blue-600 text-white border-blue-600"
-                      : "bg-white text-slate-700 border-slate-200"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={monthlyLectureOnly}
-                    onChange={(e) => handleToggleMonthlyLectureOnly(e.target.checked)}
-                    className="w-3.5 h-3.5 rounded accent-blue-600"
-                  />
-                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                  <span>강의 일정만 보기</span>
-                </label>
-
+            <div className="p-2 bg-slate-50 rounded-xl border border-slate-200/80 animate-in fade-in duration-150">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={handleBatchRecalculateTmap}
                   disabled={isBatchCalculatingTmap}
-                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 bg-white border border-slate-200 disabled:opacity-50"
+                  className="flex items-center justify-center space-x-1 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-400 bg-white border border-slate-200 active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 text-slate-300 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 text-slate-400 shrink-0 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
                   <span>출발시간 전체 다시계산</span>
                 </button>
 
@@ -2969,9 +2934,9 @@ export default function HomePage() {
                   type="button"
                   onClick={handleBatchAutoParseAll}
                   disabled={isBatchParsing}
-                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 bg-white border border-slate-200 disabled:opacity-50"
+                  className="flex items-center justify-center space-x-1 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-400 bg-white border border-slate-200 active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
                 >
-                  <Sparkles className={`w-3.5 h-3.5 text-slate-300 ${isBatchParsing ? "animate-spin" : ""}`} />
+                  <Sparkles className={`w-3.5 h-3.5 text-slate-400 shrink-0 ${isBatchParsing ? "animate-spin" : ""}`} />
                   <span>강의정보 전체 다시정리</span>
                 </button>
               </div>
@@ -3189,15 +3154,52 @@ export default function HomePage() {
             }}
           />
         ) : (
-          <MonthlyCalendarView
-            currentDate={currentDate}
-            lectures={filteredLectures}
-            onlyLectures={monthlyLectureOnly}
-            onSelectLecture={(item) => {
-              setSelectedLecture(item);
-              setIsDetailModalOpen(true);
-            }}
-          />
+          <div className="flex flex-col gap-2 sm:flex-1">
+            {/* 📱 모바일 월간 캘린더 상단 컨트롤 바: 주간 캘린더와 동일하게 [일정 검색] + [강의만 보기] 상시 유지 */}
+            <div className="relative z-40 flex sm:hidden items-center justify-between gap-1.5 bg-white rounded-xl border border-slate-200/90 px-2 py-1.5 shadow-2xs select-none">
+              <ScheduleSearchBar
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                lectures={lectures}
+                onSelectLecture={(item) => {
+                  const itemDate = new Date(item.startDateTime);
+                  if (!isNaN(itemDate.getTime())) {
+                    setCurrentDate(itemDate);
+                  }
+                  setSelectedLecture(item);
+                  setIsDetailModalOpen(true);
+                }}
+                placeholder="일정 검색..."
+                compactMobile
+              />
+
+              <label
+                className={`flex items-center space-x-1 px-2 py-1.5 rounded-lg text-[10.5px] font-bold border cursor-pointer select-none transition-all shrink-0 whitespace-nowrap ${
+                  monthlyLectureOnly
+                    ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
+                    : "bg-slate-50 text-slate-700 border-slate-200"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(monthlyLectureOnly)}
+                  onChange={(e) => handleToggleMonthlyLectureOnly(e.target.checked)}
+                  className="w-3 h-3 rounded accent-blue-600"
+                />
+                <span>강의만 보기</span>
+              </label>
+            </div>
+
+            <MonthlyCalendarView
+              currentDate={currentDate}
+              lectures={filteredLectures}
+              onlyLectures={monthlyLectureOnly}
+              onSelectLecture={(item) => {
+                setSelectedLecture(item);
+                setIsDetailModalOpen(true);
+              }}
+            />
+          </div>
         )}
       </main>
 
