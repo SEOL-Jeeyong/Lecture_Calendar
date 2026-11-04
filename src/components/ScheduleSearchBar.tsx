@@ -259,7 +259,7 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
           className={
             compactMobile
               ? "w-full pl-6 pr-6 py-1 text-[11px] bg-slate-50 hover:bg-slate-100/90 focus:bg-white text-slate-800 placeholder:text-slate-400 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100 outline-none transition-all shadow-2xs"
-              : "w-full sm:w-56 md:w-64 lg:w-72 pl-8 sm:pl-9 pr-8 py-1.5 text-xs sm:text-sm bg-slate-50 hover:bg-slate-100/90 focus:bg-white text-slate-800 placeholder:text-slate-400 rounded-xl border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all shadow-2xs"
+              : "w-full sm:w-64 md:w-72 lg:w-80 h-9 pl-8 sm:pl-9 pr-8 text-xs sm:text-sm bg-slate-50 hover:bg-slate-100/90 focus:bg-white text-slate-800 placeholder:text-slate-400 rounded-xl border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all shadow-2xs"
           }
         />
 

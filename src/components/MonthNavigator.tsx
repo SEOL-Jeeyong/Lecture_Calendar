@@ -59,25 +59,20 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
 
   return (
     <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 sm:gap-3 bg-white rounded-xl px-2.5 sm:px-4 py-1.5 sm:py-2 border border-slate-200/80 shadow-xs">
-      {/* 1. 좌측 영역: 날짜 확인 + 날짜 이동 그룹 (현재 날짜 표시 + [< 11월1주 >] + [오늘] 통합 배치) */}
-      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 shrink-0">
-        {/* 현재 연월 및 주간 범위 표시 */}
-        <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
+      {/* 1. 좌측 영역: 날짜 확인 + 날짜 이동 그룹 (현재 연월 + [< 11월1주 (11.1~11.7) >] + [오늘] 통합 배치) */}
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* 현재 연월 표시 (월 자리수 변화나 주간/월간 전환 시에도 우측 버튼이 흔들리지 않도록 최소 너비 고정) */}
+        <div className="flex items-center space-x-1.5 sm:space-x-2 min-w-[105px] sm:min-w-[132px] shrink-0">
           <CalIcon className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 shrink-0" />
           <h2 suppressHydrationWarning className="text-sm sm:text-lg font-bold text-slate-800 tracking-tight whitespace-nowrap">
             {year}년 {month}월
           </h2>
-          {viewMode === "week" && (
-            <span suppressHydrationWarning className="text-[11px] sm:text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100 whitespace-nowrap">
-              {weekRangeText}
-            </span>
-          )}
         </div>
 
-        {/* 주간/월간 이동 네비게이션 단추 + 오늘 버튼 (날짜 제목 바로 옆에 밀착 배치) */}
+        {/* 주간/월간 이동 네비게이션 단추 + 오늘 버튼 (주간/월간 전환 시에도 가로·세로 크기 100% 고정) */}
         <div className="flex items-center space-x-1 sm:space-x-1.5 shrink-0">
-          <div className="inline-flex items-center p-0.5 sm:p-1 bg-slate-100 rounded-xl border border-slate-200/70 shadow-2xs select-none">
-            <div className="relative flex items-center w-[116px] sm:w-[140px] h-7 sm:h-8 bg-white rounded-lg border border-slate-200/80 shadow-2xs overflow-hidden">
+          <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/70 shadow-2xs select-none">
+            <div className="relative flex items-center w-[128px] sm:w-[152px] h-8 sm:h-9 bg-white rounded-[10px] border border-slate-200/80 shadow-2xs overflow-hidden">
               {/* 왼쪽 절반 전체 클릭 영역: 이전 주/달 이동 */}
               <button
                 type="button"
@@ -98,13 +93,34 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
                 <ChevronRight className="w-3.5 h-3.5 stroke-[2.5] group-active:scale-90 transition-transform" />
               </button>
 
-              {/* 중앙 주/월 표시 라벨 */}
+              {/* 중앙 주/월 표시 라벨 (주간: '11월1주' 아래에 '11.1 ~ 11.7' 2단 표시 / 월간: '11월' 단독 중앙 표시) */}
               <div
                 suppressHydrationWarning
-                className="pointer-events-none absolute inset-0 flex items-center justify-center space-x-1 font-bold text-slate-700 whitespace-nowrap text-xs"
+                className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center whitespace-nowrap"
               >
-                <CalIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span suppressHydrationWarning>{navLabelText}</span>
+                {viewMode === "week" ? (
+                  <>
+                    <div className="flex items-center space-x-1 leading-none">
+                      <CalIcon className="w-3 h-3 text-blue-600 shrink-0" />
+                      <span suppressHydrationWarning className="font-bold text-slate-800 text-[11px] sm:text-xs tracking-tight">
+                        {navLabelText}
+                      </span>
+                    </div>
+                    <span
+                      suppressHydrationWarning
+                      className="mt-0.5 px-1.5 py-[1px] rounded-full bg-blue-50/90 text-[10px] sm:text-[10.5px] font-extrabold text-blue-600 leading-none tracking-tight"
+                    >
+                      {weekRangeText}
+                    </span>
+                  </>
+                ) : (
+                  <div className="flex items-center space-x-1">
+                    <CalIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span suppressHydrationWarning className="font-bold text-slate-700 text-xs sm:text-sm">
+                      {navLabelText}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>

@@ -2979,31 +2979,19 @@ export default function HomePage() {
           )}
         </div>
 
-        {/* 💻 PC 데스크톱 전용 3줄 도구바: [정산 요약] | [일괄 자동화 도구] ~~~ [검색 및 새 강의 등록] */}
-        <div className="hidden sm:flex max-w-7xl mx-auto px-4 lg:px-8 pb-2.5 pt-1.5 border-t border-slate-100/80 flex-row items-center justify-between gap-3">
-          {/* 좌측: 수납확인 정산 요약 + 일괄 자동화 도구 그룹 */}
-          <div className="flex flex-wrap items-center gap-2">
-            <FilterTabs
-              currentDate={currentDate}
-              onPrevMonth={handlePrevMonth}
-              onNextMonth={handleNextMonth}
-              onResetToday={() => setCurrentDate(getKstNow())}
-              paidCount={stats.paidCount}
-              totalCount={stats.totalCount}
-              onOpenStats={() => setIsStatsModalOpen(true)}
-            />
-
-            <div className="h-5 w-px bg-slate-200 mx-0.5" />
-
+        {/* 💻 PC 데스크톱 전용 3줄 도구바: 좌측 [일괄 자동화 도구] | 정중앙 [일정 검색] | 우측 [수납확인 + 새 강의 등록] (전 버튼 높이 h-9 통일) */}
+        <div className="hidden sm:flex lg:grid lg:grid-cols-[1fr_auto_1fr] max-w-7xl mx-auto px-4 lg:px-8 pb-2.5 pt-1.5 border-t border-slate-100/80 items-center justify-between gap-3">
+          {/* 1. 좌측: 일괄 자동화 도구 그룹 */}
+          <div className="flex flex-wrap items-center gap-2 lg:justify-self-start">
             {/* 🔄 출발시간 전체 다시계산 일괄 실행 버튼 */}
             <button
               type="button"
               onClick={handleBatchRecalculateTmap}
               disabled={isBatchCalculatingTmap}
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 border border-blue-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50"
+              className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 border border-blue-200/90 hover:border-blue-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
               title="일정표에 있는 모든 강의 일정(강의ON)의 출발시간을 다시 계산하여 출발시간 일정표를 정정합니다"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-blue-600 shrink-0 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
               <span>
                 {isBatchCalculatingTmap
                   ? `출발시간 계산중... (${batchTmapProgress.current}/${batchTmapProgress.total})`
@@ -3016,18 +3004,18 @@ export default function HomePage() {
               type="button"
               onClick={handleBatchAutoParseAll}
               disabled={isBatchParsing}
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50"
+              className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-bold text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-200/90 hover:border-indigo-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
               title="모든 일정의 기관명 정제, 실내 강의장소 추출, 도로명 주소 분리, 단축장소 변환을 일괄 실행하고 구글 캘린더에 동기화합니다"
             >
-              <Sparkles className={`w-3.5 h-3.5 text-indigo-600 ${isBatchParsing ? "animate-spin" : ""}`} />
+              <Sparkles className={`w-3.5 h-3.5 text-indigo-600 shrink-0 ${isBatchParsing ? "animate-spin" : ""}`} />
               <span>
                 {isBatchParsing ? "강의정보 정리 중..." : "강의정보 전체 다시정리"}
               </span>
             </button>
           </div>
 
-          <div className="flex items-center space-x-2">
-            {/* 🔍 일정 검색 바 */}
+          {/* 2. 정중앙: 일정 검색 바 */}
+          <div className="flex items-center justify-center lg:justify-self-center">
             <ScheduleSearchBar
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
@@ -3041,16 +3029,29 @@ export default function HomePage() {
                 setIsDetailModalOpen(true);
               }}
             />
+          </div>
+
+          {/* 3. 우측: 수납확인 정산 요약 + 새 강의 등록 버튼 */}
+          <div className="flex items-center space-x-2 lg:justify-self-end shrink-0">
+            <FilterTabs
+              currentDate={currentDate}
+              onPrevMonth={handlePrevMonth}
+              onNextMonth={handleNextMonth}
+              onResetToday={() => setCurrentDate(getKstNow())}
+              paidCount={stats.paidCount}
+              totalCount={stats.totalCount}
+              onOpenStats={() => setIsStatsModalOpen(true)}
+            />
 
             <div className="relative shrink-0" ref={desktopAddMenuRef}>
               <button
                 type="button"
                 onClick={() => setIsAddMenuOpen((prev) => !prev)}
-                className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm shadow-blue-500/20 active:scale-95 transition-all shrink-0"
+                className="flex items-center h-9 space-x-1.5 px-3.5 rounded-xl text-xs font-bold text-white bg-blue-500/85 hover:bg-blue-500 border border-blue-400/30 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span>새 강의 등록</span>
-                <ChevronDown className={`w-4 h-4 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
+                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
               </button>
 
               {isAddMenuOpen && (
