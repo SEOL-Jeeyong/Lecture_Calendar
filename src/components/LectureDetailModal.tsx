@@ -1336,32 +1336,24 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     </div>
                   </div>
 
-                  {/* 2줄: 종료 일정(시작일과 같으면 빈칸, 다르면 종료 날짜 표시) + 종료 시간 */}
+                  {/* 2줄: 종료 일정(시작일과 같으면 회색 얇은 폰트로 년.월.일. 표시, 다르면 진한 굵은 폰트 표시) + 종료 시간 */}
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
                       <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
                         <CalendarCheck className="w-3.5 h-3.5 text-slate-500" />
                         <span>종료 일정</span>
                       </label>
-                      <div className="relative group">
-                        <input
-                          type="date"
-                          value={endDateVal}
-                          min={startDateVal}
-                          onChange={(e) => handleEndDateChange(e.target.value)}
-                          className={`w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors ${
-                            isSameDate
-                              ? "text-transparent [&::-webkit-datetime-edit]:opacity-0 focus:text-slate-900 focus:[&::-webkit-datetime-edit]:opacity-100"
-                              : "text-slate-900"
-                          }`}
-                        />
-                        {isSameDate && (
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-y-[2px] left-[2px] right-8 rounded-l-md bg-slate-50 group-focus-within:hidden"
-                          />
-                        )}
-                      </div>
+                      <input
+                        type="date"
+                        value={endDateVal}
+                        min={startDateVal}
+                        onChange={(e) => handleEndDateChange(e.target.value)}
+                        className={`w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors ${
+                          isSameDate
+                            ? "font-light text-slate-400 [&::-webkit-datetime-edit]:font-light [&::-webkit-datetime-edit]:text-slate-400"
+                            : "font-bold text-slate-900 [&::-webkit-datetime-edit]:font-bold [&::-webkit-datetime-edit]:text-slate-900"
+                        }`}
+                      />
                     </div>
 
                     <div>
