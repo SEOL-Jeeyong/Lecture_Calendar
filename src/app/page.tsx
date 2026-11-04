@@ -2959,9 +2959,9 @@ export default function HomePage() {
                   type="button"
                   onClick={handleBatchRecalculateTmap}
                   disabled={isBatchCalculatingTmap}
-                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-700 bg-white border border-blue-300 disabled:opacity-50"
+                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 bg-white border border-slate-200 disabled:opacity-50"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 text-slate-300 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
                   <span>출발시간 전체 다시계산</span>
                 </button>
 
@@ -2969,9 +2969,9 @@ export default function HomePage() {
                   type="button"
                   onClick={handleBatchAutoParseAll}
                   disabled={isBatchParsing}
-                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-indigo-700 bg-white border border-indigo-300 disabled:opacity-50"
+                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 bg-white border border-slate-200 disabled:opacity-50"
                 >
-                  <Sparkles className={`w-3.5 h-3.5 text-indigo-600 ${isBatchParsing ? "animate-spin" : ""}`} />
+                  <Sparkles className={`w-3.5 h-3.5 text-slate-300 ${isBatchParsing ? "animate-spin" : ""}`} />
                   <span>강의정보 전체 다시정리</span>
                 </button>
               </div>
@@ -2988,10 +2988,10 @@ export default function HomePage() {
               type="button"
               onClick={handleBatchRecalculateTmap}
               disabled={isBatchCalculatingTmap}
-              className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 border border-blue-200/90 hover:border-blue-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
+              className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-medium text-slate-300 hover:text-slate-400 bg-white hover:bg-slate-50 border border-slate-200/70 hover:border-slate-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
               title="일정표에 있는 모든 강의 일정(강의ON)의 출발시간을 다시 계산하여 출발시간 일정표를 정정합니다"
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-blue-600 shrink-0 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-slate-300 shrink-0 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
               <span>
                 {isBatchCalculatingTmap
                   ? `출발시간 계산중... (${batchTmapProgress.current}/${batchTmapProgress.total})`
@@ -3004,10 +3004,10 @@ export default function HomePage() {
               type="button"
               onClick={handleBatchAutoParseAll}
               disabled={isBatchParsing}
-              className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-bold text-indigo-700 bg-white hover:bg-indigo-50 border border-indigo-200/90 hover:border-indigo-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
+              className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-medium text-slate-300 hover:text-slate-400 bg-white hover:bg-slate-50 border border-slate-200/70 hover:border-slate-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
               title="모든 일정의 기관명 정제, 실내 강의장소 추출, 도로명 주소 분리, 단축장소 변환을 일괄 실행하고 구글 캘린더에 동기화합니다"
             >
-              <Sparkles className={`w-3.5 h-3.5 text-indigo-600 shrink-0 ${isBatchParsing ? "animate-spin" : ""}`} />
+              <Sparkles className={`w-3.5 h-3.5 text-slate-300 shrink-0 ${isBatchParsing ? "animate-spin" : ""}`} />
               <span>
                 {isBatchParsing ? "강의정보 정리 중..." : "강의정보 전체 다시정리"}
               </span>
