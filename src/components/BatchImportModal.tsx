@@ -453,11 +453,13 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                         강사료 (원)
                       </label>
                       <input
-                        type="number"
-                        value={it.fee || ""}
-                        onChange={(e) =>
-                          handleFieldChange(idx, "fee", parseInt(e.target.value, 10) || 0)
-                        }
+                        type="text"
+                        inputMode="numeric"
+                        value={it.fee ? Number(it.fee).toLocaleString("ko-KR") : ""}
+                        onChange={(e) => {
+                          const rawDigits = e.target.value.replace(/[^0-9]/g, "");
+                          handleFieldChange(idx, "fee", rawDigits ? parseInt(rawDigits, 10) : 0);
+                        }}
                         placeholder="0"
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-emerald-700"
                       />

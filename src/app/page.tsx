@@ -94,6 +94,50 @@ export default function HomePage() {
   const hasActiveSearch = Boolean(searchQuery.trim());
   const pushedModalDepthRef = useRef<number>(0);
   const ignorePopStateCountRef = useRef<number>(0);
+  const maxViewportHeightRef = useRef<number>(0);
+  const isKeyboardOpenRef = useRef<boolean>(false);
+  const lastKeyboardDismissedAtRef = useRef<number>(0);
+
+  // 스마트폰 가상 키보드 열림/닫힘 실시간 감지 (키보드 내리기 ▽ 버튼과 실제 뒤로가기 < 버튼 구분용)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const updateViewportMetrics = () => {
+      const currentH = window.visualViewport
+        ? window.visualViewport.height
+        : window.innerHeight;
+      if (currentH > maxViewportHeightRef.current) {
+        maxViewportHeightRef.current = currentH;
+      }
+      // 최대 뷰포트 높이 대비 120px 이상 작아진 경우 스마트폰 가상 키보드가 올라와 있는 상태로 판별
+      const nowKeyboardOpen = maxViewportHeightRef.current - currentH > 120;
+      if (isKeyboardOpenRef.current && !nowKeyboardOpen) {
+        // 키보드가 방금 내려간 경우(▽ 화살표 터치): 검색창 포커스만 해제하고 팝업은 그대로 유지
+        lastKeyboardDismissedAtRef.current = Date.now();
+        if (
+          document.activeElement instanceof HTMLElement &&
+          document.activeElement.getAttribute("data-search-input") === "true"
+        ) {
+          document.activeElement.blur();
+        }
+      }
+      isKeyboardOpenRef.current = nowKeyboardOpen;
+    };
+
+    const handleOrientationChange = () => {
+      maxViewportHeightRef.current = 0;
+      setTimeout(updateViewportMetrics, 150);
+    };
+
+    updateViewportMetrics();
+    window.addEventListener("resize", updateViewportMetrics);
+    window.addEventListener("orientationchange", handleOrientationChange);
+    window.visualViewport?.addEventListener("resize", updateViewportMetrics);
+    return () => {
+      window.removeEventListener("resize", updateViewportMetrics);
+      window.removeEventListener("orientationchange", handleOrientationChange);
+      window.visualViewport?.removeEventListener("resize", updateViewportMetrics);
+    };
+  }, []);
   const modalStateRef = useRef({
     isSettingsOpen,
     isDetailModalOpen,
@@ -170,6 +214,26 @@ export default function HomePage() {
         pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
         setIsStatsModalOpen(false);
       } else if (current.hasActiveSearch) {
+        const isSearchInputFocused =
+          document.activeElement instanceof HTMLElement &&
+          document.activeElement.getAttribute("data-search-input") === "true";
+        const justDismissedKeyboard = Date.now() - lastKeyboardDismissedAtRef.current < 350;
+
+        // 스마트폰에서 가상 키보드가 올라와 있는 상태(검색창 포커스 중)로 아래 화살표(▽)를 눌렀을 때는 팝업창을 끄지 않고 키보드만 내림
+        if (isKeyboardOpenRef.current || isSearchInputFocused || justDismissedKeyboard) {
+          isKeyboardOpenRef.current = false;
+          lastKeyboardDismissedAtRef.current = Date.now();
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+          // 키보드가 내려간 뒤 진짜 뒤로가기(<) 버튼을 눌렀을 때 팝업이 꺼지고 일정표가 나오도록 히스토리 스택 유지
+          window.history.pushState(
+            { lectureCalendarModalDepth: pushedModalDepthRef.current },
+            ""
+          );
+          return;
+        }
+
         pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
         setSearchQuery("");
         if (document.activeElement instanceof HTMLElement) {

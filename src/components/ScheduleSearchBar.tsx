@@ -120,13 +120,21 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
     };
   }, []);
 
-  // 검색어가 입력된 상태에서 전역 Esc 키 입력 시 검색어 삭제 및 원래 일정표 복원
+  // PC 환경에서 검색어가 입력된 상태로 전역 Esc 키 입력 시 검색어 삭제 및 원래 일정표 복원
+  // (스마트폰에서는 키보드 내리기 ▽ 버튼이 Esc 이벤트를 발생시킬 수 있으므로 터치 기기에서는 팝업을 유지하고 키보드만 내림)
   useEffect(() => {
     if (!searchQuery && !isOpen) return;
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         // 상세 모달 등이 열려 있을 때는 모달 닫기가 우선 동작하도록 예외 처리
         if (document.querySelector(".fixed.inset-0.z-50")) return;
+        const isTouchDevice =
+          typeof window !== "undefined" &&
+          (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 640);
+        if (isTouchDevice) {
+          inputRef.current?.blur();
+          return;
+        }
         onSearchChange("");
         setIsOpen(false);
         setSelectedIndex(-1);
@@ -152,12 +160,19 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
     setSelectedIndex(-1);
   };
 
-  // 키보드 네비게이션: 위/아래 방향키, 엔터키, Esc(검색어 초기화 및 전체 일정 복원)
+  // 키보드 네비게이션: 위/아래 방향키, 엔터키, Esc(PC에서 검색어 초기화 및 전체 일정 복원)
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // Esc 키는 한글 조합 중이거나 검색 결과가 0건일 때에도 즉시 검색어를 삭제하고 원래 일정표로 복원
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
+      const isTouchDevice =
+        typeof window !== "undefined" &&
+        (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 640);
+      // 스마트폰에서 키보드 내리기(▽) 동작으로 Esc가 전달된 경우 팝업창은 유지하고 키보드만 내림
+      if (isTouchDevice) {
+        inputRef.current?.blur();
+        return;
+      }
       onSearchChange("");
       setIsOpen(false);
       setSelectedIndex(-1);
@@ -218,6 +233,7 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
 
         <input
           ref={inputRef}
+          data-search-input="true"
           type="text"
           value={searchQuery}
           onChange={(e) => {

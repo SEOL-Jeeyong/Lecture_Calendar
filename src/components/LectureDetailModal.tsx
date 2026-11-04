@@ -1443,11 +1443,13 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       className="w-36 h-8 px-2 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
                     >
                       <input
-                        type="number"
-                        value={formData.fee || ""}
-                        onChange={(e) =>
-                          handleChange("fee", parseInt(e.target.value, 10) || 0)
-                        }
+                        type="text"
+                        inputMode="numeric"
+                        value={formData.fee ? Number(formData.fee).toLocaleString("ko-KR") : ""}
+                        onChange={(e) => {
+                          const rawDigits = e.target.value.replace(/[^0-9]/g, "");
+                          handleChange("fee", rawDigits ? parseInt(rawDigits, 10) : 0);
+                        }}
                         placeholder="0"
                         className="w-full h-full bg-transparent border-0 p-0 text-xs font-bold text-slate-800 focus:outline-none min-w-0"
                       />
