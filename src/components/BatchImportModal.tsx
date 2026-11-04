@@ -220,11 +220,11 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/25 overflow-y-auto cursor-pointer"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-8 max-h-[90vh] flex flex-col cursor-default"
+        className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden sm:my-8 max-h-[90dvh] sm:max-h-[90vh] flex flex-col cursor-default"
       >
         {/* 헤더 */}
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
@@ -326,7 +326,10 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
           )}
 
         {/* 추출된 일정 리스트 */}
-        <div className="p-6 overflow-y-auto space-y-4 flex-1 text-sm">
+        <div
+          className="p-4 sm:p-6 overflow-y-auto overscroll-contain touch-pan-y space-y-4 flex-1 min-h-0 text-sm"
+          style={{ WebkitOverflowScrolling: "touch" }}
+        >
           {editingItems.map((it, idx) => {
             const isChecked = selectedIndices.includes(idx);
             return (

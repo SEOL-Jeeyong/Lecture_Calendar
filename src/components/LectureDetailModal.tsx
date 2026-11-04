@@ -1206,12 +1206,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         }
         setMouseDownTargetIsBackdrop(false);
       }}
-      className="fixed inset-0 z-[60] flex items-start justify-center p-2 sm:p-3 pt-6 sm:pt-8 bg-black/25 overflow-y-auto cursor-pointer"
+      className="fixed inset-0 z-[60] flex items-center sm:items-start justify-center p-2 sm:p-3 sm:pt-8 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
     >
       <div
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden mb-6 max-h-[92vh] flex flex-col cursor-default"
+        className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden sm:mb-6 max-h-[90dvh] sm:max-h-[92vh] flex flex-col cursor-default"
       >
         {/* 모달 상단 헤더 - 적당한 세로 여백 확보 */}
         <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
@@ -1243,8 +1243,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           </div>
         </div>
 
-        {/* 폼 본문 - 각 칼럼 및 섹션의 세로 간격과 높이를 여유 있게 조정 */}
-        <form onSubmit={handleSubmit} className="px-5 py-3.5 overflow-y-auto space-y-2.5 flex-1 text-sm">
+        {/* 폼 본문 - 각 칼럼 및 섹션의 세로 간격과 높이를 여유 있게 조정 (캘린더와 스크롤 완전 분리) */}
+        <form
+          onSubmit={handleSubmit}
+          className="px-4 sm:px-5 py-3.5 overflow-y-auto overscroll-contain touch-pan-y space-y-2.5 flex-1 min-h-0 text-sm"
+          style={{ WebkitOverflowScrolling: "touch" }}
+        >
           {/* 📝 일정 제목 및 날짜/시간 직접 수정 섹션 */}
           <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white space-y-2 shadow-xs">
             {/* 1. 제목 수정 (엔터키 줄바꿈 지원: 4줄까지 칸이 늘어나고 5줄부터 스크롤 생성) + 우측 일반/강의일정 스위치 */}
@@ -1703,7 +1707,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 참고사항\n"
                     : ""
                 }
-                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-y leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white"
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-y leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white overscroll-contain touch-pan-y"
               />
             </div>
           </div>

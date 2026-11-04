@@ -78,7 +78,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/25 cursor-pointer"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -102,7 +102,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* 폼 (내부 본문 스크롤 + 하단 버튼 고정) */}
         <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden text-sm">
-          <div className="p-5 sm:p-6 space-y-4 overflow-y-auto overscroll-contain touch-pan-y flex-1 min-h-0">
+          <div
+            className="p-5 sm:p-6 space-y-4 overflow-y-auto overscroll-contain touch-pan-y flex-1 min-h-0"
+            style={{ WebkitOverflowScrolling: "touch" }}
+          >
           <div>
             <label className="flex items-center space-x-1.5 font-bold text-slate-700 mb-1.5">
               <MapPin className="w-4 h-4 text-blue-600" />

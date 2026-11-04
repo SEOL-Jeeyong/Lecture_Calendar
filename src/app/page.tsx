@@ -264,6 +264,55 @@ export default function HomePage() {
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
+  // 📱 팝업창(모달)이 열려 있을 때 뒷배경 캘린더 스크롤을 완전히 잠가 팝업창과 캘린더의 스크롤을 분리
+  const isAnyPopupModalOpen =
+    isDetailModalOpen ||
+    isBatchModalOpen ||
+    isSettingsOpen ||
+    isVersionModalOpen ||
+    isStatsModalOpen;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !isAnyPopupModalOpen) return;
+
+    const scrollY = window.scrollY;
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+
+    const prevHtmlOverflow = htmlEl.style.overflow;
+    const prevHtmlOverscroll = htmlEl.style.overscrollBehavior;
+    const prevBodyOverflow = bodyEl.style.overflow;
+    const prevBodyOverscroll = bodyEl.style.overscrollBehavior;
+    const prevBodyPosition = bodyEl.style.position;
+    const prevBodyTop = bodyEl.style.top;
+    const prevBodyLeft = bodyEl.style.left;
+    const prevBodyRight = bodyEl.style.right;
+    const prevBodyWidth = bodyEl.style.width;
+
+    htmlEl.style.overflow = "hidden";
+    htmlEl.style.overscrollBehavior = "none";
+    bodyEl.style.overflow = "hidden";
+    bodyEl.style.overscrollBehavior = "none";
+    bodyEl.style.position = "fixed";
+    bodyEl.style.top = `-${scrollY}px`;
+    bodyEl.style.left = "0";
+    bodyEl.style.right = "0";
+    bodyEl.style.width = "100%";
+
+    return () => {
+      htmlEl.style.overflow = prevHtmlOverflow;
+      htmlEl.style.overscrollBehavior = prevHtmlOverscroll;
+      bodyEl.style.overflow = prevBodyOverflow;
+      bodyEl.style.overscrollBehavior = prevBodyOverscroll;
+      bodyEl.style.position = prevBodyPosition;
+      bodyEl.style.top = prevBodyTop;
+      bodyEl.style.left = prevBodyLeft;
+      bodyEl.style.right = prevBodyRight;
+      bodyEl.style.width = prevBodyWidth;
+      window.scrollTo(0, scrollY);
+    };
+  }, [isAnyPopupModalOpen]);
+
   // 사용자 기본 출발지 주소 (자택/연구실) 및 T맵/Gemini API 키
   const [originAddress, setOriginAddress] = useState<string>(DEFAULT_ORIGIN_ADDRESS);
   const [tmapApiKey, setTmapApiKey] = useState<string>(DEFAULT_TMAP_API_KEY);

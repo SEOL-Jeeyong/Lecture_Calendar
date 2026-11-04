@@ -367,6 +367,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   } | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suppressClickRef = useRef<boolean>(false);
+  const lastTouchTimeRef = useRef<number>(0);
 
   // 스마트폰 좌우 스와이프 주간 이동 상태 Ref
   const swipeStateRef = useRef<{
@@ -1191,6 +1192,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     isTravelBlock: boolean,
     dayIndex: number
   ) => {
+    lastTouchTimeRef.current = Date.now();
     if (e.touches.length !== 1 || pinchStateRef.current || isTravelBlock || !onMoveLecture) {
       if (longPressTimerRef.current) {
         clearTimeout(longPressTimerRef.current);
@@ -1662,10 +1664,19 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                         return (
                           <div
                             key={ev.id}
+                            onTouchStart={() => {
+                              lastTouchTimeRef.current = Date.now();
+                            }}
                             onClick={() => onSelectLecture(ev)}
                             onContextMenu={(e) => {
                               e.preventDefault();
                               e.stopPropagation();
+                              // 스마트폰(터치 롱프레스)에서는 강의 ON/OFF 전환을 실행하지 않음 (PC 마우스 우클릭 전용)
+                              const isTouchOrMobile =
+                                (typeof window !== "undefined" && window.innerWidth < 640) ||
+                                Date.now() - lastTouchTimeRef.current < 1500 ||
+                                (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType !== "mouse");
+                              if (isTouchOrMobile) return;
                               if (onToggleLecture && !ev.isTravelItem) {
                                 onToggleLecture(ev);
                                 showActionNotice(
@@ -1943,6 +1954,13 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                         onContextMenu={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
+                          // 스마트폰(터치 롱프레스)에서는 강의 ON/OFF가 전환되지 않고 일정 이동 기능만 작동하도록 차단 (PC 마우스 우클릭 전용)
+                          const isTouchOrMobile =
+                            (typeof window !== "undefined" && window.innerWidth < 640) ||
+                            Date.now() - lastTouchTimeRef.current < 1500 ||
+                            Boolean(dragStateRef.current) ||
+                            (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType !== "mouse");
+                          if (isTouchOrMobile) return;
                           if (!isTravelBlock && onToggleLecture) {
                             onToggleLecture(item);
                             showActionNotice(
@@ -1970,27 +1988,27 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                         }`}
                         title={`${item.summary} (${startTimeFormatted} ~ ${endTimeFullFormatted}) · 우클릭: 강의 ON/OFF · 드래그: 이동 · 상하단 가장자리 드래그: 시작/종료시간 조정`}
                       >
-                        {/* ↕ 상단 시작시간 조절 핸들 (마우스 오버 시 위아래 화살표 커서 표시 및 드래그로 시작시간 조정) */}
+                        {/* ↕ 상단 시작시간 조절 핸들 (PC 전용: 스마트폰에서는 상/하단 조절 선 숨김 및 비활성화) */}
                         {!isTravelBlock && onMoveLecture && (
                           <div
                             onMouseDown={(e) =>
                               handleEventResizeMouseDown(e, item, dayIndex, "resize-top")
                             }
                             title="상단 가장자리 위아래 드래그: 시작 시간 조정"
-                            className="absolute top-0 left-0 right-0 h-2.5 cursor-ns-resize z-30 flex items-start justify-center group/tophandle"
+                            className="hidden sm:flex absolute top-0 left-0 right-0 h-2.5 cursor-ns-resize z-30 items-start justify-center group/tophandle"
                           >
                             <div className="w-7 h-1 rounded-full bg-white/75 opacity-0 group-hover/ev:opacity-80 group-hover/tophandle:!opacity-100 mt-0.5 transition-opacity shadow-2xs" />
                           </div>
                         )}
 
-                        {/* ↕ 하단 종료시간 조절 핸들 (마우스 오버 시 위아래 화살표 커서 표시 및 드래그로 종료시간 조정) */}
+                        {/* ↕ 하단 종료시간 조절 핸들 (PC 전용: 스마트폰에서는 상/하단 조절 선 숨김 및 비활성화) */}
                         {!isTravelBlock && onMoveLecture && (
                           <div
                             onMouseDown={(e) =>
                               handleEventResizeMouseDown(e, item, dayIndex, "resize-bottom")
                             }
                             title="하단 가장자리 위아래 드래그: 종료 시간 조정"
-                            className="absolute bottom-0 left-0 right-0 h-2.5 cursor-ns-resize z-30 flex items-end justify-center group/bottomhandle"
+                            className="hidden sm:flex absolute bottom-0 left-0 right-0 h-2.5 cursor-ns-resize z-30 items-end justify-center group/bottomhandle"
                           >
                             <div className="w-7 h-1 rounded-full bg-white/75 opacity-0 group-hover/ev:opacity-80 group-hover/bottomhandle:!opacity-100 mb-0.5 transition-opacity shadow-2xs" />
                           </div>

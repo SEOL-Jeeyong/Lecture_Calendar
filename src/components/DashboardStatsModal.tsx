@@ -136,7 +136,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-2.5 sm:p-4 overflow-y-auto animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-2.5 sm:p-4 overflow-hidden overscroll-contain animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div

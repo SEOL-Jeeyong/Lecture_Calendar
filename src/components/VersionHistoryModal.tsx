@@ -171,10 +171,10 @@ export function VersionHistoryModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-gray-100 max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-2.5 sm:p-4 overflow-hidden overscroll-contain">
+      <div className="bg-white rounded-2xl shadow-2xl border border-gray-100 max-w-3xl w-full max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in duration-200">
         {/* 헤더 */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gradient-to-r from-blue-50/80 to-indigo-50/50">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-gray-100 bg-gradient-to-r from-blue-50/80 to-indigo-50/50 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
               <History className="w-5 h-5" />
@@ -200,7 +200,10 @@ export function VersionHistoryModal({
         </div>
 
         {/* 본문 영역 */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6 space-y-6"
+          style={{ WebkitOverflowScrolling: "touch" }}
+        >
           {/* 1. 특정 일시 상태로 빠른 되돌리기 (사용자 핵심 요구사항) */}
           <div className="bg-gradient-to-br from-indigo-50/90 via-blue-50/60 to-purple-50/40 rounded-xl p-5 border border-indigo-100/80 shadow-sm">
             <div className="flex items-center justify-between mb-3">
