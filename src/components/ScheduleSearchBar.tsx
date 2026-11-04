@@ -87,10 +87,13 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
       });
   }, [lectures, searchQuery]);
 
-  // 검색어가 변경되거나 결과가 바뀌면 하이라이트 인덱스 초기화
+  // 검색어가 변경되거나 결과가 바뀌면 하이라이트 인덱스 초기화 (검색어가 비워지면 팝업창도 즉시 닫기)
   useEffect(() => {
     setSelectedIndex(-1);
     itemRefs.current = [];
+    if (!searchQuery.trim()) {
+      setIsOpen(false);
+    }
   }, [searchQuery, searchResults]);
 
   // 선택된 인덱스가 바뀔 때 해당 항목으로 부드럽게 스크롤
@@ -117,6 +120,25 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
     };
   }, []);
 
+  // 검색어가 입력된 상태에서 전역 Esc 키 입력 시 검색어 삭제 및 원래 일정표 복원
+  useEffect(() => {
+    if (!searchQuery && !isOpen) return;
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        // 상세 모달 등이 열려 있을 때는 모달 닫기가 우선 동작하도록 예외 처리
+        if (document.querySelector(".fixed.inset-0.z-50")) return;
+        onSearchChange("");
+        setIsOpen(false);
+        setSelectedIndex(-1);
+        inputRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleGlobalKeyDown);
+    };
+  }, [searchQuery, isOpen, onSearchChange]);
+
   const handleClear = () => {
     onSearchChange("");
     setIsOpen(false);
@@ -130,8 +152,19 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
     setSelectedIndex(-1);
   };
 
-  // 키보드 네비게이션: 위/아래 방향키 및 엔터키
+  // 키보드 네비게이션: 위/아래 방향키, 엔터키, Esc(검색어 초기화 및 전체 일정 복원)
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Esc 키는 한글 조합 중이거나 검색 결과가 0건일 때에도 즉시 검색어를 삭제하고 원래 일정표로 복원
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onSearchChange("");
+      setIsOpen(false);
+      setSelectedIndex(-1);
+      inputRef.current?.blur();
+      return;
+    }
+
     // 한글 IME 조합 중에는 엔터 등의 중복 이벤트 방지
     if (e.nativeEvent.isComposing) return;
 
@@ -158,10 +191,6 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
         // 하이라이트가 없어도 엔터 시 첫 번째 항목 선택
         handleSelect(searchResults[0]);
       }
-    } else if (e.key === "Escape") {
-      setIsOpen(false);
-      setSelectedIndex(-1);
-      inputRef.current?.blur();
     }
   };
 
@@ -220,9 +249,9 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
         )}
       </div>
 
-      {/* 검색 결과 드롭다운 팝오버 */}
+      {/* 검색 결과 드롭다운 팝오버 (모바일/PC 공통으로 캘린더 날짜 라벨보다 항상 최상위에 표시) */}
       {isOpen && searchQuery.trim().length > 0 && (
-        <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-[320px] sm:w-[380px] max-h-84 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden flex flex-col animate-in fade-in-0 zoom-in-95 duration-100">
+        <div className="absolute left-0 right-0 sm:right-auto top-full mt-1.5 w-full sm:w-[380px] max-h-84 bg-white rounded-2xl shadow-xl border border-slate-200 z-[60] overflow-hidden flex flex-col animate-in fade-in-0 zoom-in-95 duration-100">
           {/* 상단 검색 결과 헤더 */}
           <div className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-100 flex items-center justify-between text-xs text-slate-600">
             <span className="font-semibold text-slate-700">

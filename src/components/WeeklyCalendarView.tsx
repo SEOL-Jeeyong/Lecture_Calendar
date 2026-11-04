@@ -197,9 +197,11 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     setSelectedSlot(null);
   }, [currentDate]);
 
-  // '+ 일정 생성' 슬롯이 표시된 상태에서 일정표 외곽 클릭 또는 Esc 키 입력 시 표시 해제
+  // '+ 일정 생성' 슬롯이 표시된 상태에서 일정표 외곽 클릭, Esc 키 입력, 또는 상하/좌우 스크롤·터치 이동 시 표시 해제
   useEffect(() => {
     if (!selectedSlot) return;
+
+    let startTouchPos: { x: number; y: number } | null = null;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -220,12 +222,40 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       setSelectedSlot(null);
     };
 
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length > 0) {
+        startTouchPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (startTouchPos && e.touches.length > 0) {
+        const dx = e.touches[0].clientX - startTouchPos.x;
+        const dy = e.touches[0].clientY - startTouchPos.y;
+        if (Math.hypot(dx, dy) > 6) {
+          setSelectedSlot(null);
+        }
+      } else {
+        setSelectedSlot(null);
+      }
+    };
+
+    const handleScrollAny = () => {
+      setSelectedSlot(null);
+    };
+
     window.addEventListener("keydown", handleKeyDown);
     document.addEventListener("pointerdown", handlePointerDown, true);
+    window.addEventListener("touchstart", handleTouchStart, { passive: true, capture: true });
+    window.addEventListener("touchmove", handleTouchMove, { passive: true, capture: true });
+    window.addEventListener("scroll", handleScrollAny, { passive: true, capture: true });
 
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("pointerdown", handlePointerDown, true);
+      window.removeEventListener("touchstart", handleTouchStart, true);
+      window.removeEventListener("touchmove", handleTouchMove, true);
+      window.removeEventListener("scroll", handleScrollAny, true);
     };
   }, [selectedSlot]);
 
@@ -612,6 +642,11 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         st.lastY = t.clientY;
         const dx = t.clientX - st.startX;
         const dy = t.clientY - st.startY;
+        // 상하/좌우로 일정표를 이동(드래그/스크롤)하면 '+ 일정 생성' 슬롯 표시를 즉시 숨기고 터치 종료 시 슬롯 클릭 오작동 방지
+        if (Math.hypot(dx, dy) > 8) {
+          suppressClickRef.current = true;
+          setSelectedSlot(null);
+        }
         // 가로 스와이프 방향이 우세할 때 브라우저 기본 세로 스크롤 가로채기(touchcancel)를 방지
         if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
           const atLeftEdge = st.startScrollLeft <= 14 || container.scrollLeft <= 14;
@@ -628,6 +663,11 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     };
 
     const finishSwipe = (e: TouchEvent) => {
+      if (suppressClickRef.current) {
+        setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 150);
+      }
       const st = swipeStateRef.current;
       swipeStateRef.current = null;
       if (!st || pinchStateRef.current || dragStateRef.current?.activated) return;
@@ -1351,11 +1391,11 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         </div>
       </div>
 
-      {/* 우측 주간 캘린더 타임테이블: 단일 스크롤 컨테이너에서 모드에 따라 좌우 고정/좌우 이동 완벽 제어 */}
+      {/* 우측 주간 캘린더 타임테이블: 단일 스크롤 컨테이너에서 모드에 따라 좌우 고정/좌우 이동 완벽 제어 (isolate z-10으로 내부 sticky 헤더가 외부 검색창 팝오버를 침범하지 않도록 스태킹 컨텍스트 분리) */}
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className={`flex-1 bg-white rounded-2xl border border-slate-200/90 shadow-sm h-[72vh] sm:h-full min-w-0 overflow-y-auto relative scrollbar-thin scrollbar-thumb-slate-200 ${
+        className={`flex-1 isolate z-10 bg-white rounded-2xl border border-slate-200/90 shadow-sm h-[72vh] sm:h-full min-w-0 overflow-y-auto relative scrollbar-thin scrollbar-thumb-slate-200 ${
           mobileWideMode
             ? "overflow-x-auto sm:overflow-x-hidden touch-auto"
             : "overflow-x-hidden touch-pan-y"

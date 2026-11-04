@@ -90,7 +90,8 @@ export default function HomePage() {
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false);
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
 
-  // 스마트폰/브라우저 뒤로가기 버튼 터치 시 앱이 종료되지 않고 열려있는 팝업창(수납확인 등)만 닫히도록 History API 연동
+  // 스마트폰/브라우저 뒤로가기 버튼 터치 시 앱이 종료되지 않고 열려있는 팝업창(수납확인 등) 및 검색 상태만 해제되도록 History API 연동
+  const hasActiveSearch = Boolean(searchQuery.trim());
   const pushedModalDepthRef = useRef<number>(0);
   const ignorePopStateCountRef = useRef<number>(0);
   const modalStateRef = useRef({
@@ -99,6 +100,7 @@ export default function HomePage() {
     isBatchModalOpen,
     isVersionModalOpen,
     isStatsModalOpen,
+    hasActiveSearch,
   });
   modalStateRef.current = {
     isSettingsOpen,
@@ -106,6 +108,7 @@ export default function HomePage() {
     isBatchModalOpen,
     isVersionModalOpen,
     isStatsModalOpen,
+    hasActiveSearch,
   };
 
   const openModalCount =
@@ -113,12 +116,13 @@ export default function HomePage() {
     (isVersionModalOpen ? 1 : 0) +
     (isBatchModalOpen ? 1 : 0) +
     (isDetailModalOpen ? 1 : 0) +
-    (isSettingsOpen ? 1 : 0);
+    (isSettingsOpen ? 1 : 0) +
+    (hasActiveSearch ? 1 : 0);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // 팝업창이 열릴 때 브라우저 히스토리 스택에 상태 추가
+    // 팝업창이 열리거나 검색어가 입력될 때 브라우저 히스토리 스택에 상태 추가
     while (pushedModalDepthRef.current < openModalCount) {
       pushedModalDepthRef.current += 1;
       window.history.pushState(
@@ -127,7 +131,7 @@ export default function HomePage() {
       );
     }
 
-    // 닫기(X) 버튼이나 배경 터치로 팝업창을 닫았을 때 남아있는 히스토리 스택 정리
+    // 닫기(X) 버튼, Esc 키 등으로 팝업창을 닫거나 검색어를 지웠을 때 남아있는 히스토리 스택 정리
     while (pushedModalDepthRef.current > openModalCount) {
       pushedModalDepthRef.current -= 1;
       ignorePopStateCountRef.current += 1;
@@ -139,14 +143,14 @@ export default function HomePage() {
     if (typeof window === "undefined") return;
 
     const handlePopState = () => {
-      // 닫기(X) 버튼 클릭으로 인해 코드에서 호출한 history.back()인 경우 무시
+      // 닫기(X) 버튼 클릭이나 검색어 초기화로 인해 코드에서 호출한 history.back()인 경우 무시
       if (ignorePopStateCountRef.current > 0) {
         ignorePopStateCountRef.current -= 1;
         return;
       }
 
       const current = modalStateRef.current;
-      // 가장 위에 열려 있는 팝업창부터 순서대로 닫기 (앱 종료 방지)
+      // 가장 위에 열려 있는 팝업창부터 순서대로 닫고, 검색어가 입력된 상태면 검색어를 삭제하여 원래 일정표로 복원 (앱 종료 방지)
       if (current.isSettingsOpen) {
         pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
         setIsSettingsOpen(false);
@@ -165,6 +169,12 @@ export default function HomePage() {
       } else if (current.isStatsModalOpen) {
         pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
         setIsStatsModalOpen(false);
+      } else if (current.hasActiveSearch) {
+        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setSearchQuery("");
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
       }
     };
 
