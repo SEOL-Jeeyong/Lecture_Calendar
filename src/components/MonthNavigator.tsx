@@ -2,7 +2,7 @@
 
 import React from "react";
 import { ChevronLeft, ChevronRight, Calendar as CalIcon, LayoutGrid, CalendarRange, Undo2 } from "lucide-react";
-import { startOfWeek, endOfWeek, format } from "date-fns";
+import { startOfWeek, endOfWeek, getWeekOfMonth, format } from "date-fns";
 import { ko } from "date-fns/locale";
 
 export type ViewMode = "week" | "month";
@@ -34,6 +34,8 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
 }) => {
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth() + 1;
+  const weekOfMonth = getWeekOfMonth(currentDate, { weekStartsOn: 0 });
+  const navLabelText = viewMode === "week" ? `${month}월${weekOfMonth}주` : `${month}월`;
 
   // 주간 범위 계산 (예: 11.15 ~ 11.21)
   const weekStart = startOfWeek(currentDate, { weekStartsOn: 0 });
@@ -121,21 +123,39 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
             오늘
           </button>
 
-          {/* 이전 / 다음 화살표 버튼 */}
-          <button
-            onClick={onPrev}
-            className="w-8 sm:w-11 h-8 sm:h-9 flex items-center justify-center text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all active:scale-95 shadow-sm shadow-blue-500/20 group"
-            title={viewMode === "week" ? "이전 주" : "이전 달"}
-          >
-            <ChevronLeft className="w-4 h-4 stroke-[2.5] group-hover:-translate-x-0.5 transition-transform" />
-          </button>
-          <button
-            onClick={onNext}
-            className="w-8 sm:w-11 h-8 sm:h-9 flex items-center justify-center text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all active:scale-95 shadow-sm shadow-blue-500/20 group"
-            title={viewMode === "week" ? "다음 주" : "다음 달"}
-          >
-            <ChevronRight className="w-4 h-4 stroke-[2.5] group-hover:translate-x-0.5 transition-transform" />
-          </button>
+          {/* 주간/월간 이동 네비게이션 단추 (주간: '11월1주', 월간: '11월') */}
+          <div className="inline-flex items-center p-0.5 sm:p-1 bg-slate-100 rounded-xl border border-slate-200/70 shadow-2xs select-none">
+            <div className="relative flex items-center w-[124px] sm:w-[148px] h-7 sm:h-8 bg-white rounded-lg border border-slate-200/80 shadow-2xs overflow-hidden">
+              {/* 왼쪽 절반 전체 클릭 영역: 이전 주/달 이동 */}
+              <button
+                type="button"
+                onClick={onPrev}
+                title={viewMode === "week" ? "이전 주" : "이전 달"}
+                className="flex-1 h-full flex items-center justify-start pl-2 sm:pl-2.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100/80 active:bg-slate-200/70 transition-colors cursor-pointer group"
+              >
+                <ChevronLeft className="w-3.5 h-3.5 stroke-[2.5] group-active:scale-90 transition-transform" />
+              </button>
+
+              {/* 오른쪽 절반 전체 클릭 영역: 다음 주/달 이동 */}
+              <button
+                type="button"
+                onClick={onNext}
+                title={viewMode === "week" ? "다음 주" : "다음 달"}
+                className="flex-1 h-full flex items-center justify-end pr-2 sm:pr-2.5 text-slate-500 hover:text-blue-600 hover:bg-slate-100/80 active:bg-slate-200/70 transition-colors cursor-pointer group"
+              >
+                <ChevronRight className="w-3.5 h-3.5 stroke-[2.5] group-active:scale-90 transition-transform" />
+              </button>
+
+              {/* 중앙 주/월 표시 라벨 (pointer-events-none으로 좌/우 절반 버튼 터치 방해 없음) */}
+              <div
+                suppressHydrationWarning
+                className="pointer-events-none absolute inset-0 flex items-center justify-center space-x-1 font-bold text-slate-700 whitespace-nowrap text-xs"
+              >
+                <CalIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span suppressHydrationWarning>{navLabelText}</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 

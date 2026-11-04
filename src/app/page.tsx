@@ -1566,7 +1566,7 @@ export default function HomePage() {
     }
 
     const confirmed = window.confirm(
-      `일정표에 있는 총 ${lectureList.length}건의 모든 강의 일정에 대해 'T맵 출발시간 기준 계산'을 일괄 실행하시겠습니까?\n\n각 강의의 목적지와 날짜·시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`
+      `일정표에 있는 총 ${lectureList.length}건의 모든 강의 일정에 대해 '출발시간 전체 다시계산'을 실행하시겠습니까?\n\n각 강의의 목적지와 날짜·시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`
     );
     if (!confirmed) return;
 
@@ -2961,7 +2961,7 @@ export default function HomePage() {
                   className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-700 bg-white border border-blue-300 disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
-                  <span>T맵 출발시간 계산</span>
+                  <span>출발시간 전체 다시계산</span>
                 </button>
 
                 <button
@@ -2971,7 +2971,7 @@ export default function HomePage() {
                   className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-indigo-700 bg-white border border-indigo-300 disabled:opacity-50"
                 >
                   <Sparkles className={`w-3.5 h-3.5 text-indigo-600 ${isBatchParsing ? "animate-spin" : ""}`} />
-                  <span>전체 자동 파싱</span>
+                  <span>강의정보 전체 다시정리</span>
                 </button>
               </div>
             </div>
@@ -3009,23 +3009,23 @@ export default function HomePage() {
               <span>강의 일정만 보기</span>
             </label>
 
-            {/* 🔄 T맵 출발시간 기준 계산 일괄 실행 버튼 */}
+            {/* 🔄 출발시간 전체 다시계산 일괄 실행 버튼 */}
             <button
               type="button"
               onClick={handleBatchRecalculateTmap}
               disabled={isBatchCalculatingTmap}
               className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 border border-blue-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50"
-              title="일정표에 있는 모든 강의 일정(강의ON)의 T맵 출발시간 기준 계산을 일괄 실행하여 출발시간 일정표를 정정합니다"
+              title="일정표에 있는 모든 강의 일정(강의ON)의 출발시간을 다시 계산하여 출발시간 일정표를 정정합니다"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
               <span>
                 {isBatchCalculatingTmap
-                  ? `T맵 계산중... (${batchTmapProgress.current}/${batchTmapProgress.total})`
-                  : "T맵 출발시간 기준 계산"}
+                  ? `출발시간 계산중... (${batchTmapProgress.current}/${batchTmapProgress.total})`
+                  : "출발시간 전체 다시계산"}
               </span>
             </button>
 
-            {/* ⚡ 전체 일정 일괄 자동 파싱 버튼 */}
+            {/* ⚡ 강의정보 전체 다시정리 일괄 실행 버튼 */}
             <button
               type="button"
               onClick={handleBatchAutoParseAll}
@@ -3035,7 +3035,7 @@ export default function HomePage() {
             >
               <Sparkles className={`w-3.5 h-3.5 text-indigo-600 ${isBatchParsing ? "animate-spin" : ""}`} />
               <span>
-                {isBatchParsing ? "일괄 파싱 중..." : "전체 자동 파싱"}
+                {isBatchParsing ? "강의정보 정리 중..." : "강의정보 전체 다시정리"}
               </span>
             </button>
           </div>
