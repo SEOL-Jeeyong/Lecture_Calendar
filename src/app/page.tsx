@@ -903,6 +903,7 @@ export default function HomePage() {
     }
     isSyncingInFlightRef.current = true;
     setIsLoading(true);
+    const syncStartTime = Date.now();
     try {
       // 🗑️ 10초 유휴 시 삭제 대기 중이던 구글 일정들 일괄 삭제 실행
       if (pendingDeleteIdsRef.current.size > 0) {
@@ -1273,6 +1274,12 @@ export default function HomePage() {
         alert("동기화 중 오류가 발생했습니다: " + (e?.message || e));
       }
     } finally {
+      // 💡 자동/수동 동기화 시 사용자가 아이콘 회전을 명확하게 눈으로 확인할 수 있도록 최소 800ms 동안 회전 유지
+      const elapsed = Date.now() - syncStartTime;
+      const minSpinDuration = 800;
+      if (elapsed < minSpinDuration) {
+        await new Promise((resolve) => setTimeout(resolve, minSpinDuration - elapsed));
+      }
       isSyncingInFlightRef.current = false;
       lastSyncCompletedAtRef.current = Date.now();
       setIsLoading(false);

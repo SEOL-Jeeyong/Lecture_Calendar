@@ -82,11 +82,15 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 onClick={onRefresh}
                 disabled={isLoading}
-                className="flex items-center justify-center space-x-1.5 w-16 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all disabled:opacity-50"
-                title="구글 캘린더 일정 동기화 (새로고침)"
+                className={`flex items-center justify-center space-x-1.5 w-16 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all active:scale-95 disabled:opacity-90 ${
+                  isLoading
+                    ? "bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs"
+                    : "text-slate-700 bg-slate-100 hover:bg-slate-200"
+                }`}
+                title={isLoading ? "구글 캘린더 동기화 진행 중..." : "구글 캘린더 일정 동기화 (새로고침)"}
               >
                 <RefreshCw className={`w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0 ${isLoading ? "animate-spin text-blue-600" : ""}`} />
-                <span className="hidden sm:inline">동기화</span>
+                <span className="hidden sm:inline">{isLoading ? "동기화 중..." : "동기화"}</span>
               </button>
             </div>
 
