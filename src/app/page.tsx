@@ -577,7 +577,7 @@ export default function HomePage() {
         const reparsedOrgAddr = (reparsed?.orgAddress && isLikelyAddress(reparsed.orgAddress)) ? reparsed.orgAddress : "";
         const finalOrgAddr = cleanedOrgAddr || reparsedOrgAddr || "";
         const finalContactPhone1 = it.contactPhone1 || reparsed?.contactPhone1 || "";
-        const finalFee = (!it.fee || it.fee === 0) && reparsed?.fee ? reparsed.fee : (it.fee || 0);
+        const finalFee = (typeof it.fee === "number" && it.fee > 0) ? it.fee : (reparsed?.fee || 0);
 
         // 7. 강의 일정 판정 기준(docs/강의 판정기준.txt) 적용:
         //    - 건강/생활 루틴, 개발 업무, 강의 사후 사진/자료정리, 이동 블록, 단순 식사/통화/민원/메모, 비강의 색상(ToDo 회색 등)은 비강의(false)로 분류
@@ -670,6 +670,7 @@ export default function HomePage() {
               visitLocation: effectiveVisitLoc,
               lectureLocation: effectiveLectureLoc,
               notes: resolvedNotes,
+              fee: finalFee,
             })
           : plainGeneralRawDesc;
 
@@ -1074,6 +1075,12 @@ export default function HomePage() {
             (localItem.rawDescription || "").trim() !== (googleItem.rawDescription || "").trim();
           const colorDiffers =
             (localItem.googleColorId || "") !== (googleItem.googleColorId || "");
+          const feeDiffers =
+            (localItem.fee || 0) !== (googleItem.fee || 0);
+          const isPaidDiffers =
+            Boolean(localItem.isPaid) !== Boolean(googleItem.isPaid);
+          const paidDateDiffers =
+            (localItem.paidDate || "") !== (googleItem.paidDate || "");
           const hasScheduleDiff =
             startDiffers || endDiffers || summaryDiffers || locationDiffers || descriptionDiffers || colorDiffers;
 
@@ -1082,7 +1089,7 @@ export default function HomePage() {
           const googleStructured = parseStructuredLectureSections(googleItem.rawDescription || "");
           const googleHasStructuredDesc = Boolean(googleStructured?.isStructured);
 
-          // 로컬(예: PC앱)에는 1~7번 세부 항목(예: 3. 담당자 '최수정 선생님', 4. 담당자 연락처)이 입력되어 있는데
+          // 로컬(예: PC앱)에는 1~8번 세부 항목(예: 3. 담당자 '최수정 선생님', 8. 강사료)이 입력되어 있는데
           // 구글 캘린더 본문에는 해당 항목이 비어 있는 경우(과거 동기화로 누락된 경우 등) 판별
           let localHasMoreStructuredFields = false;
           if (localStructured?.isStructured && googleStructured?.isStructured) {
@@ -1103,14 +1110,17 @@ export default function HomePage() {
               const gVal = String(googleStructured[key] || "").trim();
               if (lVal && !gVal) localExtraCount++;
             }
-            // 담당자, 연락처 등 로컬에만 의미 있게 채워진 항목이 있다면 무조건 구글 전송 대상
+            if ((localStructured.fee || 0) > 0 && !(googleStructured.fee || 0)) {
+              localExtraCount++;
+            }
+            // 담당자, 연락처, 강사료 등 로컬에만 의미 있게 채워진 항목이 있다면 무조건 구글 전송 대상
             if (localExtraCount > 0) {
               localHasMoreStructuredFields = true;
             }
           }
 
-          // 1) 구글 캘린더 본문이 아직 1~7번 양식이 아니거나,
-          // 2) 로컬(PC앱 등)에만 추가로 채워진 1~7번 항목(예: '최수정 선생님')이 있고 구글에는 비어 있는 경우 -> 로컬을 구글로 전송!
+          // 1) 구글 캘린더 본문이 아직 1~8번 양식이 아니거나,
+          // 2) 로컬(PC앱 등)에만 추가로 채워진 항목(예: 강사료, 담당자)이 있고 구글에는 비어 있는 경우 -> 로컬을 구글로 전송!
           // 3) 반대로 구글 캘린더에 채워진 항목이 스마트폰 로컬에 비어 있거나 수정된 경우 -> 구글의 최신 내용을 스마트폰/로컬로 가져옴!
           const needsLectureDescriptionSyncToGoogle =
             Boolean(localItem.isLecture) &&
@@ -1126,8 +1136,14 @@ export default function HomePage() {
           const googleIsIso = (googleItem.startDateTime || "").includes("T");
           const needsAllDayFixToGoogle = isAllDayLoc && googleIsIso;
 
-          if (isPendingLocalSync || needsLectureDescriptionSyncToGoogle || needsAllDayFixToGoogle) {
-            // 💡 1) 강의 캘린더에서 수정된 일정 또는 1~7번 강의 상세 양식 또는 종일 일정 보정 -> 구글 캘린더로 복사!
+          // 💡 사용자가 강사료(fee), 수납여부(isPaid), 입금일(paidDate)을 로컬에서 수정한 경우 구글 캘린더로 즉시 동기화 보장!
+          const hasFeeOrPaymentSync =
+            (feeDiffers && typeof localItem.fee === "number" && localItem.fee > 0) ||
+            isPaidDiffers ||
+            paidDateDiffers;
+
+          if (isPendingLocalSync || needsLectureDescriptionSyncToGoogle || needsAllDayFixToGoogle || hasFeeOrPaymentSync) {
+            // 💡 1) 강의 캘린더에서 수정된 일정 또는 1~8번 강의 상세 양식 또는 종일 일정 보정 -> 구글 캘린더로 복사!
             toPatchToGoogle.push(localItem);
             mergedLecturesMap.set(localItem.id, localItem);
             copiedToGoogleCount++;
@@ -1135,8 +1151,12 @@ export default function HomePage() {
             // 💡 2) 구글 캘린더에서 일정 위치(일시), 제목, 장소, 색상 등이 수정됨 -> 강의 캘린더로 즉시 복사 반영!
             const recoveredByGoogle =
               !localItem.organization && Boolean(googleItem.organization) && Boolean(googleItem.isLecture);
+            const resolvedFee = (typeof localItem.fee === "number" && localItem.fee > 0)
+              ? localItem.fee
+              : (googleItem.fee || 0);
             const mergedFromGoogle: LectureItem = {
               ...googleItem,
+              fee: resolvedFee,
               isCompleted: googleItem.isCompleted ?? localItem.isCompleted,
               isPaid: googleItem.isPaid ?? localItem.isPaid,
               paidDate: googleItem.paidDate || localItem.paidDate || "",
@@ -1152,12 +1172,16 @@ export default function HomePage() {
             copiedToLocalCount++;
           } else {
             // 💡 3) 일정 위치(시작/종료 일시), 제목, 장소 등이 이미 일치된 상태
-            // 구글 캘린더의 원본 일시/제목/위치를 기준으로 유지하면서 강의 캘린더의 정산/완료 정보 병합
+            // 구글 캘린더의 원본 일시/제목/위치를 기준으로 유지하면서 강의 캘린더의 정산/완료 정보 병합 (사용자가 입력한 강사료 최우선 보존)
             const recoveredByGoogle =
               !localItem.organization && Boolean(googleItem.organization) && Boolean(googleItem.isLecture);
+            const resolvedFee = (typeof localItem.fee === "number" && localItem.fee > 0)
+              ? localItem.fee
+              : (googleItem.fee || 0);
             const preserved: LectureItem = {
               ...localItem,
               ...googleItem,
+              fee: resolvedFee,
               isCompleted: localItem.isCompleted ?? googleItem.isCompleted,
               isPaid: localItem.isPaid ?? googleItem.isPaid,
               paidDate: localItem.paidDate || googleItem.paidDate || "",
