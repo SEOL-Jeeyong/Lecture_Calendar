@@ -2730,60 +2730,67 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                           <>
                             <div className="flex items-start gap-0.5 mb-0.5 min-w-0">
                               {item.isLecture ? (() => {
-                                const sum = (item.summary || "").trim();
+                                const titleText = `${item.summary || ""} ${item.organization || ""} ${item.lectureTopic || ""}`.trim();
 
                                 // 11번: [추천 1] 선명한 빨간 배경 뱃지 + 흰색 모자 (수납완료 기본값)
-                                if (sum === "11" || (item.isPaid && !["22", "33", "44"].includes(sum))) {
+                                if (titleText.includes("11") || (item.isPaid && !titleText.includes("22") && !titleText.includes("33") && !titleText.includes("44"))) {
                                   return (
                                     <div
-                                      className="hidden sm:block p-0.5 bg-red-500 rounded mt-0.5 shrink-0 shadow-xs ring-1 ring-white/30"
+                                      className="p-0.5 rounded mt-0.5 shrink-0 shadow-xs"
+                                      style={{ backgroundColor: "#ef4444", boxShadow: "0 0 0 1px rgba(255,255,255,0.4)" }}
                                       title="수납 완료 [스타일 1]: 빨간 배경 뱃지 + 흰색 모자"
                                     >
-                                      <GraduationCap className="w-3.5 h-3.5 text-white shrink-0" />
+                                      <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ffffff" }} />
                                     </div>
                                   );
                                 }
 
                                 // 22번: [추천 2] 흰색 배경 + 빨간 테두리 + 빨간 모자
-                                if (sum === "22") {
+                                if (titleText.includes("22")) {
                                   return (
                                     <div
-                                      className="hidden sm:block p-0.5 bg-white border border-red-500 rounded mt-0.5 shrink-0 shadow-xs"
+                                      className="p-0.5 rounded mt-0.5 shrink-0 shadow-xs"
+                                      style={{ backgroundColor: "#ffffff", border: "1.5px solid #ef4444" }}
                                       title="수납 완료 [스타일 2]: 흰색 배경 + 빨간 테두리 + 빨간 모자"
                                     >
-                                      <GraduationCap className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                                      <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#dc2626" }} />
                                     </div>
                                   );
                                 }
 
                                 // 33번: [옵션 A] 기존 어두운 배경 + 빨간 테두리 + 흰색 모자
-                                if (sum === "33") {
+                                if (titleText.includes("33")) {
                                   return (
                                     <div
-                                      className="hidden sm:block p-0.5 bg-black/25 border-1.5 border-red-500 rounded mt-0.5 shrink-0"
+                                      className="p-0.5 rounded mt-0.5 shrink-0"
+                                      style={{ backgroundColor: "rgba(0,0,0,0.3)", border: "1.5px solid #ef4444" }}
                                       title="수납 완료 [스타일 3]: 기존 배경 + 빨간 테두리 + 흰색 모자"
                                     >
-                                      <GraduationCap className="w-3.5 h-3.5 text-white shrink-0" />
+                                      <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ffffff" }} />
                                     </div>
                                   );
                                 }
 
                                 // 44번: [옵션 B] 기존 어두운 배경 + 빨간 모자
-                                if (sum === "44") {
+                                if (titleText.includes("44")) {
                                   return (
                                     <div
-                                      className="hidden sm:block p-0.5 bg-black/20 rounded mt-0.5 shrink-0"
+                                      className="p-0.5 rounded mt-0.5 shrink-0"
+                                      style={{ backgroundColor: "rgba(0,0,0,0.2)" }}
                                       title="수납 완료 [스타일 4]: 기존 배경 + 빨간 모자"
                                     >
-                                      <GraduationCap className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                                      <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ef4444" }} />
                                     </div>
                                   );
                                 }
 
                                 // 기본 미수납 상태
                                 return (
-                                  <div className="hidden sm:block p-0.5 bg-black/20 rounded mt-0.5 shrink-0">
-                                    <GraduationCap className="w-3.5 h-3.5 text-white shrink-0" />
+                                  <div
+                                    className="p-0.5 rounded mt-0.5 shrink-0"
+                                    style={{ backgroundColor: "rgba(0,0,0,0.2)" }}
+                                  >
+                                    <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ffffff" }} />
                                   </div>
                                 );
                               })() : null}

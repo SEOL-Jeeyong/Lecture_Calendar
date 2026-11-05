@@ -164,6 +164,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const titleInputRef = useRef<HTMLTextAreaElement | null>(null);
   const paidDateInputRef = useRef<HTMLInputElement | null>(null);
   const touchStartYRef = useRef<number>(0);
   const touchStartScrollTopRef = useRef<number>(0);
@@ -197,6 +198,24 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       return () => clearTimeout(t);
     }
   }, [isOpen, formData?.rawDescription, formData?.isLecture]);
+
+  // 신규 일정 생성(또는 제목이 비어 있는 일정)으로 팝업창이 열릴 때 '일정 제목' 입력란으로 자동 포커스 이동
+  useEffect(() => {
+    if (isOpen && formData) {
+      const isNew = Boolean((formData.id || "").startsWith("new_") || !formData.summary);
+      if (isNew) {
+        // DOM 마운트 및 브라우저 렌더링 완료 후 안정적으로 포커스 부여
+        const timer = setTimeout(() => {
+          if (titleInputRef.current) {
+            titleInputRef.current.focus();
+            const len = titleInputRef.current.value.length;
+            titleInputRef.current.setSelectionRange(len, len);
+          }
+        }, 50);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [isOpen, formData?.id]);
 
   // 스마트폰 터치 환경에서 세부내용 박스(textarea)를 터치하고 위아래로 쓸어올려도
   // 팝업창 전체 폼이 멈추지 않고 부드럽게 스크롤되도록 터치 이벤트 연동
@@ -679,6 +698,19 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       if (!prev) return null;
       const next = { ...prev, [field]: value };
 
+      // 강사료 수정 시: 세부 내용(rawDescription)이 1~8번 구조화 양식이라면 8. 강사료 항목도 실시간 동기화
+      if (field === "fee" && next.isLecture && !next.isTravelItem) {
+        const feeVal = Number(value) || 0;
+        const existingStructured = parseStructuredLectureSections(next.rawDescription || "");
+        if (existingStructured && existingStructured.isStructured) {
+          next.rawDescription = formatStructuredLectureText({
+            ...next,
+            ...existingStructured,
+            fee: feeVal,
+          });
+        }
+      }
+
       // 오로지 '강의ON'(isLecture === true) 일정에 대해서만 자동 파싱 수행
       if (next.isLecture && !next.isTravelItem && (field === "summary" || field === "rawDescription")) {
         const structured = parseStructuredLectureSections(next.rawDescription || "");
@@ -692,6 +724,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           next.visitLocation = structured.visitLocation;
           next.lectureLocation = structured.lectureLocation;
           next.notes = structured.notes;
+          if (structured.fee && structured.fee > 0) {
+            next.fee = structured.fee;
+          }
         }
 
         const parsed = parseLectureText({
@@ -1274,6 +1309,13 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           ? structured.notes
           : (parsed?.notes || formData.notes || "");
 
+        const resolvedFee =
+          typeof formData.fee === "number" && formData.fee > 0
+            ? formData.fee
+            : (structured?.fee && structured.fee > 0)
+              ? structured.fee
+              : (parsed?.fee || 0);
+
         const finalStructuredText = formatStructuredLectureText({
           organization: resolvedOrg,
           orgAddress: resolvedAddr,
@@ -1283,6 +1325,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           visitLocation: resolvedVisitLoc,
           lectureLocation: resolvedLectureLoc,
           notes: resolvedNotes,
+          fee: resolvedFee,
         });
 
         finalItem = {
@@ -1300,7 +1343,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           lectureLocation: resolvedLectureLoc,
           targetAgeOrGrade: formData.targetAgeOrGrade || parsed?.targetAgeOrGrade || "",
           targetHeadcount: formData.targetHeadcount || parsed?.targetHeadcount || "",
-          fee: formData.fee || parsed?.fee || 0,
+          fee: resolvedFee,
           departureTime: trafficCalc.departureTime,
           arrivalTargetTime: trafficCalc.arrivalTargetTime,
         };
@@ -1462,6 +1505,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 )}
               </div>
               <textarea
+                ref={titleInputRef}
+                autoFocus={Boolean((formData.id || "").startsWith("new_") || !formData.summary)}
                 rows={Math.min(4, Math.max(1, (formData.summary || "").split("\n").length))}
                 value={formData.summary}
                 onChange={(e) => handleChange("summary", e.target.value)}
@@ -1929,9 +1974,17 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       const normalized = formatStructuredLectureText({
                         ...formData,
                         ...structured,
+                        fee: formData.fee || structured.fee,
                       });
                       setFormData((prev) =>
-                        prev ? { ...prev, ...structured, rawDescription: normalized } : null
+                        prev
+                          ? {
+                              ...prev,
+                              ...structured,
+                              fee: prev.fee || structured.fee || 0,
+                              rawDescription: normalized,
+                            }
+                          : null
                       );
                     }
                     if (extractDestinationQuery(formData)) {
@@ -1941,7 +1994,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 }}
                 placeholder={
                   formData.isLecture
-                    ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 참고사항\n"
+                    ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 참고사항\n\n\n8. 강사료\n"
                     : "세부 내용을 입력하세요 (엔터키로 줄바꿈 가능)"
                 }
                 className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white touch-pan-y min-h-[88px] max-h-[280px] sm:max-h-[360px] transition-[height] duration-75"

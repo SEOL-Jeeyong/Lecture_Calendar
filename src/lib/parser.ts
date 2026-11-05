@@ -714,7 +714,7 @@ function splitLineIntoSegments(line: string): string[] {
  * 텍스트(제목, 본문, 위치 등)에서 11개 항목을 휴리스틱/정규식으로 자동 추출
  */
 /**
- * 1~7번 표준 강의 텍스트 항목 헤더 줄인지 판별
+ * 1~8번 표준 강의 텍스트 항목 헤더 줄인지 판별
  */
 export function isNumberedLectureHeaderLine(line: string): number | null {
   const trimmed = (line || "").trim();
@@ -725,12 +725,13 @@ export function isNumberedLectureHeaderLine(line: string): number | null {
   if (/^5\.\s*방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?\s*[:=-]?\s*$/i.test(trimmed)) return 5;
   if (/^6\.\s*강의\s*장소\s*[:=-]?\s*$/i.test(trimmed)) return 6;
   if (/^7\.\s*참고\s*사항\s*[:=-]?\s*$/i.test(trimmed)) return 7;
+  if (/^8\.\s*(?:강사료|강의료|수당|비용|금액)\s*[:=-]?\s*$/i.test(trimmed)) return 8;
   return null;
 }
 
 /**
- * 1~7번 번호와 줄바꿈으로 구성된 표준 강의 텍스트 포맷 생성
- * - 항목 내용이 없어도 1~7번 번호 헤더는 절대 사라지지 않고 유지됨
+ * 1~8번 번호와 줄바꿈으로 구성된 표준 강의 텍스트 포맷 생성
+ * - 항목 내용이 없어도 1~8번 번호 헤더는 절대 사라지지 않고 유지됨
  * - 구글 캘린더와 앱 내부 텍스트 영역에 100% 동일하게 저장·표시됨
  */
 export function formatStructuredLectureText(it: Partial<LectureItem>): string {
@@ -752,16 +753,19 @@ export function formatStructuredLectureText(it: Partial<LectureItem>): string {
   const visitLoc = (it.visitLocation || "").trim();
   const lectureLoc = (it.lectureLocation || "").trim();
 
-  // 만약 notes 자체에 1~7번 전체 구조화 텍스트가 들어있다면 7번 참고사항 섹션만 추출하여 중복 방지
+  // 만약 notes 자체에 1~8번 전체 구조화 텍스트가 들어있다면 7번 참고사항 섹션만 추출하여 중복 방지
   const structuredInNotes = parseStructuredLectureSections(it.notes);
   const baseNotes = structuredInNotes ? structuredInNotes.notes : (it.notes || "");
 
-  // 참고사항에서 혹시 섞여 들어온 1~7번 빈 헤더 줄 제거
+  // 참고사항에서 혹시 섞여 들어온 1~8번 빈 헤더 줄 제거
   const cleanNotes = baseNotes
     .split(/\r?\n/)
     .filter((l) => isNumberedLectureHeaderLine(l) === null)
     .join("\n")
     .trim();
+
+  const feeVal = typeof it.fee === "number" && it.fee > 0 ? it.fee : 0;
+  const feeText = feeVal > 0 ? `${feeVal.toLocaleString("ko-KR")}원` : "";
 
   return [
     `1. 기관명\n${org}`,
@@ -771,12 +775,13 @@ export function formatStructuredLectureText(it: Partial<LectureItem>): string {
     `5. 방문장소(대기장소)\n${visitLoc}`,
     `6. 강의장소\n${lectureLoc}`,
     `7. 참고사항\n${cleanNotes}`,
+    `8. 강사료\n${feeText}`,
   ].join("\n\n");
 }
 
 /**
- * 1~7번 번호 포맷으로 작성된 텍스트에서 각 번호의 항목 값을 직접 추출
- * (사용자가 단일 텍스트창이나 구글 캘린더에서 1~7번 항목을 직접 수정했을 때 정확히 반영)
+ * 1~8번 번호 포맷으로 작성된 텍스트에서 각 번호의 항목 값을 직접 추출
+ * (사용자가 단일 텍스트창이나 구글 캘린더에서 1~8번 항목을 직접 수정했을 때 정확히 반영)
  */
 export function parseStructuredLectureSections(text?: string): {
   isStructured: boolean;
@@ -788,6 +793,7 @@ export function parseStructuredLectureSections(text?: string): {
   visitLocation: string;
   lectureLocation: string;
   notes: string;
+  fee?: number;
 } | null {
   if (!text) return null;
   const clean = cleanHtmlToPlainText(text);
@@ -802,6 +808,7 @@ export function parseStructuredLectureSections(text?: string): {
     5: [],
     6: [],
     7: [],
+    8: [],
   };
   let currentSection: number | null = null;
 
@@ -814,9 +821,9 @@ export function parseStructuredLectureSections(text?: string): {
       continue;
     }
 
-    // 한 줄에 "1. 기관명: 오산고등학교" 처럼 콜론과 함께 적힌 경우도 지원
+    // 한 줄에 "1. 기관명: 오산고등학교", "8. 강사료: 300,000원" 처럼 콜론과 함께 적힌 경우도 지원
     const inlineMatch = trimmed.match(
-      /^([1-7])\.\s*(?:기관명|기관\s*주소|담당자\s*연락처|담당자|방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?|강의\s*장소|참고\s*사항)\s*[:=-]\s*(.*)$/i
+      /^([1-8])\.\s*(?:기관명|기관\s*주소|담당자\s*연락처|담당자|방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?|강의\s*장소|참고\s*사항|강사료|강의료|수당|비용|금액)\s*[:=-]\s*(.*)$/i
     );
     if (inlineMatch) {
       const secNum = parseInt(inlineMatch[1], 10);
@@ -850,6 +857,20 @@ export function parseStructuredLectureSections(text?: string): {
     .filter(Boolean);
   const { contactPhone1, contactPhone2 } = sortContactPhones(phoneLines[0] || "", phoneLines[1] || "");
 
+  const rawFeeText = buckets[8] ? buckets[8].join(" ").trim() : "";
+  let extractedFee = 0;
+  if (rawFeeText) {
+    const manMatch = rawFeeText.match(/(\d+(?:\.\d+)?)\s*만\s*원?/);
+    if (manMatch) {
+      extractedFee = Math.round(parseFloat(manMatch[1]) * 10000);
+    } else {
+      const digits = parseInt(rawFeeText.replace(/[^0-9]/g, ""), 10);
+      if (!isNaN(digits)) {
+        extractedFee = digits;
+      }
+    }
+  }
+
   return {
     isStructured: true,
     organization: resolveShortLocationName(getSectionText(1)),
@@ -860,6 +881,7 @@ export function parseStructuredLectureSections(text?: string): {
     visitLocation: getSectionText(5),
     lectureLocation: getSectionText(6),
     notes: buckets[7].join("\n").trim(),
+    fee: extractedFee,
   };
 }
 
@@ -2032,8 +2054,10 @@ export function mergeConsecutiveLectures<T extends Partial<LectureItem>>(
       }
     }
 
-    // 강사료 합산
-    const totalFee = grp.reduce((sum, e) => sum + (e.item.fee || 0), 0);
+    // 강사료 합산: 기존에 그룹 내 일정에 설정된 명시적 fee(예: 통합 30만원으로 수동 저장된 값)가 있다면 축소되지 않고 보존
+    const sumFee = grp.reduce((sum, e) => sum + (e.item.fee || 0), 0);
+    const existingExplicitFee = grp.map((e) => e.item.fee || 0).reduce((max, f) => Math.max(max, f), 0);
+    const totalFee = Math.max(sumFee, existingExplicitFee);
 
     const mergedItem: T = {
       ...first,

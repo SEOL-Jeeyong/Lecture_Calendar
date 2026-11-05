@@ -177,7 +177,22 @@ export function mapEventToLectureItem(event: any): LectureItem {
       const finalLectureLoc = parsed.lectureLocation || fallbackParsed.lectureLocation || "";
       const finalTargetAgeOrGrade = parsed.targetAgeOrGrade || fallbackParsed.targetAgeOrGrade || "";
       const finalTargetHeadcount = parsed.targetHeadcount || fallbackParsed.targetHeadcount || "";
-      const finalFee = isTravel ? 0 : typeof parsed.fee === "number" && parsed.fee > 0 ? parsed.fee : (fallbackParsed.fee || 0);
+      const structuredFromSaved = parseStructuredLectureSections(parsed.rawDescription || "");
+      const structuredFromGoogle = parseStructuredLectureSections(rawDescription);
+      const activeStructured = structuredFromGoogle?.isStructured
+        ? structuredFromGoogle
+        : structuredFromSaved?.isStructured
+          ? structuredFromSaved
+          : null;
+
+      const structuredFee = (activeStructured?.fee && activeStructured.fee > 0) ? activeStructured.fee : 0;
+      const finalFee = isTravel
+        ? 0
+        : typeof parsed.fee === "number" && parsed.fee > 0
+          ? parsed.fee
+          : structuredFee > 0
+            ? structuredFee
+            : (fallbackParsed.fee || 0);
 
       // 제외 대상(건강/생활 루틴, 개발 업무, 강의 사후 사진/자료정리, 이동 블록, 단순 식사/통화/민원/메모)인 경우 과거 잘못 켜진 isLecture 플래그를 강제 해제
       const isExcludedRoutineOrDev = checkIfExcludedNonLectureEvent(restoredSummary, rawDescription);
@@ -201,15 +216,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
           )
         : false;
 
-      const structuredFromSaved = parseStructuredLectureSections(parsed.rawDescription || "");
-      const structuredFromGoogle = parseStructuredLectureSections(rawDescription);
-      const activeStructured = structuredFromGoogle?.isStructured
-        ? structuredFromGoogle
-        : structuredFromSaved?.isStructured
-          ? structuredFromSaved
-          : null;
-
-      // 구글 캘린더 본문(1~7번 양식)이 직접 수정된 경우에는 구글 본문의 1~7번 각 항목 값을 최우선 적용
+      // 구글 캘린더 본문(1~8번 양식)이 직접 수정된 경우에는 구글 본문의 항목 값을 최우선 적용
       const useGoogleStructuredDirectly = Boolean(
         structuredFromGoogle?.isStructured && descriptionChangedInGoogle
       );
@@ -381,6 +388,9 @@ export function mapEventToLectureItem(event: any): LectureItem {
   const plainAutoGeneralDesc = structuredNewGoogle?.isStructured
     ? (structuredNewGoogle.notes || "")
     : rawDescription;
+  const autoFee = (structuredNewGoogle?.fee && structuredNewGoogle.fee > 0)
+    ? structuredNewGoogle.fee
+    : (autoParsed.fee || 0);
   const autoStructuredDesc = isLec
     ? formatStructuredLectureText({
         organization: autoParsed.organization || "",
@@ -391,6 +401,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
         visitLocation: autoParsed.visitLocation || "",
         lectureLocation: autoParsed.lectureLocation || "",
         notes: autoNotes,
+        fee: autoFee,
       })
     : plainAutoGeneralDesc;
 
@@ -414,7 +425,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
     lectureLocation: isLec ? (autoParsed.lectureLocation || "") : "",
     targetAgeOrGrade: isLec ? (autoParsed.targetAgeOrGrade || "") : "",
     targetHeadcount: isLec ? (autoParsed.targetHeadcount || "") : "",
-    fee: isLec ? (autoParsed.fee || 0) : 0,
+    fee: isLec ? autoFee : 0,
     parking: isLec ? (autoParsed.parking || "") : "",
     supplies: isLec ? (autoParsed.supplies || "") : "",
     notes: isLec ? autoNotes : (isTravel ? autoNotes : plainAutoGeneralDesc),
@@ -490,7 +501,7 @@ export function formatLectureDescription(it: Partial<LectureItem>): string {
     return rawText;
   }
 
-  // rawDescription에 이미 1~7번 구조화 텍스트가 들어있다면 해당 항목들을 우선 반영하여
+  // rawDescription에 이미 1~8번 구조화 텍스트가 들어있다면 해당 항목들을 우선 반영하여
   // 강의캘린더의 텍스트와 구글캘린더의 본문이 항목과 줄바꿈까지 100% 일치하도록 보장
   const structured = parseStructuredLectureSections(it.rawDescription);
   if (structured && structured.isStructured) {
@@ -504,6 +515,7 @@ export function formatLectureDescription(it: Partial<LectureItem>): string {
       visitLocation: structured.visitLocation || it.visitLocation || "",
       lectureLocation: structured.lectureLocation || it.lectureLocation || "",
       notes: structured.notes,
+      fee: it.fee !== undefined && it.fee > 0 ? it.fee : structured.fee,
     });
   }
 
