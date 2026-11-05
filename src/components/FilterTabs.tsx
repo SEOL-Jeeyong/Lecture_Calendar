@@ -53,15 +53,15 @@ export const FilterTabs: React.FC<FilterTabsProps> = ({
       type="button"
       onClick={() => onOpenStats?.()}
       title={`클릭하여 ${yearMonthText} 정산 및 강의 현황 상세 팝업 보기`}
-      className="inline-flex items-center justify-center h-9 space-x-1.5 px-3 bg-rose-50/85 hover:bg-rose-100/80 text-rose-700 hover:text-rose-800 rounded-xl shadow-2xs border border-rose-200/90 hover:border-rose-300 transition-all text-xs font-bold group cursor-pointer active:scale-95 whitespace-nowrap select-none shrink-0"
+      className="inline-flex items-center justify-center h-9 space-x-1.5 px-3 bg-emerald-50/85 hover:bg-emerald-100/80 text-emerald-800 hover:text-emerald-900 rounded-xl shadow-2xs border border-emerald-200/90 hover:border-emerald-300 transition-all text-xs font-bold group cursor-pointer active:scale-95 whitespace-nowrap select-none shrink-0"
     >
-      <BarChart3 className="w-3.5 h-3.5 text-rose-500 group-hover:scale-110 transition-transform shrink-0" />
+      <BarChart3 className="w-3.5 h-3.5 text-emerald-600 group-hover:scale-110 transition-transform shrink-0" />
       <span>수납확인</span>
       <span
         className={`text-[11px] px-2 py-0.5 rounded-full font-extrabold border leading-none transition-colors ${
           totalCount > 0 && paidCount === totalCount
-            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-            : "bg-white/90 text-rose-600 border-rose-200/80"
+            ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
+            : "bg-white/95 text-emerald-700 border-emerald-200"
         }`}
       >
         {paidCount}/{totalCount}

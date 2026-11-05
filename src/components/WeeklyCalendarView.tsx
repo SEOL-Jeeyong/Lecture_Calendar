@@ -2730,65 +2730,25 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                           <>
                             <div className="flex items-start gap-0.5 mb-0.5 min-w-0">
                               {item.isLecture ? (() => {
-                                const titleText = `${item.summary || ""} ${item.organization || ""} ${item.lectureTopic || ""}`.trim();
-
-                                // 11번: [추천 1] 선명한 빨간 배경 뱃지 + 흰색 모자 (수납완료 기본값)
-                                if (titleText.includes("11") || (item.isPaid && !titleText.includes("22") && !titleText.includes("33") && !titleText.includes("44"))) {
+                                // 1. 수납 완료 상태: 선명한 초록 배경 뱃지 + 흰색 모자
+                                if (item.isPaid) {
                                   return (
                                     <div
                                       className="p-0.5 rounded mt-0.5 shrink-0 shadow-xs"
-                                      style={{ backgroundColor: "#ef4444", boxShadow: "0 0 0 1px rgba(255,255,255,0.4)" }}
-                                      title="수납 완료 [스타일 1]: 빨간 배경 뱃지 + 흰색 모자"
+                                      style={{ backgroundColor: "#10b981", boxShadow: "0 0 0 1px rgba(255,255,255,0.4)" }}
+                                      title="수납 완료: 선명한 초록 배경 뱃지 + 흰색 모자"
                                     >
                                       <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ffffff" }} />
                                     </div>
                                   );
                                 }
 
-                                // 22번: [추천 2] 흰색 배경 + 빨간 테두리 + 빨간 모자
-                                if (titleText.includes("22")) {
-                                  return (
-                                    <div
-                                      className="p-0.5 rounded mt-0.5 shrink-0 shadow-xs"
-                                      style={{ backgroundColor: "#ffffff", border: "1.5px solid #ef4444" }}
-                                      title="수납 완료 [스타일 2]: 흰색 배경 + 빨간 테두리 + 빨간 모자"
-                                    >
-                                      <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#dc2626" }} />
-                                    </div>
-                                  );
-                                }
-
-                                // 33번: [옵션 A] 기존 어두운 배경 + 빨간 테두리 + 흰색 모자
-                                if (titleText.includes("33")) {
-                                  return (
-                                    <div
-                                      className="p-0.5 rounded mt-0.5 shrink-0"
-                                      style={{ backgroundColor: "rgba(0,0,0,0.3)", border: "1.5px solid #ef4444" }}
-                                      title="수납 완료 [스타일 3]: 기존 배경 + 빨간 테두리 + 흰색 모자"
-                                    >
-                                      <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ffffff" }} />
-                                    </div>
-                                  );
-                                }
-
-                                // 44번: [옵션 B] 기존 어두운 배경 + 빨간 모자
-                                if (titleText.includes("44")) {
-                                  return (
-                                    <div
-                                      className="p-0.5 rounded mt-0.5 shrink-0"
-                                      style={{ backgroundColor: "rgba(0,0,0,0.2)" }}
-                                      title="수납 완료 [스타일 4]: 기존 배경 + 빨간 모자"
-                                    >
-                                      <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ef4444" }} />
-                                    </div>
-                                  );
-                                }
-
-                                // 기본 미수납 상태
+                                // 2. 기본 미수납 상태: 반투명 어두운 배경 + 흰색 모자
                                 return (
                                   <div
                                     className="p-0.5 rounded mt-0.5 shrink-0"
                                     style={{ backgroundColor: "rgba(0,0,0,0.2)" }}
+                                    title="강의 일정 (미수납)"
                                   >
                                     <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ffffff" }} />
                                   </div>

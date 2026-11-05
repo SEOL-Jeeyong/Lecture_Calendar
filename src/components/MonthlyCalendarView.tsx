@@ -215,7 +215,17 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                     >
                       <div className="flex items-start gap-0.5 sm:gap-1 min-w-0">
                         {item.isLecture ? (
-                          <GraduationCap className="hidden sm:block w-3 h-3 shrink-0 mt-0.5 opacity-95" />
+                          item.isPaid ? (
+                            <div
+                              className="hidden sm:inline-flex p-0.5 rounded shrink-0 shadow-2xs mr-0.5"
+                              style={{ backgroundColor: "#10b981", boxShadow: "0 0 0 1px rgba(255,255,255,0.4)" }}
+                              title="수납 완료: 선명한 초록 배경 뱃지 + 흰색 모자"
+                            >
+                              <GraduationCap className="w-2.5 h-2.5 shrink-0 text-white" />
+                            </div>
+                          ) : (
+                            <GraduationCap className="hidden sm:block w-3 h-3 shrink-0 mt-0.5 opacity-95" />
+                          )
                         ) : null}
 
                         <div className="min-w-0 flex-1">

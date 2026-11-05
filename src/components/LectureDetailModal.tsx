@@ -672,6 +672,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       if (resolvedModalIsLec && extractDestinationQuery(initialData)) {
         fetchTmapTravelTime(initialData, false);
       }
+    } else {
+      // 선택된 일정이 없으면 내부 폼 데이터 초기화 (이전 일정 잔상 방지)
+      setFormData(null);
     }
   }, [item, originAddress, tmapApiKey]);
 
@@ -691,7 +694,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen || !formData) return null;
+  // 💡 선택된 일정(item)과 현재 폼 데이터(formData)의 ID가 일치하지 않으면 이전 일정 잔상 방지를 위해 렌더링 차단
+  if (!isOpen || !formData || !item || formData.id !== item.id) return null;
 
   const handleChange = (field: keyof LectureItem, value: any) => {
     setFormData((prev) => {
@@ -1775,23 +1779,23 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           {/* 상태 스위치 배너 (강의 일정일 때만 표시: 강의 완료 & 수납 완료 + 입금일 + 강사료 통합) */}
           {formData.isLecture && (
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2 flex flex-col sm:flex-row items-stretch gap-2">
-              {/* 강의 완료 토글 박스: 사용성 강화를 위해 넉넉한 크기(sm:w-44 md:w-48)로 확대 */}
+              {/* 강의 완료 토글 박스: 수납 영역 공간 확보를 위해 컴팩트하고 균형 잡힌 크기(sm:w-36 md:w-40)로 최적화 */}
               <div
                 onClick={() => handleChange("isCompleted", !formData.isCompleted)}
-                className={`sm:w-44 md:w-48 shrink-0 flex items-center justify-center px-4 py-2.5 rounded-lg border cursor-pointer select-none transition-all shadow-sm ${
+                className={`sm:w-36 md:w-40 shrink-0 flex items-center justify-center px-3 py-2.5 rounded-lg border cursor-pointer select-none transition-all shadow-sm ${
                   formData.isCompleted
                     ? "bg-blue-600 text-white border-blue-600 hover:bg-blue-700"
                     : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
                 title={formData.isCompleted ? "클릭 시 강의 미완료로 변경" : "클릭 시 강의 완료로 변경"}
               >
-                <div className="flex items-center space-x-2.5">
+                <div className="flex items-center space-x-2">
                   {formData.isCompleted ? (
-                    <CheckCircle2 className="w-5 h-5 text-white shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-white shrink-0" />
                   ) : (
-                    <Circle className="w-5 h-5 text-slate-400 shrink-0" />
+                    <Circle className="w-4 h-4 sm:w-5 sm:h-5 text-slate-400 shrink-0" />
                   )}
-                  <div className="font-bold text-sm whitespace-nowrap">
+                  <div className="font-bold text-xs sm:text-sm whitespace-nowrap">
                     {formData.isCompleted ? "강의 완료됨" : "강의 미완료"}
                   </div>
                 </div>
@@ -1800,7 +1804,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               {/* 수납 관리 통합 박스 */}
               <div
                 onClick={() => handleChange("isPaid", !formData.isPaid)}
-                className={`flex-1 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border cursor-pointer select-none transition-all ${
+                className={`flex-1 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-2 rounded-lg border cursor-pointer select-none transition-all min-w-0 ${
                   formData.isPaid
                     ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                     : "bg-white text-rose-700 border-rose-200"
@@ -1814,9 +1818,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 </div>
 
                 {/* 입금 날짜 및 강사료 통합 영역 (각 입력창만 클릭 전파 차단하여 박스 클릭 시 수납 토글 동작) */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 min-w-0">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
                   {/* 입금일 기록 입력창: 컴팩트한 '오늘 (달력마크)' 스타일 적용 */}
-                  <div className="flex items-center space-x-1.5 shrink-0">
+                  <div className="flex items-center space-x-1 sm:space-x-1.5 shrink-0">
                     <label
                       className={`flex items-center space-x-1 font-bold text-xs shrink-0 ${
                         formData.isPaid ? "text-emerald-50" : "text-slate-600"
@@ -1832,9 +1836,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className={`h-8 border rounded-md bg-white flex items-center justify-between px-2 shrink-0 relative transition-all shadow-sm ${
+                      className={`h-8 border rounded-md bg-white flex items-center justify-between px-1.5 sm:px-2 shrink-0 relative transition-all shadow-sm ${
                         formData.paidDate
-                          ? "w-28 sm:w-32 border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-500"
+                          ? "w-28 border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-500"
                           : "w-20 sm:w-22 border-slate-300 hover:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500"
                       }`}
                     >
@@ -1906,10 +1910,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     </div>
                   </div>
 
-                  {/* 강사료 입력창 */}
-                  <div className="flex items-center space-x-1.5">
+                  {/* 강사료 입력창 (오버플로우 방지를 위해 w-24 sm:w-28로 최적화) */}
+                  <div className="flex items-center space-x-1 sm:space-x-1.5 shrink-0">
                     <label
-                      className={`flex items-center space-x-1 font-bold text-xs w-14 shrink-0 ${
+                      className={`flex items-center space-x-1 font-bold text-xs shrink-0 ${
                         formData.isPaid ? "text-emerald-50" : "text-slate-700"
                       }`}
                     >
@@ -1922,7 +1926,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     </label>
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="w-32 sm:w-36 h-8 px-2 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
+                      className="w-24 sm:w-28 h-8 px-2 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
                     >
                       <input
                         type="text"

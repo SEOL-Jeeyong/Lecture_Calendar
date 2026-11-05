@@ -2881,7 +2881,7 @@ export default function HomePage() {
               )}
             </button>
 
-            {/* 중앙: 수납확인 (은은한 로즈 톤, h-9 통일) */}
+            {/* 중앙: 수납확인 (산뜻한 에메랄드 톤, h-9 통일) */}
             <FilterTabs
               currentDate={currentDate}
               onPrevMonth={handlePrevMonth}
@@ -3217,6 +3217,7 @@ export default function HomePage() {
 
       {/* 11개 필드 상세 조회 & 권장 출발시간 캘린더 기록 모달 */}
       <LectureDetailModal
+        key={selectedLecture?.id || (isDetailModalOpen ? "open_new" : "closed")}
         item={selectedLecture}
         isOpen={isDetailModalOpen}
         onClose={() => {
