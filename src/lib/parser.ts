@@ -765,7 +765,11 @@ export function formatStructuredLectureText(it: Partial<LectureItem>): string {
     .trim();
 
   const feeVal = typeof it.fee === "number" && it.fee > 0 ? it.fee : 0;
-  const feeText = feeVal > 0 ? `${feeVal.toLocaleString("ko-KR")}원` : "";
+  let feeText = feeVal > 0 ? `${feeVal.toLocaleString("ko-KR")}원` : "";
+  if (it.isPaid) {
+    const paidSuffix = it.paidDate ? ` (수납완료 - 입금일: ${it.paidDate})` : " (수납완료)";
+    feeText = feeText ? `${feeText}${paidSuffix}` : `수납완료${it.paidDate ? ` (${it.paidDate})` : ""}`;
+  }
 
   return [
     `1. 기관명\n${org}`,
@@ -794,6 +798,8 @@ export function parseStructuredLectureSections(text?: string): {
   lectureLocation: string;
   notes: string;
   fee?: number;
+  isPaid?: boolean;
+  paidDate?: string;
 } | null {
   if (!text) return null;
   const clean = cleanHtmlToPlainText(text);
@@ -859,12 +865,28 @@ export function parseStructuredLectureSections(text?: string): {
 
   const rawFeeText = buckets[8] ? buckets[8].join(" ").trim() : "";
   let extractedFee = 0;
+  let parsedIsPaid: boolean | undefined = undefined;
+  let parsedPaidDate = "";
+
   if (rawFeeText) {
+    if (/수납\s*완료|입금\s*완료|수납됨|입금됨/i.test(rawFeeText)) {
+      parsedIsPaid = true;
+    }
+    const paidDateMatch = rawFeeText.match(/(?:입금일|수납일|입금|수납)\s*[:=-]?\s*(\d{4}[-.]\d{1,2}[-.]\d{1,2})/i);
+    if (paidDateMatch) {
+      parsedPaidDate = paidDateMatch[1].replace(/\./g, "-");
+      parsedIsPaid = true;
+    }
+
     const manMatch = rawFeeText.match(/(\d+(?:\.\d+)?)\s*만\s*원?/);
     if (manMatch) {
       extractedFee = Math.round(parseFloat(manMatch[1]) * 10000);
     } else {
-      const digits = parseInt(rawFeeText.replace(/[^0-9]/g, ""), 10);
+      // "수납완료" 등의 문자 및 입금 날짜를 제거하고 순수 금액 숫자만 추출
+      const cleanFeeDigits = rawFeeText
+        .replace(/\d{4}[-.]\d{1,2}[-.]\d{1,2}/g, "")
+        .replace(/[^0-9]/g, "");
+      const digits = parseInt(cleanFeeDigits, 10);
       if (!isNaN(digits)) {
         extractedFee = digits;
       }
@@ -882,6 +904,8 @@ export function parseStructuredLectureSections(text?: string): {
     lectureLocation: getSectionText(6),
     notes: buckets[7].join("\n").trim(),
     fee: extractedFee,
+    isPaid: parsedIsPaid,
+    paidDate: parsedPaidDate,
   };
 }
 

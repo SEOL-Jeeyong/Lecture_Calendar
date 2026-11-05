@@ -333,8 +333,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
           Boolean(parsed.isCompleted) ||
           (resolvedIsLecture &&
             isLectureTimePassed({ startDateTime, endDateTime }, new Date(), "end")),
-        isPaid: Boolean(parsed.isPaid),
-        paidDate: parsed.paidDate || "",
+        isPaid: Boolean(parsed.isPaid || structuredFromGoogle?.isPaid),
+        paidDate: parsed.paidDate || structuredFromGoogle?.paidDate || "",
         colorPresetId: isTravel ? "gray-travel" : parsed.colorPresetId,
         hasTravelEvent: parsed.hasTravelEvent !== undefined ? Boolean(parsed.hasTravelEvent) : resolvedIsLecture,
         travelMinutes: parsed.travelMinutes || 45,
@@ -431,8 +431,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
     notes: isLec ? autoNotes : (isTravel ? autoNotes : plainAutoGeneralDesc),
     isCompleted:
       isLec && isLectureTimePassed({ startDateTime, endDateTime }, new Date(), "end"),
-    isPaid: false,
-    paidDate: "",
+    isPaid: Boolean(structuredNewGoogle?.isPaid),
+    paidDate: structuredNewGoogle?.paidDate || "",
     colorPresetId: isTravel ? "gray-travel" : undefined,
     hasTravelEvent: isLec,
     travelMinutes: 45,
@@ -516,6 +516,8 @@ export function formatLectureDescription(it: Partial<LectureItem>): string {
       lectureLocation: structured.lectureLocation || it.lectureLocation || "",
       notes: structured.notes,
       fee: it.fee !== undefined && it.fee > 0 ? it.fee : structured.fee,
+      isPaid: it.isPaid !== undefined ? it.isPaid : structured.isPaid,
+      paidDate: it.paidDate || structured.paidDate || "",
     });
   }
 

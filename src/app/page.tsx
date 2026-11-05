@@ -1121,8 +1121,8 @@ export default function HomePage() {
 
           // 1) 구글 캘린더 본문이 아직 1~8번 양식이 아니거나,
           // 2) 로컬(PC앱 등)에만 추가로 채워진 항목(예: 강사료, 담당자)이 있고 구글에는 비어 있는 경우 -> 로컬을 구글로 전송!
-          // 3) 반대로 구글 캘린더에 채워진 항목이 스마트폰 로컬에 비어 있거나 수정된 경우 -> 구글의 최신 내용을 스마트폰/로컬로 가져옴!
           const needsLectureDescriptionSyncToGoogle =
+            isPendingLocalSync &&
             Boolean(localItem.isLecture) &&
             descriptionDiffers &&
             (!googleHasStructuredDesc || localHasMoreStructuredFields) &&
@@ -1136,64 +1136,67 @@ export default function HomePage() {
           const googleIsIso = (googleItem.startDateTime || "").includes("T");
           const needsAllDayFixToGoogle = isAllDayLoc && googleIsIso;
 
-          // 💡 사용자가 강사료(fee), 수납여부(isPaid), 입금일(paidDate)을 로컬에서 수정한 경우 구글 캘린더로 즉시 동기화 보장!
+          // 💡 현재 기기에서 사용자가 강사료(fee), 수납여부(isPaid), 입금일(paidDate)을 직접 수정한 경우(isPendingLocalSync)에만 구글 캘린더로 즉시 동기화 보장!
           const hasFeeOrPaymentSync =
-            (feeDiffers && typeof localItem.fee === "number" && localItem.fee > 0) ||
-            isPaidDiffers ||
-            paidDateDiffers;
+            isPendingLocalSync && (
+              (feeDiffers && typeof localItem.fee === "number" && localItem.fee > 0) ||
+              isPaidDiffers ||
+              paidDateDiffers
+            );
+
+          // 공통 필드 병합 기준: 현재 기기에서 수정한 변경사항(isPendingLocalSync)이 없다면 원격 구글 캘린더(클라우드)의 최신 상태를 최우선 반영!
+          const recoveredByGoogle =
+            !localItem.organization && Boolean(googleItem.organization) && Boolean(googleItem.isLecture);
+
+          const resolvedFee = isPendingLocalSync
+            ? (typeof localItem.fee === "number" && localItem.fee > 0 ? localItem.fee : (googleItem.fee || 0))
+            : (typeof googleItem.fee === "number" && googleItem.fee > 0 ? googleItem.fee : (localItem.fee || 0));
+
+          const resolvedIsPaid = isPendingLocalSync
+            ? Boolean(localItem.isPaid)
+            : (googleItem.isPaid !== undefined ? Boolean(googleItem.isPaid) : Boolean(localItem.isPaid));
+
+          const resolvedIsCompleted = isPendingLocalSync
+            ? Boolean(localItem.isCompleted)
+            : (googleItem.isCompleted !== undefined ? Boolean(googleItem.isCompleted) : Boolean(localItem.isCompleted));
+
+          const resolvedPaidDate = isPendingLocalSync
+            ? (localItem.paidDate || "")
+            : (googleItem.paidDate || localItem.paidDate || "");
 
           if (isPendingLocalSync || needsLectureDescriptionSyncToGoogle || needsAllDayFixToGoogle || hasFeeOrPaymentSync) {
-            // 💡 1) 강의 캘린더에서 수정된 일정 또는 1~8번 강의 상세 양식 또는 종일 일정 보정 -> 구글 캘린더로 복사!
+            // 💡 1) 현재 기기(로컬)에서 직접 수정한 일정 또는 종일 일정 보정 -> 구글 캘린더로 복사!
             toPatchToGoogle.push(localItem);
             mergedLecturesMap.set(localItem.id, localItem);
             copiedToGoogleCount++;
-          } else if (hasScheduleDiff) {
-            // 💡 2) 구글 캘린더에서 일정 위치(일시), 제목, 장소, 색상 등이 수정됨 -> 강의 캘린더로 즉시 복사 반영!
-            const recoveredByGoogle =
-              !localItem.organization && Boolean(googleItem.organization) && Boolean(googleItem.isLecture);
-            const resolvedFee = (typeof localItem.fee === "number" && localItem.fee > 0)
-              ? localItem.fee
-              : (googleItem.fee || 0);
+          } else {
+            // 💡 2) 다른 기기 또는 구글 캘린더의 최신 데이터를 로컬로 반영 (스마트폰에서 열었을 때 PC에서 완료/수납한 상태가 100% 동기화됨)
             const mergedFromGoogle: LectureItem = {
-              ...googleItem,
+              ...(hasScheduleDiff ? googleItem : { ...localItem, ...googleItem }),
               fee: resolvedFee,
-              isCompleted: googleItem.isCompleted ?? localItem.isCompleted,
-              isPaid: googleItem.isPaid ?? localItem.isPaid,
-              paidDate: googleItem.paidDate || localItem.paidDate || "",
+              isCompleted: resolvedIsCompleted,
+              isPaid: resolvedIsPaid,
+              paidDate: resolvedPaidDate,
               colorPresetId: googleItem.colorPresetId || localItem.colorPresetId,
               manualLectureOverride: recoveredByGoogle
                 ? googleItem.manualLectureOverride
                 : googleItem.manualLectureOverride !== undefined
                   ? googleItem.manualLectureOverride
                   : localItem.manualLectureOverride,
-              updatedAt: googleItem.updatedAt,
-            };
-            mergedLecturesMap.set(localItem.id, mergedFromGoogle);
-            copiedToLocalCount++;
-          } else {
-            // 💡 3) 일정 위치(시작/종료 일시), 제목, 장소 등이 이미 일치된 상태
-            // 구글 캘린더의 원본 일시/제목/위치를 기준으로 유지하면서 강의 캘린더의 정산/완료 정보 병합 (사용자가 입력한 강사료 최우선 보존)
-            const recoveredByGoogle =
-              !localItem.organization && Boolean(googleItem.organization) && Boolean(googleItem.isLecture);
-            const resolvedFee = (typeof localItem.fee === "number" && localItem.fee > 0)
-              ? localItem.fee
-              : (googleItem.fee || 0);
-            const preserved: LectureItem = {
-              ...localItem,
-              ...googleItem,
-              fee: resolvedFee,
-              isCompleted: localItem.isCompleted ?? googleItem.isCompleted,
-              isPaid: localItem.isPaid ?? googleItem.isPaid,
-              paidDate: localItem.paidDate || googleItem.paidDate || "",
-              colorPresetId: localItem.colorPresetId || googleItem.colorPresetId,
-              manualLectureOverride: recoveredByGoogle
-                ? googleItem.manualLectureOverride
-                : localItem.manualLectureOverride !== undefined
-                  ? localItem.manualLectureOverride
-                  : googleItem.manualLectureOverride,
               updatedAt: googleItem.updatedAt || localItem.updatedAt,
             };
-            mergedLecturesMap.set(localItem.id, preserved);
+            mergedLecturesMap.set(localItem.id, mergedFromGoogle);
+
+            const hasAnyDiff =
+              hasScheduleDiff ||
+              isPaidDiffers ||
+              paidDateDiffers ||
+              feeDiffers ||
+              Boolean(localItem.isCompleted) !== Boolean(googleItem.isCompleted);
+
+            if (hasAnyDiff) {
+              copiedToLocalCount++;
+            }
           }
         }
 
@@ -2233,21 +2236,86 @@ export default function HomePage() {
     scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
   };
 
-  const handleToggleCompleted = (e: React.MouseEvent, item: LectureItem) => {
+  // 💡 강의 완료 토글 핸들러: 로컬 즉각 반영 + 구글 캘린더 즉시 백그라운드 단일 패치 동기화
+  const handleToggleCompleted = async (e: React.MouseEvent, item: LectureItem) => {
     e.stopPropagation();
-    handleUpdateLecture({ ...item, isCompleted: !item.isCompleted }, false);
+    const nextCompleted = !item.isCompleted;
+    const nowIso = new Date().toISOString();
+    const updated: LectureItem = {
+      ...item,
+      isCompleted: nextCompleted,
+      updatedAt: nowIso,
+    };
+    handleUpdateLecture(updated, false);
+
+    // 구글 캘린더 즉시 동기화 (기기간 실시간 동기화 보장)
+    if (
+      status === "authenticated" &&
+      (session as any)?.accessToken &&
+      updated.id &&
+      !updated.id.startsWith("new_") &&
+      !updated.id.startsWith("local_")
+    ) {
+      try {
+        const patchRes = await fetch("/api/calendar/events", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ item: updated }),
+        });
+        const patchData = await patchRes.json();
+        if (patchData.success && patchData.item) {
+          const syncedItem = { ...updated, updatedAt: patchData.item.updatedAt };
+          delete (syncedItem as any).pendingLocalSync;
+          setLectures((prev) => prev.map((it) => (it.id === syncedItem.id ? syncedItem : it)));
+          lecturesRef.current = lecturesRef.current.map((it) => (it.id === syncedItem.id ? syncedItem : it));
+          const localKey = `lecture_events_${currentYM}`;
+          localStorage.setItem(localKey, JSON.stringify(lecturesRef.current));
+        }
+      } catch (err) {
+        console.warn("[Google Sync] 강의완료 토글 즉시 동기화 오류 (유휴 동기화로 백업):", err);
+      }
+    }
   };
 
-  const handleTogglePaid = (e: React.MouseEvent, item: LectureItem) => {
+  // 💡 수납 완료 토글 핸들러: 로컬 즉각 반영 + 구글 캘린더 즉시 백그라운드 단일 패치 동기화
+  const handleTogglePaid = async (e: React.MouseEvent, item: LectureItem) => {
     e.stopPropagation();
     const nextIsPaid = !item.isPaid;
-    handleUpdateLecture(
-      {
-        ...item,
-        isPaid: nextIsPaid,
-      },
-      false
-    );
+    const nowIso = new Date().toISOString();
+    const updated: LectureItem = {
+      ...item,
+      isPaid: nextIsPaid,
+      updatedAt: nowIso,
+    };
+    handleUpdateLecture(updated, false);
+
+    // 구글 캘린더 즉시 동기화 (PC-스마트폰 기기간 즉시 수납 상태 동기화)
+    if (
+      status === "authenticated" &&
+      (session as any)?.accessToken &&
+      updated.id &&
+      !updated.id.startsWith("new_") &&
+      !updated.id.startsWith("local_")
+    ) {
+      try {
+        const patchRes = await fetch("/api/calendar/events", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ item: updated }),
+        });
+        const patchData = await patchRes.json();
+        if (patchData.success && patchData.item) {
+          const syncedItem = { ...updated, updatedAt: patchData.item.updatedAt };
+          delete (syncedItem as any).pendingLocalSync;
+          setLectures((prev) => prev.map((it) => (it.id === syncedItem.id ? syncedItem : it)));
+          lecturesRef.current = lecturesRef.current.map((it) => (it.id === syncedItem.id ? syncedItem : it));
+          const localKey = `lecture_events_${currentYM}`;
+          localStorage.setItem(localKey, JSON.stringify(lecturesRef.current));
+        }
+      } catch (err) {
+        console.warn("[Google Sync] 수납완료 토글 즉시 동기화 오류 (유휴 동기화로 백업):", err);
+      }
+    }
   };
 
   const handleBatchImport = async (rawItems: Partial<LectureItem>[]) => {
@@ -3224,7 +3292,36 @@ export default function HomePage() {
           setIsDetailModalOpen(false);
           setSelectedLecture(null);
         }}
-        onSave={handleUpdateLecture}
+        onSave={async (updated, syncTravel) => {
+          await handleUpdateLecture(updated, syncTravel);
+          // 모달 저장 후 구글 캘린더 즉시 패치 전송 (PC <-> 모바일 실시간 동기화)
+          if (
+            status === "authenticated" &&
+            (session as any)?.accessToken &&
+            updated.id &&
+            !updated.id.startsWith("new_") &&
+            !updated.id.startsWith("local_")
+          ) {
+            try {
+              const patchRes = await fetch("/api/calendar/events", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ item: updated }),
+              });
+              const patchData = await patchRes.json();
+              if (patchData.success && patchData.item) {
+                const syncedItem = { ...updated, updatedAt: patchData.item.updatedAt };
+                delete (syncedItem as any).pendingLocalSync;
+                setLectures((prev) => prev.map((it) => (it.id === syncedItem.id ? syncedItem : it)));
+                lecturesRef.current = lecturesRef.current.map((it) => (it.id === syncedItem.id ? syncedItem : it));
+                const localKey = `lecture_events_${currentYM}`;
+                localStorage.setItem(localKey, JSON.stringify(lecturesRef.current));
+              }
+            } catch (err) {
+              console.warn("[Google Sync] 모달 저장 즉시 패치 오류 (유휴 동기화로 백업):", err);
+            }
+          }
+        }}
         onDelete={handleDeleteLecture}
         originAddress={originAddress}
         allLectures={lectures}

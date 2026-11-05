@@ -217,7 +217,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                         {item.isLecture ? (
                           item.isPaid ? (
                             <div
-                              className="hidden sm:inline-flex p-0.5 rounded shrink-0 shadow-2xs mr-0.5"
+                              className="inline-flex p-0.5 rounded shrink-0 shadow-2xs mr-0.5"
                               style={{ backgroundColor: "#10b981", boxShadow: "0 0 0 1px rgba(255,255,255,0.4)" }}
                               title="수납 완료: 선명한 초록 배경 뱃지 + 흰색 모자"
                             >
