@@ -2728,13 +2728,14 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                           </>
                         ) : (
                           <>
-                            <div className="flex items-start gap-0.5 mb-0.5 min-w-0">
+                            {/* 스마트폰에서는 모자 아이콘이 1줄에 먼저 나오고 줄바꿈 후 일정 제목이 한 줄에 4글자까지 표시되도록 세로(flex-col) 배치, PC(sm 이상)에서는 가로(sm:flex-row) 배치 */}
+                            <div className="flex flex-col sm:flex-row items-start gap-0.5 mb-0.5 min-w-0">
                               {item.isLecture ? (() => {
                                 // 1. 수납 완료 상태: 선명한 초록 배경 뱃지 + 흰색 모자
                                 if (item.isPaid) {
                                   return (
                                     <div
-                                      className="p-0.5 rounded mt-0.5 shrink-0 shadow-xs"
+                                      className="p-0.5 rounded sm:mt-0.5 shrink-0 shadow-xs"
                                       style={{ backgroundColor: "#10b981", boxShadow: "0 0 0 1px rgba(255,255,255,0.4)" }}
                                       title="수납 완료: 선명한 초록 배경 뱃지 + 흰색 모자"
                                     >
@@ -2746,7 +2747,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                                 // 2. 기본 미수납 상태: 반투명 어두운 배경 + 흰색 모자
                                 return (
                                   <div
-                                    className="p-0.5 rounded mt-0.5 shrink-0"
+                                    className="p-0.5 rounded sm:mt-0.5 shrink-0"
                                     style={{ backgroundColor: "rgba(0,0,0,0.2)" }}
                                     title="강의 일정 (미수납)"
                                   >
@@ -2755,7 +2756,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                                 );
                               })() : null}
                               <span
-                                className={`font-normal whitespace-pre-line break-words [word-break:break-word] leading-[1.16] min-w-0 ${
+                                className={`w-full sm:w-auto sm:flex-1 font-normal whitespace-pre-line break-all sm:break-words [word-break:break-all] sm:[word-break:break-word] leading-[1.16] min-w-0 ${
                                   isMultiColumn
                                     ? "text-[9px] sm:text-[10px] tracking-tighter"
                                     : "text-[9.5px] sm:text-xs tracking-tight"

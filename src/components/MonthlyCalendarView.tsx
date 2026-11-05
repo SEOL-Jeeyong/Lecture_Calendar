@@ -213,28 +213,29 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                       title={`${item.summary}${startTimeStr ? ` (${startTimeStr})` : ""}`}
                       className="px-1 sm:px-1.5 py-0.5 sm:py-1 rounded sm:rounded-md text-[10px] sm:text-[11px] leading-tight cursor-pointer shadow-2xs hover:brightness-105 transition-all select-none border font-normal"
                     >
-                      <div className="flex items-start gap-0.5 sm:gap-1 min-w-0">
+                      {/* 스마트폰에서는 모자 아이콘이 먼저 나오고 줄바꿈 후 일정 제목이 한 줄에 4글자까지 나오도록 세로(flex-col) 배치 */}
+                      <div className="flex flex-col sm:flex-row items-start gap-0.5 sm:gap-1 min-w-0">
                         {item.isLecture ? (
                           item.isPaid ? (
                             <div
-                              className="inline-flex p-0.5 rounded shrink-0 shadow-2xs mr-0.5"
+                              className="inline-flex p-0.5 rounded shrink-0 shadow-2xs sm:mr-0.5"
                               style={{ backgroundColor: "#10b981", boxShadow: "0 0 0 1px rgba(255,255,255,0.4)" }}
                               title="수납 완료: 선명한 초록 배경 뱃지 + 흰색 모자"
                             >
                               <GraduationCap className="w-2.5 h-2.5 shrink-0 text-white" />
                             </div>
                           ) : (
-                            <GraduationCap className="hidden sm:block w-3 h-3 shrink-0 mt-0.5 opacity-95" />
+                            <GraduationCap className="w-3 h-3 shrink-0 sm:mt-0.5 opacity-95" />
                           )
                         ) : null}
 
-                        <div className="min-w-0 flex-1">
+                        <div className="w-full sm:w-auto min-w-0 flex-1">
                           {item.isLecture && startTimeStr && (
                             <span className="hidden sm:inline font-normal opacity-90 mr-1">
                               {startTimeStr}
                             </span>
                           )}
-                          <span className="whitespace-pre-line break-all sm:break-words font-normal line-clamp-2 sm:line-clamp-none">
+                          <span className="whitespace-pre-line break-all sm:break-words [word-break:break-all] sm:[word-break:break-word] font-normal line-clamp-2 sm:line-clamp-none">
                             {item.summary || item.organization || "일정"}
                           </span>
                         </div>
