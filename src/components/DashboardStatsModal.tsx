@@ -73,6 +73,8 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
   const [activeTab, setActiveTab] = useState<TabType>("none");
   // 목록 내 검색어
   const [searchQuery, setSearchQuery] = useState("");
+  // 배경 오버레이 마우스다운 여부 (텍스트 드래그 후 외부 마우스업 시 의도치 않은 모달 닫힘 방지)
+  const [mouseDownTargetIsBackdrop, setMouseDownTargetIsBackdrop] = useState(false);
 
   // ESC 키 입력 시 모달 닫기
   useEffect(() => {
@@ -136,12 +138,24 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-2.5 sm:p-4 overflow-hidden overscroll-contain animate-in fade-in duration-150"
-      onClick={onClose}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          setMouseDownTargetIsBackdrop(true);
+        }
+      }}
+      onClick={(e) => {
+        if (mouseDownTargetIsBackdrop && e.target === e.currentTarget) {
+          onClose();
+        }
+        setMouseDownTargetIsBackdrop(false);
+      }}
+      // 월 이동 시 내용량에 따라 팝업창 상단 위치가 흔들리지 않도록 items-start로 상단 고정 및 반응형 상단 여백 설정
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 backdrop-blur-xs p-2.5 sm:p-4 pt-4 sm:pt-8 md:pt-12 pb-4 sm:pb-8 md:pb-12 overflow-hidden overscroll-contain animate-in fade-in duration-150"
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 max-w-3xl w-full p-4 sm:p-6 flex flex-col max-h-[90dvh] sm:max-h-[92vh] overflow-hidden animate-in zoom-in-95 duration-150"
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 max-w-3xl w-full p-4 sm:p-6 flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100vh-4rem)] md:max-h-[calc(100vh-6rem)] overflow-hidden animate-in zoom-in-95 duration-150"
       >
         {/* 모달 상단 헤더 */}
         <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 shrink-0">
