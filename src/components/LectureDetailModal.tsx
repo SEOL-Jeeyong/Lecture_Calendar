@@ -1836,10 +1836,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className={`h-8 border rounded-md bg-white flex items-center justify-between px-1.5 sm:px-2 shrink-0 relative transition-all shadow-sm ${
+                      className={`h-8 border rounded-md bg-white flex items-center justify-between px-1.5 shrink-0 relative transition-all shadow-sm ${
                         formData.paidDate
-                          ? "w-28 border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-500"
-                          : "w-20 sm:w-22 border-slate-300 hover:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500"
+                          ? "w-[136px] border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-500"
+                          : "w-20 border-slate-300 hover:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500"
                       }`}
                     >
                       {/* 실제 날짜 선택을 위한 숨겨진 네이티브 date input */}
@@ -1881,7 +1881,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                           <span
                             onClick={handleOpenPaidDatePicker}
                             title="클릭하여 날짜 변경"
-                            className="text-xs font-bold text-slate-800 hover:text-emerald-600 cursor-pointer tracking-tight truncate select-none"
+                            className="text-xs font-bold text-slate-800 hover:text-emerald-600 cursor-pointer tracking-tight whitespace-nowrap select-none"
                           >
                             {formData.paidDate}
                           </span>
@@ -1910,7 +1910,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     </div>
                   </div>
 
-                  {/* 강사료 입력창 (오버플로우 방지를 위해 w-24 sm:w-28로 최적화) */}
+                  {/* 강사료 입력창 (100만원 이하 금액에 맞춰 w-[86px]로 컴팩트하게 조정하여 입금일 표시 영역 확보) */}
                   <div className="flex items-center space-x-1 sm:space-x-1.5 shrink-0">
                     <label
                       className={`flex items-center space-x-1 font-bold text-xs shrink-0 ${
@@ -1926,7 +1926,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     </label>
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="w-24 sm:w-28 h-8 px-2 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
+                      className="w-[86px] h-8 px-1.5 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
                     >
                       <input
                         type="text"
@@ -1937,7 +1937,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                           handleChange("fee", rawDigits ? parseInt(rawDigits, 10) : 0);
                         }}
                         placeholder="0"
-                        className="w-full h-full bg-transparent border-0 p-0 text-xs font-bold text-slate-800 focus:outline-none min-w-0"
+                        className="w-full h-full bg-transparent border-0 p-0 text-xs font-bold text-slate-800 text-right focus:outline-none min-w-0"
                       />
                       <span className="ml-1 text-xs font-semibold text-slate-400 shrink-0 select-none">
                         원
