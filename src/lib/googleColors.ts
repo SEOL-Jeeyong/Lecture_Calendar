@@ -70,6 +70,26 @@ function blendHexWithWhite(hex: string, colorRatio: number = 0.48): string {
 }
 
 /**
+ * HEX 색상(#RRGGBB)을 지정 비율만큼 진하게(어둡게) 변환하여 배지 경계선(border) 색상 생성
+ * - 동일 색상의 일정이 연속해서 나올 때도 테두리가 뚜렷하게 구분되도록 배경색 대비 약 25~28% 진한 톤 적용
+ */
+function darkenHex(hex: string, factor: number = 0.72): string {
+  const clean = hex.replace("#", "").trim();
+  if (clean.length !== 6) return hex;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (isNaN(r) || isNaN(g) || isNaN(b)) return hex;
+
+  const darken = (channel: number) =>
+    Math.max(0, Math.min(255, Math.round(channel * factor)))
+      .toString(16)
+      .padStart(2, "0");
+
+  return `#${darken(r)}${darken(g)}${darken(b)}`;
+}
+
+/**
  * 구글 캘린더의 실제 색상을 100% 그대로 복원하여 반환
  * - 1순위: 구글 캘린더에 지정된 고유 색상(colorId: 1~11, teal)이 있는 경우 -> 100% 구글 원본 색상 그대로 반영!
  * - 2순위: 시스템 자동생성 출발/이동 안내 블록이고 색상 미지정인 경우 -> 회색 칼럼 (#616161)
@@ -93,7 +113,7 @@ export function resolveEventColors(
     const gc = GOOGLE_CALENDAR_COLORS[item.googleColorId];
     base = {
       bg: gc.bg,
-      border: gc.bg,
+      border: darkenHex(gc.bg, 0.72),
       text: gc.text,
       badge: item.isTravelItem ? "출발/이동" : item.isLecture ? "강의" : "일정",
     };
@@ -101,7 +121,7 @@ export function resolveEventColors(
     // 2. 시스템 자동생성 출발/이동 안내 블록이고 고유 색상이 없는 경우 -> 회색 칼럼
     base = {
       bg: "#616161",
-      border: "#4b5563",
+      border: "#424242",
       text: "#ffffff",
       badge: "출발/이동",
     };
@@ -109,7 +129,7 @@ export function resolveEventColors(
     // 3. 색상 미지정(기본색 선택) 시 -> 팔레트 첫 번째 '캘린더 기본색 (파랑)'(#4b8ffe) 100% 일치 적용
     base = {
       bg: DEFAULT_GOOGLE_COLOR.bg,
-      border: DEFAULT_GOOGLE_COLOR.bg,
+      border: darkenHex(DEFAULT_GOOGLE_COLOR.bg, 0.72),
       text: DEFAULT_GOOGLE_COLOR.text,
       badge: item.isLecture ? "강의" : "일정",
     };
@@ -119,9 +139,10 @@ export function resolveEventColors(
     return base;
   }
 
+  const fadedBg = blendHexWithWhite(base.bg, 0.48);
   return {
-    bg: blendHexWithWhite(base.bg, 0.48),
-    border: blendHexWithWhite(base.border, 0.52),
+    bg: fadedBg,
+    border: darkenHex(fadedBg, 0.75),
     text: base.text === "#ffffff" ? "#ffffff" : blendHexWithWhite(base.text, 0.55),
     badge: base.badge,
   };

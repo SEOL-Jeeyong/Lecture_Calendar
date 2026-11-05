@@ -168,6 +168,20 @@ function layoutDayEvents(
     }
   }
 
+  // 같은 열(colIndex)에서 연속된 일정이 있을 때 앞 일정의 최소 높이(minHeight) 보정으로 인해 뒤 일정의 상단 테두리를 침범하지 않도록 높이 클램핑
+  for (let i = 0; i < positioned.length; i++) {
+    const curr = positioned[i];
+    for (let j = i + 1; j < positioned.length; j++) {
+      const next = positioned[j];
+      if (next.colIndex === curr.colIndex && next.top > curr.top) {
+        if (curr.top + curr.height > next.top) {
+          curr.height = Math.max(18, next.top - curr.top);
+        }
+        break;
+      }
+    }
+  }
+
   return positioned;
 }
 
@@ -2315,9 +2329,10 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                         gridRow: pos.track + 1,
                         backgroundColor: colors.bg,
                         color: colors.text,
+                        borderColor: colors.border,
                       }}
                       title={`${ev.summary || "종일 일정"}\n기간: ${formatDateTimeRange(ev.startDateTime, ev.endDateTime)}\n(좌클릭: 상세 수정 / 우클릭: 강의 ON·OFF 전환)`}
-                      className={`z-10 mx-0.5 my-0.5 px-1.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-medium cursor-pointer shadow-2xs hover:brightness-105 transition-all flex items-center justify-between min-w-0 select-none ${
+                      className={`z-10 mx-0.5 my-0.5 px-1.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-medium cursor-pointer shadow-2xs hover:brightness-105 transition-all flex items-center justify-between min-w-0 select-none border ${
                         pos.isStartInWeek && pos.isEndInWeek
                           ? "rounded-[2px]"
                           : pos.isStartInWeek
