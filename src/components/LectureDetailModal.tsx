@@ -578,7 +578,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       const existingStructured = parseStructuredLectureSections(initialRawDescription);
       const wasMissingStructuredOrg =
         !rawOrg || (existingStructured?.isStructured && !existingStructured.organization);
+      // 사용자가 수동으로 강의 여부를 직접 지정하지 않은 경우(!item.manualLectureOverride)에만 자동 복원 적용
       const isRecoveredSchoolOrg =
+        !item.manualLectureOverride &&
         wasMissingStructuredOrg &&
         Boolean(validOrg) &&
         evaluatedModalIsLec &&

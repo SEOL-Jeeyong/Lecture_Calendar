@@ -618,10 +618,12 @@ export default function HomePage() {
 
         // 💡 이미 등록된 일정도 최신 분류 기준 및 기관명 정제를 소급 적용:
         // 명백한 비강의 제외 대상(사후 사진정리/개발/루틴 등)이면 무조건 비강의(false)로 정정하고,
+        // 사용자가 수동으로 강의 여부를 지정하지 않은 경우(!it.manualLectureOverride)에 한해,
         // 과거 약칭 파싱 누락(예: '상촌중S' 등)으로 1. 기관명이 비어 있던 일정이 유효 기관명으로 복구된 경우 강의ON으로 자동 복원!
         const wasMissingStructuredOrg =
           !rawOrg || (structuredDesc?.isStructured && !structuredDesc.organization);
         const isRecoveredSchoolOrg =
+          !it.manualLectureOverride &&
           wasMissingStructuredOrg &&
           Boolean(finalOrganization) &&
           evaluatedIsLec &&
@@ -1146,7 +1148,10 @@ export default function HomePage() {
 
           // 공통 필드 병합 기준: 현재 기기에서 수정한 변경사항(isPendingLocalSync)이 없다면 원격 구글 캘린더(클라우드)의 최신 상태를 최우선 반영!
           const recoveredByGoogle =
-            !localItem.organization && Boolean(googleItem.organization) && Boolean(googleItem.isLecture);
+            !localItem.manualLectureOverride &&
+            !localItem.organization &&
+            Boolean(googleItem.organization) &&
+            Boolean(googleItem.isLecture);
 
           const resolvedFee = isPendingLocalSync
             ? (typeof localItem.fee === "number" && localItem.fee > 0 ? localItem.fee : (googleItem.fee || 0))

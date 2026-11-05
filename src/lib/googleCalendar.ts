@@ -243,12 +243,14 @@ export function mapEventToLectureItem(event: any): LectureItem {
 
       // 이미 등록된 일정도 최신 분류 기준 및 기관명 검증을 소급 적용:
       // 수동 고정(manualLectureOverride)이더라도 명백한 비강의 제외 대상(사후 사진정리 등)이면 비강의로 전환하며,
+      // 사용자가 수동으로 강의 여부를 직접 지정하지 않은 경우(!parsed.manualLectureOverride)에 한해,
       // 과거 약칭 파싱 누락(예: '상촌중S' 등)으로 인해 1. 기관명이 비어 있던 일정이 유효 기관명으로 복구된 경우 강의ON으로 자동 복원
       const wasMissingStructuredOrg =
         !savedOrgRaw ||
         (structuredFromGoogle?.isStructured && !structuredFromGoogle.organization) ||
         (structuredFromSaved?.isStructured && !structuredFromSaved.organization);
       const isRecoveredSchoolOrg =
+        !parsed.manualLectureOverride &&
         wasMissingStructuredOrg &&
         Boolean(effectiveOrg) &&
         evaluatedIsLecture &&
