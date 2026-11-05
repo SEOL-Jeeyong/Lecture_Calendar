@@ -160,6 +160,12 @@ export async function enhanceLecturesWithAi(
       return item;
     }
 
+    // 💡 사용자가 수동으로 강의 여부를 직접 고정한 일정(manualLectureOverride !== undefined)은
+    // AI 캐시나 AI 분석 결과로 절대 변경하지 않고 사용자 설정을 최우선 유지!
+    if (item.manualLectureOverride !== undefined) {
+      return item;
+    }
+
     const hash = createContentHash(item);
     const cached = cache[item.id];
 

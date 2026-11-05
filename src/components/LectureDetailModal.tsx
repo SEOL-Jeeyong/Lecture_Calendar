@@ -591,13 +591,13 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         : item.manualLectureOverride !== undefined
           ? Boolean(item.manualLectureOverride)
           : undefined;
-      const resolvedModalIsLec = isExcluded
-        ? false
-        : effectiveModalManualOverride !== undefined
-          ? Boolean(item.isLecture)
-          : !eligibleColor
-            ? false
-            : evaluatedModalIsLec;
+      // 수동 지정(manualLectureOverride)이 있는 경우 사용자의 의도를 최우선으로 반영하고,
+      // 수동 지정이 없는 경우에만 비강의 제외 키워드(isExcluded) 및 색상 기준(eligibleColor)을 적용
+      const resolvedModalIsLec = effectiveModalManualOverride !== undefined
+        ? Boolean(item.isLecture)
+        : isExcluded || !eligibleColor
+          ? false
+          : evaluatedModalIsLec;
       const finalVisitLoc =
         (existingStructured?.isStructured ? existingStructured.visitLocation : "") ||
         item.visitLocation ||

@@ -261,11 +261,13 @@ export function mapEventToLectureItem(event: any): LectureItem {
         : parsed.manualLectureOverride !== undefined
           ? Boolean(parsed.manualLectureOverride)
           : undefined;
-      const resolvedIsLecture = isTravel || isExcludedRoutineOrDev
+      // 이동/출발 일정(🚗)은 비강의 유지. 그 외에는 사용자의 수동 지정(manualLectureOverride)을 최우선으로 반영하고,
+      // 수동 지정이 없는 경우에만 비강의 제외 키워드(isExcludedRoutineOrDev) 및 색상 기준(eligibleColor)을 적용
+      const resolvedIsLecture = isTravel
         ? false
         : effectiveManualOverride !== undefined
           ? Boolean(parsed.isLecture)
-          : !eligibleColor
+          : isExcludedRoutineOrDev || !eligibleColor
             ? false
             : evaluatedIsLecture;
 

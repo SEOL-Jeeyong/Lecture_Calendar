@@ -634,11 +634,13 @@ export default function HomePage() {
           : it.manualLectureOverride !== undefined
             ? Boolean(it.manualLectureOverride)
             : undefined;
-        const resolvedIsLecture = isActualTravel || isExcluded
+        // 이동/출발 일정(🚗)은 비강의 유지. 그 외에는 사용자의 수동 지정(manualLectureOverride)을 최우선으로 반영하고,
+        // 수동 지정이 없는 경우에만 비강의 제외 키워드(isExcluded) 및 색상 기준(eligibleColor)을 적용
+        const resolvedIsLecture = isActualTravel
           ? false
           : effectiveManualOverride !== undefined
             ? Boolean(it.isLecture)
-            : !eligibleColor
+            : isExcluded || !eligibleColor
               ? false
               : evaluatedIsLec;
         const existingNotesOnly = structuredDesc?.isStructured
@@ -1176,18 +1178,27 @@ export default function HomePage() {
             copiedToGoogleCount++;
           } else {
             // 💡 2) 다른 기기 또는 구글 캘린더의 최신 데이터를 로컬로 반영 (스마트폰에서 열었을 때 PC에서 완료/수납한 상태가 100% 동기화됨)
+            // 수동 강의 설정(manualLectureOverride) 최상위 권한 보장:
+            // 클라우드나 로컬 중 사용자가 명시적으로 지정한 수동 설정이 있다면 이를 최우선 반영
+            const effectiveManualOverride = recoveredByGoogle
+              ? googleItem.manualLectureOverride
+              : googleItem.manualLectureOverride !== undefined
+                ? googleItem.manualLectureOverride
+                : localItem.manualLectureOverride;
+
+            const effectiveIsLecture = effectiveManualOverride !== undefined
+              ? (googleItem.manualLectureOverride !== undefined ? Boolean(googleItem.isLecture) : Boolean(localItem.isLecture))
+              : (hasScheduleDiff ? Boolean(googleItem.isLecture) : (googleItem.isLecture !== undefined ? Boolean(googleItem.isLecture) : Boolean(localItem.isLecture)));
+
             const mergedFromGoogle: LectureItem = {
               ...(hasScheduleDiff ? googleItem : { ...localItem, ...googleItem }),
+              isLecture: effectiveIsLecture,
+              manualLectureOverride: effectiveManualOverride,
               fee: resolvedFee,
               isCompleted: resolvedIsCompleted,
               isPaid: resolvedIsPaid,
               paidDate: resolvedPaidDate,
               colorPresetId: googleItem.colorPresetId || localItem.colorPresetId,
-              manualLectureOverride: recoveredByGoogle
-                ? googleItem.manualLectureOverride
-                : googleItem.manualLectureOverride !== undefined
-                  ? googleItem.manualLectureOverride
-                  : localItem.manualLectureOverride,
               updatedAt: googleItem.updatedAt || localItem.updatedAt,
             };
             mergedLecturesMap.set(localItem.id, mergedFromGoogle);
