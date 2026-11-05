@@ -149,13 +149,13 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
         }
         setMouseDownTargetIsBackdrop(false);
       }}
-      // 월 이동 시 내용량에 따라 팝업창 상단 위치가 흔들리지 않도록 items-start로 상단 고정 및 반응형 상단 여백 설정
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 backdrop-blur-xs p-2.5 sm:p-4 pt-4 sm:pt-8 md:pt-12 pb-4 sm:pb-8 md:pb-12 overflow-hidden overscroll-contain animate-in fade-in duration-150"
+      // 수납완료(소수 건수), 미수납, 총 예정 등 어떤 탭을 선택하거나 월을 이동하더라도 팝업창 상단 위치가 '위쪽'에 항상 고정되도록 설정
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 backdrop-blur-xs px-2.5 sm:px-4 pt-3 sm:pt-16 md:pt-20 lg:pt-28 pb-4 sm:pb-8 overflow-hidden overscroll-contain animate-in fade-in duration-150"
     >
       <div
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 max-w-3xl w-full p-4 sm:p-6 flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100vh-4rem)] md:max-h-[calc(100vh-6rem)] overflow-hidden animate-in zoom-in-95 duration-150"
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 max-w-3xl w-full p-4 sm:p-6 flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100vh-6rem)] md:max-h-[calc(100vh-7.5rem)] lg:max-h-[calc(100vh-9.5rem)] overflow-hidden animate-in zoom-in-95 duration-150"
       >
         {/* 모달 상단 헤더 */}
         <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 shrink-0">
@@ -420,8 +420,8 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
               </div>
             </div>
 
-              {/* 강의 목록 리스트 */}
-            <div className="space-y-2 mt-2.5 pr-0.5 sm:max-h-[42vh] sm:overflow-y-auto scrollbar-thin">
+              {/* 강의 목록 리스트 (1건 등 소수 항목일 때도 급격한 크기 축소 방지를 위해 최소 높이 min-h-[140px] 확보) */}
+            <div className="space-y-2 mt-2.5 pr-0.5 min-h-[140px] sm:max-h-[42vh] sm:overflow-y-auto scrollbar-thin">
               {filteredList.length === 0 ? (
                 <div className="text-center py-8 text-slate-500 text-xs">
                   {searchQuery ? (
