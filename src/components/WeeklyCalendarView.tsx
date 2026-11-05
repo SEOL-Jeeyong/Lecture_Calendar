@@ -255,81 +255,32 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     hourHeightRef.current = hourHeight;
   }, [hourHeight]);
 
-  // 원클릭 슬롯 선택(박스 표시) 및 재클릭 일정 생성 상태
+  // 원클릭 슬롯 선택(박스 표시) 및 드래그 시간 조절 상태
   const [selectedSlot, setSelectedSlot] = useState<{
     dayIndex: number;
-    hour: number;
+    startHourDecimal: number;
+    endHourDecimal: number;
     startIso: string;
     endIso: string;
     timeLabel: string;
+  } | null>(null);
+
+  // '+ 일정 생성' 박스 리사이즈(상/하 드래그) 추적 상태 ref
+  const slotResizeStateRef = useRef<{
+    dayIndex: number;
+    mode: "top" | "bottom" | "body";
+    startClientY: number;
+    initialStartDecimal: number;
+    initialEndDecimal: number;
+    currentStartDecimal: number;
+    currentEndDecimal: number;
+    activated: boolean;
   } | null>(null);
 
   // 주간 날짜 변경 시 선택된 슬롯 초기화
   useEffect(() => {
     setSelectedSlot(null);
   }, [currentDate]);
-
-  // '+ 일정 생성' 슬롯이 표시된 상태에서 일정표 외곽 클릭, Esc 키 입력, 또는 상하/좌우 스크롤·터치 이동 시 표시 해제
-  useEffect(() => {
-    if (!selectedSlot) return;
-
-    let startTouchPos: { x: number; y: number } | null = null;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setSelectedSlot(null);
-      }
-    };
-
-    const handlePointerDown = (e: PointerEvent | MouseEvent | TouchEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-      // '+ 일정 생성' 박스 또는 시간표 슬롯 셀 클릭 시에는 각 요소의 onClick 동작을 유지
-      if (
-        target.closest("[data-selected-slot-box]") ||
-        target.closest("[data-time-slot]")
-      ) {
-        return;
-      }
-      setSelectedSlot(null);
-    };
-
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length > 0) {
-        startTouchPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      }
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (startTouchPos && e.touches.length > 0) {
-        const dx = e.touches[0].clientX - startTouchPos.x;
-        const dy = e.touches[0].clientY - startTouchPos.y;
-        if (Math.hypot(dx, dy) > 6) {
-          setSelectedSlot(null);
-        }
-      } else {
-        setSelectedSlot(null);
-      }
-    };
-
-    const handleScrollAny = () => {
-      setSelectedSlot(null);
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    window.addEventListener("touchstart", handleTouchStart, { passive: true, capture: true });
-    window.addEventListener("touchmove", handleTouchMove, { passive: true, capture: true });
-    window.addEventListener("scroll", handleScrollAny, { passive: true, capture: true });
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      window.removeEventListener("touchstart", handleTouchStart, true);
-      window.removeEventListener("touchmove", handleTouchMove, true);
-      window.removeEventListener("scroll", handleScrollAny, true);
-    };
-  }, [selectedSlot]);
 
   // 우클릭 강의 ON/OFF 및 드래그 이동 안내 토스트
   const [actionNotice, setActionNotice] = useState<string>("");
@@ -713,13 +664,176 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     setSelectedSlot(null);
   }, [weekStart]);
 
+  // '+ 일정 생성' 슬롯이 표시된 상태에서 키보드 방향키 조절(10분 단위), Enter 생성, Esc 취소, 외곽 클릭/스크롤 해제
+  useEffect(() => {
+    if (!selectedSlot) return;
+
+    let startTouchPos: { x: number; y: number } | null = null;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // 텍스트 입력창 등에 포커스가 있을 때는 단축키 무시
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      // Esc 키: 슬롯 선택 취소
+      if (e.key === "Escape") {
+        setSelectedSlot(null);
+        return;
+      }
+
+      // Enter 키: 현재 설정된 시간으로 세부항목 입력 팝업창 오픈
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const { startIso, endIso } = selectedSlot;
+        setSelectedSlot(null);
+        onCreateLectureAtSlot?.(startIso, endIso);
+        return;
+      }
+
+      // 키보드 위/아래 방향키: 10분 단위로 시간 설정 조절
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const targetDay = weekDays[selectedSlot.dayIndex];
+        if (!targetDay) return;
+
+        let startMins = Math.round(selectedSlot.startHourDecimal * 60);
+        let endMins = Math.round(selectedSlot.endHourDecimal * 60);
+
+        if (e.shiftKey) {
+          // Shift + 방향키: 시작 시간 10분 단위 조절
+          if (e.key === "ArrowUp") {
+            // 시작 시간을 10분 앞당겨 시간 늘리기
+            startMins = Math.max(collapseDawn ? 6 * 60 : 0, startMins - 10);
+          } else {
+            // 시작 시간을 10분 늦춰 시간 줄이기 (최소 10분 간격 유지)
+            startMins = Math.min(endMins - 10, startMins + 10);
+          }
+        } else {
+          // 기본 방향키:
+          // 아래 방향키(ArrowDown): 10분 단위로 종료 시간 늘리기 (+10분)
+          // 위 방향키(ArrowUp): 10분 단위로 종료 시간 줄이기 (-10분, 최소 10분 간격 유지)
+          if (e.key === "ArrowDown") {
+            endMins = Math.min(24 * 60, endMins + 10);
+          } else {
+            endMins = Math.max(startMins + 10, endMins - 10);
+          }
+        }
+
+        const newStartDecimal = startMins / 60;
+        const newEndDecimal = endMins / 60;
+
+        const startH = Math.floor(startMins / 60);
+        const startM = startMins % 60;
+        const endH = Math.floor(endMins / 60);
+        const endM = endMins % 60;
+
+        const slotStart = new Date(
+          targetDay.getFullYear(),
+          targetDay.getMonth(),
+          targetDay.getDate(),
+          startH,
+          startM,
+          0,
+          0
+        );
+        const slotEnd = new Date(
+          targetDay.getFullYear(),
+          targetDay.getMonth(),
+          targetDay.getDate(),
+          endH,
+          endM,
+          0,
+          0
+        );
+
+        const startStr = `${String(startH).padStart(2, "0")}:${String(startM).padStart(2, "0")}`;
+        const endStr = `${String(endH).padStart(2, "0")}:${String(endM).padStart(2, "0")}`;
+
+        setSelectedSlot({
+          dayIndex: selectedSlot.dayIndex,
+          startHourDecimal: newStartDecimal,
+          endHourDecimal: newEndDecimal,
+          startIso: slotStart.toISOString(),
+          endIso: slotEnd.toISOString(),
+          timeLabel: `${startStr}~${endStr}`,
+        });
+      }
+    };
+
+    const handlePointerDown = (e: PointerEvent | MouseEvent | TouchEvent) => {
+      // 드래그 조절 중에는 외곽 클릭 해제 방지
+      if (slotResizeStateRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // '+ 일정 생성' 박스 또는 시간표 슬롯 셀 클릭 시에는 각 요소의 onClick 동작을 유지
+      if (
+        target.closest("[data-selected-slot-box]") ||
+        target.closest("[data-time-slot]")
+      ) {
+        return;
+      }
+      setSelectedSlot(null);
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (slotResizeStateRef.current) return;
+      if (e.touches.length > 0) {
+        startTouchPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (slotResizeStateRef.current) return;
+      if (startTouchPos && e.touches.length > 0) {
+        const dx = e.touches[0].clientX - startTouchPos.x;
+        const dy = e.touches[0].clientY - startTouchPos.y;
+        if (Math.hypot(dx, dy) > 6) {
+          setSelectedSlot(null);
+        }
+      } else {
+        setSelectedSlot(null);
+      }
+    };
+
+    const handleScrollAny = () => {
+      if (slotResizeStateRef.current?.activated) return;
+      setSelectedSlot(null);
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    window.addEventListener("touchstart", handleTouchStart, { passive: true, capture: true });
+    window.addEventListener("touchmove", handleTouchMove, { passive: true, capture: true });
+    window.addEventListener("scroll", handleScrollAny, { passive: true, capture: true });
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      window.removeEventListener("touchstart", handleTouchStart, true);
+      window.removeEventListener("touchmove", handleTouchMove, true);
+      window.removeEventListener("scroll", handleScrollAny, true);
+    };
+  }, [selectedSlot, weekDays, collapseDawn, onCreateLectureAtSlot]);
+
   // 📱 스마트폰 한 손가락 좌우 스와이프로 이전 주 / 다음 주 넘기기 지원
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
 
     const onTouchStartSwipe = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || pinchStateRef.current || dragStateRef.current?.activated) {
+      if (
+        e.touches.length !== 1 ||
+        pinchStateRef.current ||
+        dragStateRef.current?.activated ||
+        slotResizeStateRef.current
+      ) {
         swipeStateRef.current = null;
         return;
       }
@@ -740,7 +854,12 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     };
 
     const onTouchMoveSwipe = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || pinchStateRef.current || dragStateRef.current?.activated) {
+      if (
+        e.touches.length !== 1 ||
+        pinchStateRef.current ||
+        dragStateRef.current?.activated ||
+        slotResizeStateRef.current
+      ) {
         swipeStateRef.current = null;
         return;
       }
@@ -753,8 +872,10 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         const dy = t.clientY - st.startY;
         // 상하/좌우로 일정표를 이동(드래그/스크롤)하면 '+ 일정 생성' 슬롯 표시를 즉시 숨기고 터치 종료 시 슬롯 클릭 오작동 방지
         if (Math.hypot(dx, dy) > 8) {
-          suppressClickRef.current = true;
-          setSelectedSlot(null);
+          if (!slotResizeStateRef.current) {
+            suppressClickRef.current = true;
+            setSelectedSlot(null);
+          }
         }
         // 가로 스와이프 방향이 우세할 때 브라우저 기본 세로 스크롤 가로채기(touchcancel)를 방지
         if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
@@ -973,6 +1094,102 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   // 마우스/터치 드래그 이동 및 상/하단 시간 길이 조정 글로벌 이벤트 처리
   useEffect(() => {
     const handleWindowMouseMove = (e: MouseEvent) => {
+      // 1. '+ 일정 생성' 박스 리사이즈(시간 늘리기/줄이기) 처리
+      const srs = slotResizeStateRef.current;
+      if (srs) {
+        const distY = e.clientY - srs.startClientY;
+        if (!srs.activated && Math.abs(distY) >= 3) {
+          srs.activated = true;
+          document.body.style.cursor = "ns-resize";
+        }
+        if (srs.activated) {
+          const gridEl = timetableGridRef.current;
+          if (gridEl) {
+            const dayColEls = gridEl.querySelectorAll<HTMLElement>("[data-day-col]");
+            const targetColEl = dayColEls[srs.dayIndex];
+            if (targetColEl) {
+              const colRect = targetColEl.getBoundingClientRect();
+              const headerOffset = collapseDawn ? 28 : 0;
+              const currentH = hourHeightRef.current;
+              const relY = e.clientY - colRect.top - headerOffset;
+              const rawHours = (collapseDawn ? 6 : 0) + relY / currentH;
+              // 10분 단위 정밀 스냅 (10분 = 1/6시간)
+              const totalRawMins = Math.round((rawHours * 60) / 10) * 10;
+              const minAllowedMins = collapseDawn ? 6 * 60 : 0;
+              const maxAllowedMins = 24 * 60;
+              const clampedMins = Math.max(minAllowedMins, Math.min(maxAllowedMins, totalRawMins));
+              const snappedDecimal = clampedMins / 60;
+
+              let newStartDecimal = srs.currentStartDecimal;
+              let newEndDecimal = srs.currentEndDecimal;
+              const minDurationDecimal = 10 / 60; // 최소 10분 보장
+
+              if (srs.mode === "top") {
+                // 상단 리사이즈: 시작 시간 조절 (최소 10분 보장, 종료 시간 - 10분 이하)
+                const minStart = collapseDawn ? 6 : 0;
+                newStartDecimal = Math.max(minStart, Math.min(srs.initialEndDecimal - minDurationDecimal, snappedDecimal));
+                newEndDecimal = srs.initialEndDecimal;
+              } else {
+                // 하단(또는 박스 본체) 리사이즈: 종료 시간 조절 (최소 10분 보장, 시작 시간 + 10분 이상)
+                newStartDecimal = srs.initialStartDecimal;
+                newEndDecimal = Math.max(srs.initialStartDecimal + minDurationDecimal, Math.min(24, snappedDecimal));
+              }
+
+              if (
+                newStartDecimal !== srs.currentStartDecimal ||
+                newEndDecimal !== srs.currentEndDecimal
+              ) {
+                srs.currentStartDecimal = newStartDecimal;
+                srs.currentEndDecimal = newEndDecimal;
+
+                const targetDay = weekDays[srs.dayIndex];
+                if (targetDay) {
+                  const startTotalMins = Math.round(newStartDecimal * 60);
+                  const endTotalMins = Math.round(newEndDecimal * 60);
+                  const startH = Math.floor(startTotalMins / 60);
+                  const startM = startTotalMins % 60;
+                  const endH = Math.floor(endTotalMins / 60);
+                  const endM = endTotalMins % 60;
+
+                  const slotStart = new Date(
+                    targetDay.getFullYear(),
+                    targetDay.getMonth(),
+                    targetDay.getDate(),
+                    startH,
+                    startM,
+                    0,
+                    0
+                  );
+                  const slotEnd = new Date(
+                    targetDay.getFullYear(),
+                    targetDay.getMonth(),
+                    targetDay.getDate(),
+                    endH,
+                    endM,
+                    0,
+                    0
+                  );
+
+                  const startStr = `${String(startH).padStart(2, "0")}:${String(startM).padStart(2, "0")}`;
+                  const endStr = `${String(endH).padStart(2, "0")}:${String(endM).padStart(2, "0")}`;
+
+                  setSelectedSlot({
+                    dayIndex: srs.dayIndex,
+                    startHourDecimal: newStartDecimal,
+                    endHourDecimal: newEndDecimal,
+                    startIso: slotStart.toISOString(),
+                    endIso: slotEnd.toISOString(),
+                    timeLabel: `${startStr}~${endStr}`,
+                  });
+                }
+              }
+            }
+          }
+          return;
+        }
+      }
+
+      // 2. 기존 일정 이동/리사이즈 드래그 처리
       const ds = dragStateRef.current;
       if (!ds) return;
       const dist = Math.hypot(e.clientX - ds.startClientX, e.clientY - ds.startClientY);
@@ -1003,6 +1220,54 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     };
 
     const handleWindowMouseUp = () => {
+      // 1. '+ 일정 생성' 박스 리사이즈 완료(마우스 클릭 off) 처리 -> 조절된 시간으로 모달 팝업 오픈
+      const srs = slotResizeStateRef.current;
+      if (srs) {
+        slotResizeStateRef.current = null;
+        document.body.style.cursor = "";
+
+        if (srs.activated) {
+          suppressClickRef.current = true;
+          setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 150);
+
+          const targetDay = weekDays[srs.dayIndex];
+          if (targetDay) {
+            const startTotalMins = Math.round(srs.currentStartDecimal * 60);
+            const endTotalMins = Math.round(srs.currentEndDecimal * 60);
+            const startH = Math.floor(startTotalMins / 60);
+            const startM = startTotalMins % 60;
+            const endH = Math.floor(endTotalMins / 60);
+            const endM = endTotalMins % 60;
+
+            const slotStart = new Date(
+              targetDay.getFullYear(),
+              targetDay.getMonth(),
+              targetDay.getDate(),
+              startH,
+              startM,
+              0,
+              0
+            );
+            const slotEnd = new Date(
+              targetDay.getFullYear(),
+              targetDay.getMonth(),
+              targetDay.getDate(),
+              endH,
+              endM,
+              0,
+              0
+            );
+
+            setSelectedSlot(null);
+            onCreateLectureAtSlot?.(slotStart.toISOString(), slotEnd.toISOString());
+          }
+          return;
+        }
+      }
+
+      // 2. 기존 일정 이동/리사이즈 완료 처리
       const ds = dragStateRef.current;
       if (!ds) return;
       dragStateRef.current = null;
@@ -1035,6 +1300,100 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     };
 
     const handleWindowTouchMove = (e: TouchEvent) => {
+      // 1. '+ 일정 생성' 박스 터치 리사이즈 처리
+      const srs = slotResizeStateRef.current;
+      if (srs && e.touches.length === 1) {
+        const t = e.touches[0];
+        const distY = t.clientY - srs.startClientY;
+        if (!srs.activated && Math.abs(distY) >= 4) {
+          srs.activated = true;
+        }
+        if (srs.activated) {
+          if (e.cancelable) e.preventDefault();
+          const gridEl = timetableGridRef.current;
+          if (gridEl) {
+            const dayColEls = gridEl.querySelectorAll<HTMLElement>("[data-day-col]");
+            const targetColEl = dayColEls[srs.dayIndex];
+            if (targetColEl) {
+              const colRect = targetColEl.getBoundingClientRect();
+              const headerOffset = collapseDawn ? 28 : 0;
+              const currentH = hourHeightRef.current;
+              const relY = t.clientY - colRect.top - headerOffset;
+              const rawHours = (collapseDawn ? 6 : 0) + relY / currentH;
+              // 10분 단위 정밀 스냅 (10분 = 1/6시간)
+              const totalRawMins = Math.round((rawHours * 60) / 10) * 10;
+              const minAllowedMins = collapseDawn ? 6 * 60 : 0;
+              const maxAllowedMins = 24 * 60;
+              const clampedMins = Math.max(minAllowedMins, Math.min(maxAllowedMins, totalRawMins));
+              const snappedDecimal = clampedMins / 60;
+
+              let newStartDecimal = srs.currentStartDecimal;
+              let newEndDecimal = srs.currentEndDecimal;
+              const minDurationDecimal = 10 / 60; // 최소 10분 보장
+
+              if (srs.mode === "top") {
+                const minStart = collapseDawn ? 6 : 0;
+                newStartDecimal = Math.max(minStart, Math.min(srs.initialEndDecimal - minDurationDecimal, snappedDecimal));
+                newEndDecimal = srs.initialEndDecimal;
+              } else {
+                newStartDecimal = srs.initialStartDecimal;
+                newEndDecimal = Math.max(srs.initialStartDecimal + minDurationDecimal, Math.min(24, snappedDecimal));
+              }
+
+              if (
+                newStartDecimal !== srs.currentStartDecimal ||
+                newEndDecimal !== srs.currentEndDecimal
+              ) {
+                srs.currentStartDecimal = newStartDecimal;
+                srs.currentEndDecimal = newEndDecimal;
+
+                const targetDay = weekDays[srs.dayIndex];
+                if (targetDay) {
+                  const startTotalMins = Math.round(newStartDecimal * 60);
+                  const endTotalMins = Math.round(newEndDecimal * 60);
+                  const startH = Math.floor(startTotalMins / 60);
+                  const startM = startTotalMins % 60;
+                  const endH = Math.floor(endTotalMins / 60);
+                  const endM = endTotalMins % 60;
+
+                  const slotStart = new Date(
+                    targetDay.getFullYear(),
+                    targetDay.getMonth(),
+                    targetDay.getDate(),
+                    startH,
+                    startM,
+                    0,
+                    0
+                  );
+                  const slotEnd = new Date(
+                    targetDay.getFullYear(),
+                    targetDay.getMonth(),
+                    targetDay.getDate(),
+                    endH,
+                    endM,
+                    0,
+                    0
+                  );
+
+                  const startStr = `${String(startH).padStart(2, "0")}:${String(startM).padStart(2, "0")}`;
+                  const endStr = `${String(endH).padStart(2, "0")}:${String(endM).padStart(2, "0")}`;
+
+                  setSelectedSlot({
+                    dayIndex: srs.dayIndex,
+                    startHourDecimal: newStartDecimal,
+                    endHourDecimal: newEndDecimal,
+                    startIso: slotStart.toISOString(),
+                    endIso: slotEnd.toISOString(),
+                    timeLabel: `${startStr}~${endStr}`,
+                  });
+                }
+              }
+            }
+          }
+          return;
+        }
+      }
+
       if (e.touches.length >= 2 || pinchStateRef.current) {
         if (longPressTimerRef.current) {
           clearTimeout(longPressTimerRef.current);
@@ -1078,6 +1437,53 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     };
 
     const handleWindowTouchEnd = () => {
+      // 1. '+ 일정 생성' 박스 터치 리사이즈 완료 처리
+      const srs = slotResizeStateRef.current;
+      if (srs) {
+        slotResizeStateRef.current = null;
+        document.body.style.cursor = "";
+
+        if (srs.activated) {
+          suppressClickRef.current = true;
+          setTimeout(() => {
+            suppressClickRef.current = false;
+          }, 200);
+
+          const targetDay = weekDays[srs.dayIndex];
+          if (targetDay) {
+            const startTotalMins = Math.round(srs.currentStartDecimal * 60);
+            const endTotalMins = Math.round(srs.currentEndDecimal * 60);
+            const startH = Math.floor(startTotalMins / 60);
+            const startM = startTotalMins % 60;
+            const endH = Math.floor(endTotalMins / 60);
+            const endM = endTotalMins % 60;
+
+            const slotStart = new Date(
+              targetDay.getFullYear(),
+              targetDay.getMonth(),
+              targetDay.getDate(),
+              startH,
+              startM,
+              0,
+              0
+            );
+            const slotEnd = new Date(
+              targetDay.getFullYear(),
+              targetDay.getMonth(),
+              targetDay.getDate(),
+              endH,
+              endM,
+              0,
+              0
+            );
+
+            setSelectedSlot(null);
+            onCreateLectureAtSlot?.(slotStart.toISOString(), slotEnd.toISOString());
+          }
+          return;
+        }
+      }
+
       if (longPressTimerRef.current) {
         clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
@@ -1126,7 +1532,101 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       window.removeEventListener("touchend", handleWindowTouchEnd);
       window.removeEventListener("touchcancel", handleWindowTouchEnd);
     };
-  }, [weekDays, collapseDawn, onMoveLecture]);
+  }, [weekDays, collapseDawn, onMoveLecture, onCreateLectureAtSlot]);
+
+  // '+ 일정 생성' 박스 마우스/터치 리사이즈 조작 시작
+  const handleSlotBoxMouseDown = (
+    e: React.MouseEvent<HTMLDivElement>,
+    mode: "top" | "bottom" | "body"
+  ) => {
+    if (e.button !== 0 || !selectedSlot) return;
+    e.stopPropagation();
+    slotResizeStateRef.current = {
+      dayIndex: selectedSlot.dayIndex,
+      mode,
+      startClientY: e.clientY,
+      initialStartDecimal: selectedSlot.startHourDecimal,
+      initialEndDecimal: selectedSlot.endHourDecimal,
+      currentStartDecimal: selectedSlot.startHourDecimal,
+      currentEndDecimal: selectedSlot.endHourDecimal,
+      activated: false,
+    };
+  };
+
+  const handleSlotBoxTouchStart = (
+    e: React.TouchEvent<HTMLDivElement>,
+    mode: "top" | "bottom" | "body"
+  ) => {
+    if (e.touches.length !== 1 || !selectedSlot) return;
+    e.stopPropagation();
+    const t = e.touches[0];
+    slotResizeStateRef.current = {
+      dayIndex: selectedSlot.dayIndex,
+      mode,
+      startClientY: t.clientY,
+      initialStartDecimal: selectedSlot.startHourDecimal,
+      initialEndDecimal: selectedSlot.endHourDecimal,
+      currentStartDecimal: selectedSlot.startHourDecimal,
+      currentEndDecimal: selectedSlot.endHourDecimal,
+      activated: false,
+    };
+  };
+
+  // 30분 단위 슬롯 클릭 핸들러 (00분: minute=0, 30분: minute=30)
+  const handleSlotClick = (
+    dayIndex: number,
+    day: Date,
+    hour: number,
+    minute: number
+  ) => {
+    if (
+      suppressClickRef.current ||
+      pinchStateRef.current ||
+      slotResizeStateRef.current?.activated ||
+      dragStateRef.current?.activated
+    )
+      return;
+
+    const startDecimal = hour + (minute === 30 ? 0.5 : 0);
+    // 기본 선택 길이는 1시간 (종료시간 = 시작시간 + 1시간, 최대 24시)
+    const endDecimal = Math.min(24, startDecimal + 1.0);
+
+    const startH = Math.floor(startDecimal);
+    const startM = Math.round((startDecimal - startH) * 60);
+    const endH = Math.floor(endDecimal);
+    const endM = Math.round((endDecimal - endH) * 60);
+
+    const slotStart = new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      startH,
+      startM,
+      0,
+      0
+    );
+    const slotEnd = new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      endH,
+      endM,
+      0,
+      0
+    );
+
+    const startStr = `${String(startH).padStart(2, "0")}:${String(startM).padStart(2, "0")}`;
+    const endStr = `${String(endH).padStart(2, "0")}:${String(endM).padStart(2, "0")}`;
+
+    setSelectedSlot({
+      dayIndex,
+      startHourDecimal: startDecimal,
+      endHourDecimal: endDecimal,
+      startIso: slotStart.toISOString(),
+      endIso: slotEnd.toISOString(),
+      timeLabel: `${startStr}~${endStr}`,
+    });
+  };
 
   const handleEventResizeMouseDown = (
     e: React.MouseEvent<HTMLDivElement>,
@@ -1954,90 +2454,140 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                     </div>
                   )}
                   {displayedHours.map((h) => {
-                    const isSlotSelected =
-                      selectedSlot?.dayIndex === dayIndex && selectedSlot?.hour === h;
+                    const isSub00Selected =
+                      selectedSlot?.dayIndex === dayIndex &&
+                      selectedSlot.startHourDecimal <= h &&
+                      selectedSlot.endHourDecimal > h;
+                    const isSub30Selected =
+                      selectedSlot?.dayIndex === dayIndex &&
+                      selectedSlot.startHourDecimal <= h + 0.5 &&
+                      selectedSlot.endHourDecimal > h + 0.5;
+
                     return (
                       <div
                         key={h}
                         data-time-slot="true"
-                        onClick={() => {
-                          if (suppressClickRef.current || pinchStateRef.current) return;
-                          const slotStart = new Date(
-                            day.getFullYear(),
-                            day.getMonth(),
-                            day.getDate(),
-                            h,
-                            0,
-                            0,
-                            0
-                          );
-                          const slotEnd = new Date(slotStart.getTime() + 60 * 60 * 1000);
-                          const startStr = `${String(h).padStart(2, "0")}:00`;
-                          const endStr = `${String(h + 1).padStart(2, "0")}:00`;
-                          setSelectedSlot({
-                            dayIndex,
-                            hour: h,
-                            startIso: slotStart.toISOString(),
-                            endIso: slotEnd.toISOString(),
-                            timeLabel: `${startStr}~${endStr}`,
-                          });
-                        }}
                         style={{ height: `${hourHeight}px` }}
-                        className={`border-b border-slate-200/80 relative cursor-pointer transition-colors ${
-                          isSlotSelected
-                            ? "bg-blue-100/70"
-                            : isCurrentToday
-                            ? "bg-blue-50/75 hover:bg-blue-100/60"
-                            : "hover:bg-slate-50/60"
+                        className={`border-b border-slate-200/80 relative flex flex-col ${
+                          isCurrentToday ? "bg-blue-50/75" : ""
                         }`}
                       >
+                        {/* 00분~30분 슬롯 (상반부) */}
                         <div
-                          className={`absolute top-1/2 left-0 right-0 border-b border-dashed pointer-events-none ${
+                          data-time-slot="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSlotClick(dayIndex, day, h, 0);
+                          }}
+                          className={`flex-1 relative cursor-pointer transition-colors border-b border-dashed ${
                             isCurrentToday ? "border-blue-200/60" : "border-slate-100"
+                          } ${
+                            isSub00Selected
+                              ? "bg-blue-100/70"
+                              : isCurrentToday
+                              ? "hover:bg-blue-100/60"
+                              : "hover:bg-slate-50/60"
+                          }`}
+                        />
+                        {/* 30분~60분 슬롯 (하반부) */}
+                        <div
+                          data-time-slot="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSlotClick(dayIndex, day, h, 30);
+                          }}
+                          className={`flex-1 relative cursor-pointer transition-colors ${
+                            isSub30Selected
+                              ? "bg-blue-100/70"
+                              : isCurrentToday
+                              ? "hover:bg-blue-100/60"
+                              : "hover:bg-slate-50/60"
                           }`}
                         />
                       </div>
                     );
                   })}
 
-                  {/* 원클릭으로 선택된 시간 슬롯 박스 표시 -> 원클릭 시 즉시 일정 생성 모달 오픈 */}
-                  {selectedSlot && selectedSlot.dayIndex === dayIndex && (
-                    <div
-                      data-selected-slot-box="true"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const { startIso, endIso } = selectedSlot;
-                        setSelectedSlot(null);
-                        onCreateLectureAtSlot?.(startIso, endIso);
-                      }}
-                      style={{
-                        top: `${
-                          (collapseDawn ? 28 : 0) +
-                          (collapseDawn
-                            ? Math.max(0, selectedSlot.hour - 6)
-                            : selectedSlot.hour) *
-                            hourHeight
-                        }px`,
-                        height: `${hourHeight}px`,
-                        left: "0.5px",
-                        width: "calc(100% - 1px)",
-                      }}
-                      title="클릭하여 이 시간대에 새 일정 생성"
-                      className="absolute z-20 rounded-[2px] sm:rounded-[3px] border-2 border-blue-600 bg-blue-500/15 hover:bg-blue-500/25 shadow-2xs flex flex-col items-center justify-center p-0.5 cursor-pointer select-none transition-all ring-1 ring-blue-400/30"
-                    >
-                      {/* 모바일 좁은 열에서도 글자가 1자씩 세로로 깨지지 않도록 2줄('일정' / '생성') 배치 및 + 아이콘 수직 중앙 정렬 */}
-                      <div className="flex items-center justify-center gap-0.5 text-[9.5px] sm:text-xs font-extrabold text-blue-700 bg-white/95 px-1 sm:px-1.5 py-0.5 rounded-[2px] shadow-2xs border border-blue-200 whitespace-nowrap">
-                        <Plus className="w-2.5 h-2.5 sm:w-3 sm:h-3 stroke-[2.5] shrink-0" />
-                        <span className="flex flex-col items-center leading-[1.15]">
-                          <span>일정</span>
-                          <span>생성</span>
-                        </span>
+                  {/* 원클릭으로 선택된 시간 슬롯 박스 표시 -> 상/하 드래그 시간 조절 또는 클릭 시 즉시 일정 생성 모달 오픈 */}
+                  {selectedSlot && selectedSlot.dayIndex === dayIndex && (() => {
+                    const effectiveStart = collapseDawn
+                      ? Math.max(0, selectedSlot.startHourDecimal - 6)
+                      : selectedSlot.startHourDecimal;
+                    const topPx = (collapseDawn ? 28 : 0) + effectiveStart * hourHeight;
+                    const durationHours = selectedSlot.endHourDecimal - selectedSlot.startHourDecimal;
+                    const heightPx = Math.max(durationHours * hourHeight, 26);
+
+                    return (
+                      <div
+                        data-selected-slot-box="true"
+                        onMouseDown={(e) => handleSlotBoxMouseDown(e, "body")}
+                        onTouchStart={(e) => handleSlotBoxTouchStart(e, "body")}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (suppressClickRef.current || slotResizeStateRef.current?.activated) return;
+                          const { startIso, endIso } = selectedSlot;
+                          setSelectedSlot(null);
+                          onCreateLectureAtSlot?.(startIso, endIso);
+                        }}
+                        style={{
+                          top: `${topPx}px`,
+                          height: `${heightPx}px`,
+                          left: "0.5px",
+                          width: "calc(100% - 1px)",
+                        }}
+                        title="상/하 드래그 또는 방향키(↑/↓)로 10분 단위 시간 조절, 클릭 또는 Enter로 일정 생성"
+                        className="absolute z-20 rounded-[2px] sm:rounded-[3px] border-2 border-blue-600 bg-blue-500/15 hover:bg-blue-500/25 shadow-2xs flex flex-col items-center justify-between p-0.5 cursor-ns-resize select-none transition-all ring-1 ring-blue-400/30 overflow-hidden group/slotbox"
+                      >
+                        {/* 상단 리사이즈 핸들 (시작 시간 조정) */}
+                        <div
+                          data-selected-slot-box="true"
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            handleSlotBoxMouseDown(e, "top");
+                          }}
+                          onTouchStart={(e) => {
+                            e.stopPropagation();
+                            handleSlotBoxTouchStart(e, "top");
+                          }}
+                          className="w-full h-2 flex items-center justify-center cursor-ns-resize group/tophandle -mt-0.5"
+                          title="시작 시간 조절 (상하 드래그)"
+                        >
+                          <div className="w-8 h-1 bg-blue-400/80 group-hover/tophandle:bg-blue-600 rounded-full transition-colors" />
+                        </div>
+
+                        {/* 중앙 내용: '+ 일정 생성' 뱃지 & 시간 라벨 */}
+                        <div className="flex flex-col items-center justify-center my-auto pointer-events-none">
+                          <div className="flex items-center justify-center gap-0.5 text-[9.5px] sm:text-xs font-extrabold text-blue-700 bg-white/95 px-1 sm:px-1.5 py-0.5 rounded-[2px] shadow-2xs border border-blue-200 whitespace-nowrap">
+                            <Plus className="w-2.5 h-2.5 sm:w-3 sm:h-3 stroke-[2.5] shrink-0" />
+                            <span className="flex flex-col items-center leading-[1.15]">
+                              <span>일정</span>
+                              <span>생성</span>
+                            </span>
+                          </div>
+                          <span className="text-[8px] sm:text-[9.5px] font-bold text-blue-800 mt-0.5 leading-none whitespace-nowrap tracking-tighter">
+                            {selectedSlot.timeLabel}
+                          </span>
+                        </div>
+
+                        {/* 하단 리사이즈 핸들 (종료 시간 조정) */}
+                        <div
+                          data-selected-slot-box="true"
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            handleSlotBoxMouseDown(e, "bottom");
+                          }}
+                          onTouchStart={(e) => {
+                            e.stopPropagation();
+                            handleSlotBoxTouchStart(e, "bottom");
+                          }}
+                          className="w-full h-2 flex items-center justify-center cursor-ns-resize group/bothandle -mb-0.5"
+                          title="종료 시간 조절 (상하 드래그)"
+                        >
+                          <div className="w-8 h-1 bg-blue-500/90 group-hover/bothandle:bg-blue-600 rounded-full transition-colors" />
+                        </div>
                       </div>
-                      <span className="text-[8px] sm:text-[9.5px] font-bold text-blue-800 mt-0.5 leading-none whitespace-nowrap tracking-tighter">
-                        {selectedSlot.timeLabel}
-                      </span>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* 드래그 & 드랍 이동 중 미리보기 블록 */}
                   {dragPreview && dragPreview.dayIndex === dayIndex && (
