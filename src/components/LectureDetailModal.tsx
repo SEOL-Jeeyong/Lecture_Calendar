@@ -45,6 +45,7 @@ import {
   GraduationCap,
   Navigation,
   CalendarCheck,
+  Calendar,
   ArrowRight,
   Palette,
   Check,
@@ -163,6 +164,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const paidDateInputRef = useRef<HTMLInputElement | null>(null);
   const touchStartYRef = useRef<number>(0);
   const touchStartScrollTopRef = useRef<number>(0);
   const isTouchDraggingRef = useRef<boolean>(false);
@@ -757,6 +759,65 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     } catch {
       return "";
     }
+  };
+
+  // 로컬(KST) 오늘 날짜 문자열(YYYY-MM-DD) 반환
+  const getTodayDateString = () => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+
+  // '오늘' 클릭 시 오늘 날짜를 입금일로 자동 입력하고 수납 완료(isPaid)로 전환
+  const handleSetPaidToday = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const todayStr = getTodayDateString();
+    setFormData((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        paidDate: todayStr,
+        isPaid: true,
+      };
+    });
+  };
+
+  // 브라우저 네이티브 달력 날짜 선택기 열기
+  const handleOpenPaidDatePicker = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (paidDateInputRef.current) {
+      try {
+        if (typeof paidDateInputRef.current.showPicker === "function") {
+          paidDateInputRef.current.showPicker();
+        } else {
+          paidDateInputRef.current.focus();
+          paidDateInputRef.current.click();
+        }
+      } catch {
+        paidDateInputRef.current.focus();
+        paidDateInputRef.current.click();
+      }
+    }
+  };
+
+  // 달력에서 날짜를 선택했을 때 입금일 반영 및 수납 완료(isPaid: true) 자동 처리
+  const handlePaidDateChange = (val: string) => {
+    setFormData((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        paidDate: val,
+        isPaid: val ? true : prev.isPaid,
+      };
+    });
+  };
+
+  // 입금일 초기화 (지우기) -> 다시 '오늘 📅' 상태로 복귀
+  const handleClearPaidDate = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    handleChange("paidDate", "");
   };
 
   // 종료 날짜 추출 헬퍼 (구글 캘린더 종일 일정의 exclusive end.date +1일 보정 포함)
@@ -1669,26 +1730,29 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           {/* 상태 스위치 배너 (강의 일정일 때만 표시: 강의 완료 & 수납 완료 + 입금일 + 강사료 통합) */}
           {formData.isLecture && (
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2 flex flex-col sm:flex-row items-stretch gap-2">
+              {/* 강의 완료 토글 박스: 사용성 강화를 위해 넉넉한 크기(sm:w-44 md:w-48)로 확대 */}
               <div
                 onClick={() => handleChange("isCompleted", !formData.isCompleted)}
-                className={`sm:w-36 shrink-0 flex items-center justify-between px-3 py-2 rounded-lg border cursor-pointer select-none transition-all ${
+                className={`sm:w-44 md:w-48 shrink-0 flex items-center justify-center px-4 py-2.5 rounded-lg border cursor-pointer select-none transition-all shadow-sm ${
                   formData.isCompleted
-                    ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                    : "bg-white text-slate-700 border-slate-200"
+                    ? "bg-blue-600 text-white border-blue-600 hover:bg-blue-700"
+                    : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
+                title={formData.isCompleted ? "클릭 시 강의 미완료로 변경" : "클릭 시 강의 완료로 변경"}
               >
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center space-x-2.5">
                   {formData.isCompleted ? (
-                    <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
+                    <CheckCircle2 className="w-5 h-5 text-white shrink-0" />
                   ) : (
-                    <Circle className="w-4 h-4 text-slate-400 shrink-0" />
+                    <Circle className="w-5 h-5 text-slate-400 shrink-0" />
                   )}
-                  <div className="font-bold text-xs whitespace-nowrap">
+                  <div className="font-bold text-sm whitespace-nowrap">
                     {formData.isCompleted ? "강의 완료됨" : "강의 미완료"}
                   </div>
                 </div>
               </div>
 
+              {/* 수납 관리 통합 박스 */}
               <div
                 onClick={() => handleChange("isPaid", !formData.isPaid)}
                 className={`flex-1 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border cursor-pointer select-none transition-all ${
@@ -1706,10 +1770,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
                 {/* 입금 날짜 및 강사료 통합 영역 (각 입력창만 클릭 전파 차단하여 박스 클릭 시 수납 토글 동작) */}
                 <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 min-w-0">
-                  {/* 입금일 기록 입력창 */}
-                  <div className="flex items-center space-x-1.5">
+                  {/* 입금일 기록 입력창: 컴팩트한 '오늘 (달력마크)' 스타일 적용 */}
+                  <div className="flex items-center space-x-1.5 shrink-0">
                     <label
-                      className={`flex items-center space-x-1 font-bold text-xs w-14 shrink-0 ${
+                      className={`flex items-center space-x-1 font-bold text-xs shrink-0 ${
                         formData.isPaid ? "text-emerald-50" : "text-slate-600"
                       }`}
                     >
@@ -1720,17 +1784,80 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       />
                       <span>입금일</span>
                     </label>
+
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="w-36 h-8 px-2 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
+                      className={`h-8 border rounded-md bg-white flex items-center justify-between px-2 shrink-0 relative transition-all shadow-sm ${
+                        formData.paidDate
+                          ? "w-28 sm:w-32 border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-500"
+                          : "w-20 sm:w-22 border-slate-300 hover:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500"
+                      }`}
                     >
+                      {/* 실제 날짜 선택을 위한 숨겨진 네이티브 date input */}
                       <input
+                        ref={paidDateInputRef}
                         type="date"
                         value={formData.paidDate || ""}
-                        onChange={(e) => handleChange("paidDate", e.target.value)}
-                        title="입금된 날짜를 선택하세요 (수납 완료 상태와 별개로 저장됩니다)"
-                        className="w-full h-full bg-transparent border-0 p-0 text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
+                        onChange={(e) => handlePaidDateChange(e.target.value)}
+                        className="absolute inset-0 w-full h-full opacity-0 pointer-events-none -z-10"
+                        tabIndex={-1}
+                        aria-hidden="true"
                       />
+
+                      {!formData.paidDate ? (
+                        <>
+                          {/* '오늘' 클릭 시 오늘 날짜 자동 입력 */}
+                          <button
+                            type="button"
+                            onClick={handleSetPaidToday}
+                            title={`클릭하면 오늘 날짜(${getTodayDateString()})가 자동 입력됩니다`}
+                            className="text-xs font-bold text-slate-700 hover:text-emerald-600 active:scale-95 transition-all py-1 cursor-pointer select-none"
+                          >
+                            오늘
+                          </button>
+
+                          {/* 달력마크 클릭 시 날짜 선택 달력 열림 */}
+                          <button
+                            type="button"
+                            onClick={handleOpenPaidDatePicker}
+                            title="클릭하여 입금 날짜를 직접 선택합니다"
+                            className="p-1 text-slate-500 hover:text-emerald-600 hover:bg-slate-100 rounded transition-all cursor-pointer flex items-center justify-center"
+                          >
+                            <Calendar className="w-3.5 h-3.5 shrink-0" />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {/* 입력된 날짜 표시 (클릭 시 달력 열기) */}
+                          <span
+                            onClick={handleOpenPaidDatePicker}
+                            title="클릭하여 날짜 변경"
+                            className="text-xs font-bold text-slate-800 hover:text-emerald-600 cursor-pointer tracking-tight truncate select-none"
+                          >
+                            {formData.paidDate}
+                          </span>
+
+                          {/* 달력 열기 및 초기화(X) 버튼 */}
+                          <div className="flex items-center space-x-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={handleOpenPaidDatePicker}
+                              title="클릭하여 날짜 변경"
+                              className="p-0.5 text-slate-400 hover:text-emerald-600 hover:bg-slate-100 rounded transition-all cursor-pointer"
+                            >
+                              <Calendar className="w-3.5 h-3.5 shrink-0" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleClearPaidDate}
+                              title="입금일 지우기 (오늘로 다시 변경하려면 지운 뒤 오늘 클릭)"
+                              className="p-0.5 text-slate-400 hover:text-rose-500 hover:bg-slate-100 rounded transition-all cursor-pointer"
+                            >
+                              <X className="w-3 h-3 shrink-0" />
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -1750,7 +1877,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     </label>
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="w-36 h-8 px-2 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
+                      className="w-32 sm:w-36 h-8 px-2 border border-slate-300 rounded-md bg-white flex items-center focus-within:ring-2 focus-within:ring-blue-500 shrink-0 cursor-default"
                     >
                       <input
                         type="text"
