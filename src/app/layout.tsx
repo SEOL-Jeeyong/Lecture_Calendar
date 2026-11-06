@@ -2,16 +2,16 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Providers } from "./providers";
 
-// PWA 및 SEO 메타데이터 설정 (PC PWA 상단 타이틀바 텍스트 미표시 처리)
+// PWA 및 SEO 메타데이터 설정
 export const metadata: Metadata = {
-  title: "\u200B",
-  description: "강사용 일정 및 수납 관리",
+  title: "강사용 일정관리/수납관리 캘린더",
+  description: "강사용 일정관리/수납관리 캘린더",
   manifest: "/manifest.json",
-  applicationName: "\u200B",
+  applicationName: "강사용 일정관리/수납관리 캘린더",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "강의캘린더",
+    title: "강사용 일정관리/수납관리 캘린더",
   },
   icons: {
     icon: "/icons/icon-192.png",

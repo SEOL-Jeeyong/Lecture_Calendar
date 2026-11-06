@@ -1,7 +1,7 @@
 {
-  "name": "\u200B",
-  "short_name": "\u200B",
-  "description": "강사용 일정 및 수납 관리",
+  "name": "강사용 일정관리/수납관리 캘린더",
+  "short_name": "강사용 일정관리/수납관리 캘린더",
+  "description": "강사용 일정관리/수납관리 캘린더",
   "start_url": "/",
   "id": "/",
   "scope": "/",
