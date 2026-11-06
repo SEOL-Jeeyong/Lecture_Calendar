@@ -2,6 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 캘리그라피 로고 전용 웹폰트 (김정철손글씨 Bold) */
+@font-face {
+  font-family: "KimjungchulScript";
+  src: url("https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_2302_01@1.0/KimjungchulScript-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+.font-calligraphy {
+  font-family: "KimjungchulScript", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
 :root {
   --foreground-rgb: 15, 23, 42;
   --background-start-rgb: 248, 250, 252;
