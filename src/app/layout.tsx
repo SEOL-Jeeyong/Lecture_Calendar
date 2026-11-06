@@ -4,19 +4,19 @@ import { Providers } from "./providers";
 
 // PWA 및 SEO 메타데이터 설정
 export const metadata: Metadata = {
-  title: "강사용 일정관리/수납관리 캘린더",
-  description: "강사용 일정관리/수납관리 캘린더",
-  manifest: "/manifest.json",
-  applicationName: "강사용 일정관리/수납관리 캘린더",
+  title: "강사 캘린더",
+  description: "강사 캘린더",
+  manifest: "/manifest.json?v=2",
+  applicationName: "강사 캘린더",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "강사용 일정관리/수납관리 캘린더",
+    title: "강사 캘린더",
   },
   icons: {
-    icon: "/icons/icon-192.png",
-    shortcut: "/icons/icon-192.png",
-    apple: "/icons/icon-192.png",
+    icon: "/icons/icon-192.png?v=2",
+    shortcut: "/icons/icon-192.png?v=2",
+    apple: "/icons/icon-192.png?v=2",
   },
 };
 
@@ -41,8 +41,8 @@ export default function RootLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="강의캘린더" />
-        <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+        <meta name="apple-mobile-web-app-title" content="강사 캘린더" />
+        <link rel="apple-touch-icon" href="/icons/icon-192.png?v=2" />
       </head>
       <body className="antialiased selection:bg-blue-100 selection:text-blue-900">
         <Providers>{children}</Providers>

@@ -85,8 +85,8 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
         <div className="px-6 pt-6 pb-4 flex items-center justify-between border-b border-slate-100">
           <div className="flex items-center space-x-3">
             <img
-              src="/logo.png"
-              alt="강의 캘린더"
+              src="/logo.png?v=2"
+              alt="강사 캘린더"
               width={466}
               height={97}
               className="h-7 w-auto object-contain select-none shrink-0"
