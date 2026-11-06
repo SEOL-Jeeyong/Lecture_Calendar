@@ -47,11 +47,11 @@ export async function GET(req: NextRequest) {
 
     const items = response.data.items || [];
 
-    // 🗑️ '(피클)' 제목의 일정표 전체 검색 및 구글 캘린더에서 일괄 삭제
+    // 🗑️ '(피클)' 제목의 일정 필터링 및 구글 캘린더 백그라운드 삭제 예약
     const deletePicklePromises: Promise<any>[] = [];
     const deletedEventIds = new Set<string>();
 
-    // 현재 조회 범위 내 '(피클)' 일정 삭제 예약
+    // 현재 조회 범위 내 '(피클)' 일정 삭제 예약 (응답 지연 방지를 위해 전체 기간 재검색 생략 및 비동기 처리)
     items.forEach((event: any) => {
       const summary = (event.summary || "").trim();
       if (summary === "(피클)" || summary.includes("(피클)")) {
@@ -68,40 +68,6 @@ export async function GET(req: NextRequest) {
         );
       }
     });
-
-    // 현재 월 범위 밖의 전체 기간에 있는 '(피클)' 일정도 검색하여 일괄 삭제
-    try {
-      const pickleSearchRes = await calendar.events.list({
-        calendarId: "primary",
-        q: "(피클)",
-        singleEvents: true,
-        maxResults: 250,
-      });
-      const pickleEvents = pickleSearchRes.data.items || [];
-      pickleEvents.forEach((ev: any) => {
-        const s = (ev.summary || "").trim();
-        if ((s === "(피클)" || s.includes("(피클)")) && ev.id && !deletedEventIds.has(ev.id)) {
-          deletedEventIds.add(ev.id);
-          deletePicklePromises.push(
-            calendar.events
-              .delete({
-                calendarId: "primary",
-                eventId: ev.id,
-              })
-              .catch((err) => {
-                console.warn(`[Google Sync] 전체검색 (피클) 일정(${ev.id}) 삭제 실패:`, err?.message || err);
-              })
-          );
-        }
-      });
-    } catch (e) {
-      console.warn("[Google Sync] (피클) 일정 전체 검색 중 오류:", e);
-    }
-
-    if (deletePicklePromises.length > 0) {
-      await Promise.allSettled(deletePicklePromises);
-      console.log(`[Google Sync] '(피클)' 일정 ${deletePicklePromises.length}개 일괄 삭제 완료`);
-    }
 
     const activeItems = items.filter((event: any) => {
       const summary = (event.summary || "").trim();
@@ -187,13 +153,7 @@ export async function GET(req: NextRequest) {
       }
     });
 
-    if (deletePassedTravelPromises.length > 0) {
-      console.log(`[Google Sync] 지난 강의 출발일정 ${deletePassedTravelPromises.length}개 구글 캘린더 자동 삭제 시작...`);
-      await Promise.allSettled(deletePassedTravelPromises);
-      console.log(`[Google Sync] 지난 강의 출발일정 정리 완료.`);
-    }
-
-    // 지난 강의 출발 일정이 제거된 최종 유효 이벤트 목록
+    // 지난 강의 출발 일정이 제거된 최종 유효 이벤트 목록 (화면 응답 지연을 막기 위해 삭제 완료를 기다리지 않고 즉시 필터링)
     const activeValidItems = nonDuplicateItems.filter((event: any) => !passedTravelIds.has(event.id));
 
     // ⚡ 구글 캘린더의 출발 배지(🚗 / [출발])를 최신 수정된 시작·종료 시각(KST 24시간제 🚗\nHH:mm\nHH:mm)에 맞춰 표준화 동기화
@@ -301,18 +261,6 @@ export async function GET(req: NextRequest) {
       }
     });
 
-    let patchedCount = 0;
-    if (autoPatchTasks.length > 0) {
-      console.log(`[Google Sync] ${autoPatchTasks.length}개 출발일정 구글 캘린더 표준화 동기화 시작...`);
-      const BATCH_SIZE = 4;
-      for (let i = 0; i < autoPatchTasks.length; i += BATCH_SIZE) {
-        const batch = autoPatchTasks.slice(i, i + BATCH_SIZE);
-        const batchResults = await Promise.all(batch.map((fn) => fn()));
-        patchedCount += batchResults.filter(Boolean).length;
-      }
-      console.log(`[Google Sync] 출발일정 표준화 동기화 완료: ${patchedCount}/${autoPatchTasks.length}개 성공.`);
-    }
-
     const retroactivePatchTasks: Array<() => Promise<boolean>> = [];
     const rawMappedLectures: LectureItem[] = activeValidItems.map((ev) => {
       const it = mapEventToLectureItem(ev);
@@ -401,13 +349,35 @@ export async function GET(req: NextRequest) {
       return it;
     });
 
-    if (retroactivePatchTasks.length > 0) {
-      const RETRO_BATCH_SIZE = 4;
-      for (let i = 0; i < retroactivePatchTasks.length; i += RETRO_BATCH_SIZE) {
-        const batch = retroactivePatchTasks.slice(i, i + RETRO_BATCH_SIZE);
-        const results = await Promise.all(batch.map((fn) => fn()));
-        patchedCount += results.filter(Boolean).length;
-      }
+    // ⚡ 화면에 새 일정이 즉시 표시되도록 삭제 및 소급 패치 작업은 응답 반환을 막지 않고 백그라운드에서 비동기 처리
+    const hasBackgroundTasks =
+      deletePicklePromises.length > 0 ||
+      deletePassedTravelPromises.length > 0 ||
+      autoPatchTasks.length > 0 ||
+      retroactivePatchTasks.length > 0;
+
+    if (hasBackgroundTasks) {
+      void (async () => {
+        try {
+          if (deletePicklePromises.length > 0) {
+            await Promise.allSettled(deletePicklePromises);
+          }
+          if (deletePassedTravelPromises.length > 0) {
+            await Promise.allSettled(deletePassedTravelPromises);
+          }
+          const BATCH_SIZE = 4;
+          for (let i = 0; i < autoPatchTasks.length; i += BATCH_SIZE) {
+            const batch = autoPatchTasks.slice(i, i + BATCH_SIZE);
+            await Promise.allSettled(batch.map((fn) => fn()));
+          }
+          for (let i = 0; i < retroactivePatchTasks.length; i += BATCH_SIZE) {
+            const batch = retroactivePatchTasks.slice(i, i + BATCH_SIZE);
+            await Promise.allSettled(batch.map((fn) => fn()));
+          }
+        } catch (bgErr) {
+          console.warn("[Google Sync] 백그라운드 정리/패치 중 오류:", bgErr);
+        }
+      })();
     }
 
     // 💡 겹치거나 인접한 두 일정이 있더라도 기존 일정을 삭제(병합 삭제)하지 않고 모두 그대로 보존하여 반환
@@ -416,7 +386,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       events: mappedLectures,
-      patchedCount,
+      patchedCount: autoPatchTasks.length,
       deletedPickleCount: deletedEventIds.size,
       deletedPassedTravelCount: passedTravelIds.size,
     });

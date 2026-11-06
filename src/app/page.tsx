@@ -445,10 +445,13 @@ export default function HomePage() {
 
   // 출발지 및 T맵/Gemini API 키 로컬 스토리지 불러오기 + PC/스마트폰 오늘 날짜 자동 동기화
   useEffect(() => {
-    // 정적 빌드(SSR) 시점의 날짜와 실제 접속 날짜가 다를 수 있으므로 마운트 시 KST 오늘 날짜로 즉시 맞춤
+    // 정적 빌드(SSR) 시점의 날짜와 실제 접속 날짜가 다를 수 있으므로 날짜 문자열이 다를 때만 KST 오늘 날짜로 갱신 (마운트 시 불필요한 중복 동기화 방지)
     const nowKst = getKstNow();
-    setCurrentDate(nowKst);
-    lastKstDateStrRef.current = getKstDateString(nowKst);
+    const nowKstStr = getKstDateString(nowKst);
+    if (getKstDateString(currentDate) !== nowKstStr) {
+      setCurrentDate(nowKst);
+    }
+    lastKstDateStrRef.current = nowKstStr;
 
     // 자정이 지나거나 스마트폰/PC 앱이 백그라운드에서 깨어날 때 날짜가 바뀌었으면 자동으로 오늘 날짜로 이동
     const syncTodayIfDateRolledOver = () => {
@@ -1596,14 +1599,16 @@ export default function HomePage() {
         alert("동기화 중 오류가 발생했습니다: " + (e?.message || e));
       }
     } finally {
+      // 데이터 병합이 끝난 즉시 동기화 락을 해제하여 후속 동기화 요청이 회전 애니메이션 대기 시간에 막히지 않도록 보장
+      isSyncingInFlightRef.current = false;
+      lastSyncCompletedAtRef.current = Date.now();
+
       // 💡 자동/수동 동기화 시 사용자가 아이콘 회전을 명확하게 눈으로 확인할 수 있도록 최소 800ms 동안 회전 유지
       const elapsed = Date.now() - syncStartTime;
       const minSpinDuration = 800;
       if (elapsed < minSpinDuration) {
         await new Promise((resolve) => setTimeout(resolve, minSpinDuration - elapsed));
       }
-      isSyncingInFlightRef.current = false;
-      lastSyncCompletedAtRef.current = Date.now();
       setIsLoading(false);
     }
   };
@@ -1691,6 +1696,8 @@ export default function HomePage() {
 
   // 🧠 AI 문맥 분석 기반 모호한 일정 정밀 분류 및 자동 보정
   useEffect(() => {
+    // 구글 캘린더 최신 목록 조회(fetchLectures)가 진행 중일 때는 구버전 localStorage 데이터로 먼저 실행되지 않도록 대기
+    if (isLoading || isSyncingInFlightRef.current) return;
     if (!lectures || lectures.length === 0) return;
     if (loadedYMRef.current !== currentYM) return;
 
@@ -1704,9 +1711,21 @@ export default function HomePage() {
           geminiApiKey
         );
 
-        if (!isCancelled && loadedYMRef.current === startYM && changedCount > 0) {
+        if (!isCancelled && loadedYMRef.current === startYM && changedCount > 0 && !isSyncingInFlightRef.current) {
           console.log(`[AI Classify] ${changedCount}개 일정 문맥 분석 완료 및 정제 반영`);
-          saveToLocal(updatedLectures, startYM);
+          // 비동기 질의 도중 구글 캘린더에서 새로 추가된 일정이 덮어씌워지지 않도록 최신 목록(lecturesRef.current)에 ID 기준으로 안전하게 병합
+          const aiUpdatedMap = new Map(updatedLectures.map((it) => [it.id, it]));
+          const safelyMerged = lecturesRef.current.map((cur) => {
+            const aiItem = aiUpdatedMap.get(cur.id);
+            if (!aiItem) return cur;
+            return {
+              ...cur,
+              isLecture: aiItem.isLecture,
+              organization: aiItem.organization,
+              lectureTopic: aiItem.lectureTopic,
+            };
+          });
+          saveToLocal(safelyMerged, startYM);
         }
       } catch (err) {
         console.warn("[AI Classify] 백그라운드 분류 중 오류:", err);
@@ -1718,7 +1737,7 @@ export default function HomePage() {
     return () => {
       isCancelled = true;
     };
-  }, [lectures.length, geminiApiKey, currentYM]);
+  }, [lectures.length, geminiApiKey, currentYM, isLoading]);
 
   // 당일 2번째 이후 강의(이전 강의장소에서 출발) 또는 자동 생성된 임시 출발일정(travel_)에 대해
   // T맵 이동시간 자동 산출 및 구글 캘린더 자동 동기화
@@ -1726,6 +1745,8 @@ export default function HomePage() {
   // 출발일정 구글 캘린더 생성/수정이 진행 중인 강의 ID 세트 (중복 POST 경쟁 조건 방지)
   const inFlightTravelSyncIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
+    // 구글 캘린더 최신 목록 조회(fetchLectures)가 진행 중일 때는 구버전 localStorage 데이터로 출발일정 동기화가 먼저 돌지 않도록 대기
+    if (isLoading || isSyncingInFlightRef.current) return;
     if (!lectures || lectures.length === 0) return;
 
     let isCancelled = false;
@@ -1929,11 +1950,13 @@ export default function HomePage() {
     return () => {
       isCancelled = true;
     };
-  }, [lectures, originAddress, tmapApiKey]);
+  }, [lectures, originAddress, tmapApiKey, isLoading]);
 
   // 🚗 본 강의가 삭제된 잔여 출발일정 및 강의시간 경과 출발일정표 실시간 자동 감지 및 삭제 (30초마다 주기적 검사)
   useEffect(() => {
     const checkAndPurgePassedTravels = () => {
+      // 구글 캘린더 최신 목록 동기화가 진행 중일 때는 구버전 데이터로 정리 작업이 돌지 않도록 건너뜀
+      if (isSyncingInFlightRef.current) return;
       if (loadedYMRef.current !== currentYM) return;
       const autoDeleteEnabled = getSavedAutoDeletePassedTravel();
       const deleteCriterion = getSavedTravelDeleteCriterion();
