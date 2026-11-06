@@ -19,6 +19,7 @@ import {
   getSavedArrivalBufferRules,
   DEFAULT_ARRIVAL_BUFFER_RULES,
   extractSimpleRegion,
+  resolveDestinationRegionLabel,
   isLectureTimePassed,
   isRelatedTravelEventCommon,
 } from "@/lib/traffic";
@@ -155,6 +156,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   // T맵 실시간 경로 계산 상태
   const [isCalculatingTmap, setIsCalculatingTmap] = useState(false);
   const [tmapRouteSummary, setTmapRouteSummary] = useState<string>("");
+  const [tmapDestRegion, setTmapDestRegion] = useState<string>("");
   const [tmapError, setTmapError] = useState<string>("");
   const [tmapNeedsKey, setTmapNeedsKey] = useState<boolean>(false);
   const [tmapSuccessNotice, setTmapSuccessNotice] = useState<string>("");
@@ -394,7 +396,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   // T맵 API를 호출하여 강의 날짜 및 출발시간(강의 30분 전 도착 목표, 당일 이전 강의가 있으면 이전 강의장소 출발) 기준 예측 소요시간 산출
   // (오로지 '강의ON' 일정에 대해서만 작동)
-  const fetchTmapTravelTime = async (targetItem: LectureItem, manual: boolean = false) => {
+  const fetchTmapTravelTime = async (
+    targetItem: LectureItem,
+    manual: boolean = false,
+    regionOnly: boolean = false
+  ) => {
     if (!targetItem.isLecture || targetItem.isTravelItem) {
       return;
     }
@@ -417,9 +423,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       originAddress
     );
 
-    setIsCalculatingTmap(true);
-    setTmapError("");
-    setTmapNeedsKey(false);
+    if (!regionOnly) {
+      setIsCalculatingTmap(true);
+      setTmapError("");
+      setTmapNeedsKey(false);
+    }
 
     try {
       const res = await fetch("/api/traffic", {
@@ -447,10 +455,18 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         // 목적지 표시: T맵이 파악한 간단한 지역명(예: "화성시")을 괄호에 포함 (예: "청림중학교(화성시)")
         const baseDestName = (targetItem.organization || data.destName || destQuery || "").replace(/\s*\([^)]*\)/g, "").trim();
         const simpleReg = data.destRegion || extractSimpleRegion(data.destAddress || targetItem.orgAddress || "");
+        if (simpleReg) {
+          setTmapDestRegion(simpleReg);
+        }
         const destDisplay = simpleReg ? `${baseDestName}(${simpleReg})` : baseDestName;
 
         const rawSummary = data.routeSummary || `${originDisplay} → ${destDisplay}`;
         setTmapRouteSummary(formatTmapRouteDisplay(rawSummary, isFromHome));
+
+        // 이미 달력에 출발일정 배지가 있어 지역명(괄호 표기)만 보강하는 모드일 때는 기존 출발시각/소요시간을 덮어쓰지 않음
+        if (regionOnly) {
+          return;
+        }
 
         // 새로 산출된 권장 출발 및 도착 시간 계산
         const newTraffic = calculateDepartureSchedule(
@@ -785,16 +801,21 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       setFormData(initialData);
       setApplyTravelSchedule(true);
       setTmapRouteSummary("");
+      setTmapDestRegion("");
       setTmapError("");
       setTmapNeedsKey(false);
 
       // 달력에 아직 확정된 출발일정 배지가 없는 경우에만 모달 오픈 시 T맵 자동 조회 실행
-      // (이미 달력에 출발일정 배지가 있는 강의는 배지 시간을 그대로 유지하고, 사용자가 🔄 버튼을 누를 때 재계산)
+      // (이미 달력에 출발일정 배지가 있는 강의는 배지 시간을 그대로 유지하되, 지역명이 없을 때만 지역명만 조용히 보강)
       const hasSavedTravelBadge = Boolean(
         matchedTravel && matchedTravel.id && !matchedTravel.id.startsWith("travel_")
       );
-      if (resolvedModalIsLec && !hasSavedTravelBadge && extractDestinationQuery(initialData)) {
-        fetchTmapTravelTime(initialData, false);
+      if (resolvedModalIsLec && extractDestinationQuery(initialData)) {
+        if (!hasSavedTravelBadge) {
+          fetchTmapTravelTime(initialData, false, false);
+        } else if (!resolveDestinationRegionLabel(initialData)) {
+          fetchTmapTravelTime(initialData, false, true);
+        }
       }
     } else {
       // 선택된 일정이 없으면 내부 폼 데이터 초기화 (이전 일정 잔상 방지)
@@ -1794,13 +1815,18 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   .replace(/\s*\([^)]*\)/g, "")
                   .trim()
               : "우리집";
-            const destShort = (
+            const destBase = (
               formData.organization ||
               extractDestinationQuery(formData) ||
               "목적지"
             )
               .replace(/\s*\([^)]*\)/g, "")
               .trim();
+            const destRegionLabel = resolveDestinationRegionLabel(formData, tmapDestRegion);
+            const destShort =
+              destRegionLabel && destBase && destBase !== "목적지"
+                ? `${destBase}(${destRegionLabel})`
+                : destBase;
 
             return (
               <div className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-blue-50/80 border border-blue-200/90 shadow-2xs">
