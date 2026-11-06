@@ -2082,6 +2082,11 @@ export function mergeConsecutiveLectures<T extends Partial<LectureItem>>(
     const sumFee = grp.reduce((sum, e) => sum + (e.item.fee || 0), 0);
     const existingExplicitFee = grp.map((e) => e.item.fee || 0).reduce((max, f) => Math.max(max, f), 0);
     const totalFee = Math.max(sumFee, existingExplicitFee);
+    const mergedIsPaid = grp.some((e) => Boolean(e.item.isPaid));
+    const mergedPaidDate = mergedIsPaid
+      ? (grp.map((e) => (e.item.paidDate || "").trim()).find(Boolean) || first.paidDate || "")
+      : "";
+    const mergedIsCompleted = grp.some((e) => Boolean(e.item.isCompleted));
 
     const mergedItem: T = {
       ...first,
@@ -2131,6 +2136,9 @@ export function mergeConsecutiveLectures<T extends Partial<LectureItem>>(
         first.targetHeadcount ||
         "",
       fee: totalFee,
+      isPaid: mergedIsPaid,
+      paidDate: mergedPaidDate,
+      isCompleted: mergedIsCompleted,
       parking:
         grp.map((e) => (e.item.parking || "").trim()).find(Boolean) ||
         first.parking ||

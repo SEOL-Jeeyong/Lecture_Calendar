@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useSession, signIn, signOut } from "next-auth/react";
 import { Calendar, RefreshCw, LogIn, LogOut, Navigation, Loader2, Smartphone } from "lucide-react";
 import { InstallPromptModal } from "./InstallPromptModal";
@@ -23,6 +23,23 @@ export const Header: React.FC<HeaderProps> = ({
   const { data: session, status } = useSession();
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const [mobileHeaderHeight, setMobileHeaderHeight] = useState<number>(49);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const updateHeight = () => {
+      if (headerRef.current && window.innerWidth < 640) {
+        const h = headerRef.current.offsetHeight;
+        if (h > 0) {
+          setMobileHeaderHeight(h);
+        }
+      }
+    };
+    updateHeight();
+    window.addEventListener("resize", updateHeight);
+    return () => window.removeEventListener("resize", updateHeight);
+  }, [status]);
 
   const handleGoogleLogin = async () => {
     setIsSigningIn(true);
@@ -37,7 +54,11 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="px-2.5 sm:px-4 lg:px-8 py-2 sm:py-3 transition-all">
+      <header
+        ref={headerRef}
+        data-app-top-header="true"
+        className="fixed top-0 left-0 right-0 z-[46] sm:static sm:z-auto bg-white/95 sm:bg-transparent backdrop-blur-md sm:backdrop-blur-none border-b border-slate-200/80 sm:border-b-0 px-2.5 sm:px-4 lg:px-8 py-2 sm:py-3 transition-all"
+      >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-3">
           {/* 좌측: 로고 아이콘 & 안동까투리체 타이틀 + PWA 앱 설치 뱃지 */}
           <div className="flex items-center space-x-2.5 sm:space-x-3 shrink-0 min-w-0">
@@ -147,6 +168,13 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       </header>
+
+      {/* 스마트폰에서 최상단 '강의 캘린더' 라인이 화면 맨 위(top-0)에 고정될 때 레이아웃 밀림 방지용 스페이서 */}
+      <div
+        style={{ height: `${mobileHeaderHeight}px` }}
+        className="sm:hidden shrink-0 pointer-events-none"
+        aria-hidden="true"
+      />
 
       {/* 앱 설치 안내 모달 */}
       <InstallPromptModal

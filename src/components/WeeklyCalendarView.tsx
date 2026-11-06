@@ -208,8 +208,9 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   const timetableGridRef = useRef<HTMLDivElement>(null);
   const hasInitializedScrollRef = useRef<boolean>(false);
 
-  // 스마트폰 스크롤 시 날짜(1(일), 2(월) 등) 표시 바가 화면 맨 위(top: 0)에 도착하면 화면 밖으로 나가지 않고 고정되도록 상태 관리
+  // 스마트폰 스크롤 시 날짜(1(일), 2(월) 등) 표시 바가 최상단 '강의 캘린더' 라인 바로 아래에 도착하면 화면 밖으로 나가지 않고 고정되도록 상태 관리
   const [mobilePinnedHeader, setMobilePinnedHeader] = useState<{
+    top: number;
     left: number;
     width: number;
     height: number;
@@ -227,14 +228,18 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       const headerEl = headerWrapperRef.current;
       if (!container || !headerEl) return;
 
+      const topAppHeaderEl = document.querySelector<HTMLElement>('[data-app-top-header="true"]');
+      const topOffset = topAppHeaderEl ? Math.round(topAppHeaderEl.getBoundingClientRect().height) : 0;
+
       const rect = container.getBoundingClientRect();
       const headerH = headerEl.offsetHeight || 68;
 
-      // 일정표 상단이 화면 맨 위(top <= 0)에 도달했고 일정표 본문이 아직 화면에 남아있으면 최상단에 고정
-      if (rect.top <= 0 && rect.bottom > headerH + 24) {
+      // 일정표 상단이 '강의 캘린더' 상단 고정 바 바로 아래(rect.top <= topOffset)에 도달했고 일정표 본문이 아직 화면에 남아있으면 고정
+      if (rect.top <= topOffset && rect.bottom > topOffset + headerH + 24) {
         setMobilePinnedHeader((prev) => {
           if (
             prev &&
+            Math.abs(prev.top - topOffset) < 0.5 &&
             Math.abs(prev.left - rect.left) < 0.5 &&
             Math.abs(prev.width - rect.width) < 0.5 &&
             Math.abs(prev.height - headerH) < 0.5
@@ -242,6 +247,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
             return prev;
           }
           return {
+            top: topOffset,
             left: rect.left,
             width: rect.width,
             height: headerH,
@@ -2161,7 +2167,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
             />
           )}
 
-          {/* 상단 고정 헤더 래퍼 (1. 요일 헤더 + 2. 종일 일정 섹션 — 스마트폰 스크롤 시에도 화면 맨 위 top-0에 고정) */}
+          {/* 상단 고정 헤더 래퍼 (1. 요일 헤더 + 2. 종일 일정 섹션 — 스마트폰 스크롤 시 '강의 캘린더' 라인 바로 아래에 고정) */}
           <div
             ref={headerWrapperRef}
             data-weekly-header="true"
@@ -2169,7 +2175,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
               mobilePinnedHeader
                 ? {
                     position: "fixed",
-                    top: 0,
+                    top: `${mobilePinnedHeader.top}px`,
                     left: `${mobilePinnedHeader.left}px`,
                     width: `${mobilePinnedHeader.width}px`,
                     zIndex: 45,

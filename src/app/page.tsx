@@ -719,6 +719,11 @@ export default function HomePage() {
         const effectiveVisitLoc = structuredDesc?.isStructured ? (structuredDesc.visitLocation || finalVisitLoc) : finalVisitLoc;
         const effectiveLectureLoc = structuredDesc?.isStructured ? (structuredDesc.lectureLocation || finalLectureLoc) : finalLectureLoc;
 
+        const resolvedIsPaid = Boolean(it.isPaid || structuredDesc?.isPaid);
+        const resolvedPaidDate = resolvedIsPaid
+          ? (it.paidDate || structuredDesc?.paidDate || "")
+          : "";
+
         const formattedRawDescription = resolvedIsLecture
           ? formatStructuredLectureText({
               organization: effectiveOrg,
@@ -730,6 +735,8 @@ export default function HomePage() {
               lectureLocation: effectiveLectureLoc,
               notes: resolvedNotes,
               fee: finalFee,
+              isPaid: resolvedIsPaid,
+              paidDate: resolvedPaidDate,
             })
           : plainGeneralRawDesc;
 
@@ -739,6 +746,8 @@ export default function HomePage() {
 
         return {
           ...it,
+          isPaid: resolvedIsPaid,
+          paidDate: resolvedPaidDate,
           rawLocation: cleanedRawLocation,
           rawDescription: formattedRawDescription,
           lectureTopic: resolvedIsLecture ? (it.lectureTopic || reparsed?.lectureTopic || "") : "",
@@ -1171,7 +1180,12 @@ export default function HomePage() {
           const hasScheduleDiff =
             startDiffers || endDiffers || summaryDiffers || locationDiffers || descriptionDiffers || colorDiffers;
 
-          const isPendingLocalSync = Boolean((localItem as any).pendingLocalSync);
+          const localUpdatedMs = localItem.updatedAt ? new Date(localItem.updatedAt).getTime() : 0;
+          const googleUpdatedMs = googleItem.updatedAt ? new Date(googleItem.updatedAt).getTime() : 0;
+          const isPendingLocalSync =
+            Boolean((localItem as any).pendingLocalSync) ||
+            (localUpdatedMs > 0 && localUpdatedMs >= syncStartTime) ||
+            (localUpdatedMs > 0 && googleUpdatedMs > 0 && localUpdatedMs > googleUpdatedMs + 1000);
           const localStructured = parseStructuredLectureSections(localItem.rawDescription || "");
           const googleStructured = parseStructuredLectureSections(googleItem.rawDescription || "");
           const googleHasStructuredDesc = Boolean(googleStructured?.isStructured);
@@ -2365,10 +2379,14 @@ export default function HomePage() {
         });
         const patchData = await patchRes.json();
         if (patchData.success && patchData.item) {
-          const syncedItem = { ...updated, updatedAt: patchData.item.updatedAt };
-          delete (syncedItem as any).pendingLocalSync;
-          setLectures((prev) => prev.map((it) => (it.id === syncedItem.id ? syncedItem : it)));
-          lecturesRef.current = lecturesRef.current.map((it) => (it.id === syncedItem.id ? syncedItem : it));
+          const markSynced = (it: LectureItem) => {
+            if (it.id !== updated.id) return it;
+            const copy = { ...it, updatedAt: patchData.item.updatedAt || it.updatedAt };
+            delete (copy as any).pendingLocalSync;
+            return copy;
+          };
+          setLectures((prev) => prev.map(markSynced));
+          lecturesRef.current = lecturesRef.current.map(markSynced);
           const localKey = `lecture_events_${currentYM}`;
           localStorage.setItem(localKey, JSON.stringify(lecturesRef.current));
         }
@@ -2407,10 +2425,14 @@ export default function HomePage() {
         });
         const patchData = await patchRes.json();
         if (patchData.success && patchData.item) {
-          const syncedItem = { ...updated, updatedAt: patchData.item.updatedAt };
-          delete (syncedItem as any).pendingLocalSync;
-          setLectures((prev) => prev.map((it) => (it.id === syncedItem.id ? syncedItem : it)));
-          lecturesRef.current = lecturesRef.current.map((it) => (it.id === syncedItem.id ? syncedItem : it));
+          const markSynced = (it: LectureItem) => {
+            if (it.id !== updated.id) return it;
+            const copy = { ...it, updatedAt: patchData.item.updatedAt || it.updatedAt };
+            delete (copy as any).pendingLocalSync;
+            return copy;
+          };
+          setLectures((prev) => prev.map(markSynced));
+          lecturesRef.current = lecturesRef.current.map(markSynced);
           const localKey = `lecture_events_${currentYM}`;
           localStorage.setItem(localKey, JSON.stringify(lecturesRef.current));
         }
@@ -2990,8 +3012,8 @@ export default function HomePage() {
           : "pb-16 sm:pb-3"
       }`}
     >
-      {/* 🔴 화면 상단 영역: 모바일에서는 일정표 스크롤 시 위로 올라가서 요일 헤더가 화면 맨 위(top-0)에 붙도록 하고, PC(sm 이상)에서는 상단 전체 고정 */}
-      <div className="relative sm:sticky sm:top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all shrink-0">
+      {/* 🔴 화면 상단 영역: 스마트폰에서는 '강의 캘린더' 라인이 최상단(top-0)에 상시 고정되고(하단엔 요일/종일 박스 고정), PC(sm 이상)에서는 상단 전체 고정 */}
+      <div className="relative sm:sticky sm:top-0 z-40 bg-white sm:bg-white/95 sm:backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all shrink-0">
         <Header
           onRefresh={() => fetchLectures(true)}
           isLoading={isLoading}
@@ -3005,7 +3027,7 @@ export default function HomePage() {
           }}
           originAddress={originAddress}
         />
-        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8 pb-1.5 sm:pb-2 pt-0.5 border-t border-slate-100">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8 pb-1.5 sm:pb-2 pt-0.5 sm:border-t sm:border-slate-100">
           <MonthNavigator
             currentDate={currentDate}
             viewMode={viewMode}

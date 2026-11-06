@@ -740,14 +740,64 @@ export async function PATCH(req: NextRequest) {
           updatedAt: serverUpdated,
         });
       } catch (patchErr: any) {
-        console.error(`[Google Sync] 일정(${item.id}) 패치 실패:`, patchErr?.message || patchErr);
+        console.error(`[Google Sync] 일정(${item.id}) 1차 패치 실패, 압축 재시도:`, patchErr?.message || patchErr);
+        try {
+          const compactProps: Record<string, any> = {
+            isLecture: Boolean(item.isLecture),
+            manualLectureOverride: item.manualLectureOverride,
+            isTravelItem: Boolean(item.isTravelItem),
+            organization: item.organization || "",
+            orgAddress: item.orgAddress || "",
+            contactPerson: item.contactPerson || "",
+            contactPhone1: item.contactPhone1 || "",
+            contactPhone2: item.contactPhone2 || "",
+            visitLocation: item.visitLocation || "",
+            lectureLocation: item.lectureLocation || "",
+            fee: item.fee || 0,
+            isCompleted: Boolean(item.isCompleted),
+            isPaid: Boolean(item.isPaid),
+            paidDate: item.isPaid ? (item.paidDate || "") : "",
+            relatedLectureId: item.relatedLectureId || "",
+            updatedAt: item.updatedAt || new Date().toISOString(),
+          };
+          const retryRes = await calendar.events.patch({
+            calendarId: "primary",
+            eventId: item.id,
+            requestBody: {
+              ...patchPayload,
+              extendedProperties: {
+                private: {
+                  lectureData: JSON.stringify(compactProps),
+                },
+              },
+            },
+          });
+          const serverUpdated = retryRes.data.updated || new Date().toISOString();
+          updatedResults.push({
+            ...item,
+            updatedAt: serverUpdated,
+          });
+        } catch (retryErr: any) {
+          console.error(`[Google Sync] 일정(${item.id}) 최종 패치 실패:`, retryErr?.message || retryErr);
+        }
       }
+    }
+
+    if (updatedResults.length === 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "구글 캘린더 서버에 변경사항을 저장하지 못했습니다.",
+          updatedCount: 0,
+        },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({
       success: true,
       message: `${updatedResults.length}건의 일정이 구글 캘린더에 성공적으로 저장되었습니다.`,
-      item: updatedResults[0] || validItems[0],
+      item: updatedResults[0],
       items: updatedResults,
       updatedCount: updatedResults.length,
     });

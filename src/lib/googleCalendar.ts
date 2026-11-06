@@ -96,6 +96,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
         parsed.summary.replace(/\s+/g, " ").trim() !== summary.replace(/\s+/g, " ").trim()
       );
       const descriptionChangedInGoogle = Boolean(
+        parsed.rawDescription &&
         rawDescription.trim() !== cleanHtmlToPlainText(parsed.rawDescription || "").trim()
       );
       const isUpdatedInGoogleDirectly = Boolean(
@@ -295,6 +296,19 @@ export function mapEventToLectureItem(event: any): LectureItem {
         ? (structuredFromGoogle.notes || "")
         : rawDescription;
 
+      const resolvedIsPaid = isTravel
+        ? false
+        : useGoogleStructuredDirectly && structuredFromGoogle?.isPaid !== undefined
+          ? Boolean(structuredFromGoogle.isPaid)
+          : Boolean(
+              (parsed.isPaid !== undefined ? parsed.isPaid : false) ||
+              structuredFromGoogle?.isPaid ||
+              structuredFromSaved?.isPaid
+            );
+      const resolvedPaidDate = resolvedIsPaid
+        ? (parsed.paidDate || structuredFromGoogle?.paidDate || structuredFromSaved?.paidDate || "")
+        : "";
+
       const canonicalRawDescription = resolvedIsLecture
         ? formatStructuredLectureText({
             organization: effectiveOrg,
@@ -305,6 +319,9 @@ export function mapEventToLectureItem(event: any): LectureItem {
             visitLocation: effectiveVisitLoc,
             lectureLocation: effectiveLectureLoc,
             notes: finalNotes,
+            fee: finalFee,
+            isPaid: resolvedIsPaid,
+            paidDate: resolvedPaidDate,
           })
         : plainGeneralDescription;
 
@@ -337,10 +354,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
           Boolean(parsed.isCompleted) ||
           (resolvedIsLecture &&
             isLectureTimePassed({ startDateTime, endDateTime }, new Date(), "end")),
-        isPaid: Boolean(parsed.isPaid !== undefined ? parsed.isPaid : structuredFromGoogle?.isPaid),
-        paidDate: Boolean(parsed.isPaid !== undefined ? parsed.isPaid : structuredFromGoogle?.isPaid)
-          ? (parsed.paidDate || structuredFromGoogle?.paidDate || "")
-          : "",
+        isPaid: resolvedIsPaid,
+        paidDate: resolvedPaidDate,
         colorPresetId: isTravel ? "gray-travel" : parsed.colorPresetId,
         hasTravelEvent: parsed.hasTravelEvent !== undefined ? Boolean(parsed.hasTravelEvent) : resolvedIsLecture,
         travelMinutes: (() => {
@@ -416,6 +431,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
         lectureLocation: autoParsed.lectureLocation || "",
         notes: autoNotes,
         fee: autoFee,
+        isPaid: Boolean(structuredNewGoogle?.isPaid),
+        paidDate: structuredNewGoogle?.paidDate || "",
       })
     : plainAutoGeneralDesc;
 
@@ -464,9 +481,11 @@ export function mapEventToLectureItem(event: any): LectureItem {
 
 /**
  * LectureItem 데이터를 구글 캘린더 extendedProperties 저장 형식으로 변환
+ * - 구글 캘린더 API의 extendedProperties.private 단일 값 최대 길이 제한(1024자)을 초과하여
+ *   수납 완료(isPaid) 등 패치가 거절되는 현상을 방지하기 위해 본문(description)과 중복되는 긴 필드는 자동 압축
  */
 export function formatLectureToPrivateProps(item: LectureItem) {
-  return {
+  const baseProps: Record<string, any> = {
     summary: item.summary,
     startDateTime: item.startDateTime,
     endDateTime: item.endDateTime,
@@ -488,8 +507,8 @@ export function formatLectureToPrivateProps(item: LectureItem) {
     parking: item.parking,
     supplies: item.supplies,
     notes: item.notes,
-    isCompleted: item.isCompleted,
-    isPaid: item.isPaid,
+    isCompleted: Boolean(item.isCompleted),
+    isPaid: Boolean(item.isPaid),
     paidDate: item.isPaid ? (item.paidDate || "") : "",
     colorPresetId: item.colorPresetId,
     hasTravelEvent: item.hasTravelEvent,
@@ -497,6 +516,21 @@ export function formatLectureToPrivateProps(item: LectureItem) {
     relatedLectureId: item.relatedLectureId,
     updatedAt: item.updatedAt || new Date().toISOString(),
   };
+
+  // 1024자 제한 안전 마진(880자) 초과 시 event.description에 이미 저장되는 rawDescription/notes부터 순차 축소
+  if (JSON.stringify(baseProps).length > 880) {
+    delete baseProps.rawDescription;
+  }
+  if (JSON.stringify(baseProps).length > 880 && typeof baseProps.notes === "string") {
+    baseProps.notes = baseProps.notes.slice(0, 150);
+  }
+  if (JSON.stringify(baseProps).length > 880) {
+    delete baseProps.notes;
+    delete baseProps.parking;
+    delete baseProps.supplies;
+  }
+
+  return baseProps;
 }
 
 /**
