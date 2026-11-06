@@ -38,51 +38,15 @@ export const Header: React.FC<HeaderProps> = ({
     <>
       <header className="px-2.5 sm:px-4 lg:px-8 py-2 sm:py-3 transition-all">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-3">
-          {/* 좌측: 로고 아이콘(빨간 점 제거) & 4가지 폰트 비교 샘플 + PWA 앱 설치 뱃지 */}
-          <div className="flex items-center space-x-2.5 sm:space-x-3.5 shrink-0 min-w-0">
+          {/* 좌측: 로고 아이콘 & 안동까투리체 타이틀 + PWA 앱 설치 뱃지 */}
+          <div className="flex items-center space-x-2.5 sm:space-x-3 shrink-0 min-w-0">
             <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 shrink-0">
               <Calendar className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="flex flex-wrap items-center gap-2 sm:gap-3.5">
-                {/* ① 신라문화체 (기품 있는 정통 붓캘리) */}
-                <span className="inline-flex items-baseline gap-1 select-none">
-                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded px-1 py-0.5 leading-none">
-                    ①
-                  </span>
-                  <span className="font-logo-1 text-[20px] sm:text-[25px] leading-none text-slate-900">
-                    강의 캘린더
-                  </span>
-                </span>
-
-                {/* ② 안동까투리체 (묵직하고 힘있는 붓터치 타이틀) */}
-                <span className="inline-flex items-baseline gap-1 select-none">
-                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded px-1 py-0.5 leading-none">
-                    ②
-                  </span>
-                  <span className="font-logo-2 text-[19px] sm:text-[24px] leading-none text-slate-900">
-                    강의 캘린더
-                  </span>
-                </span>
-
-                {/* ③ 조선궁서체 (정통 서예 붓글씨) */}
-                <span className="inline-flex items-baseline gap-1 select-none">
-                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded px-1 py-0.5 leading-none">
-                    ③
-                  </span>
-                  <span className="font-logo-3 text-[21px] sm:text-[26px] leading-none text-slate-900 font-bold">
-                    강의 캘린더
-                  </span>
-                </span>
-
-                {/* ④ 평창평화체 (세련된 모던 디자인 타이틀) */}
-                <span className="inline-flex items-baseline gap-1 select-none">
-                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded px-1 py-0.5 leading-none">
-                    ④
-                  </span>
-                  <span className="font-logo-4 text-[19px] sm:text-[24px] leading-none text-slate-900">
-                    강의 캘린더
-                  </span>
+              <h1 className="flex items-center gap-2 sm:gap-2.5 whitespace-nowrap">
+                <span className="font-logo-katuri text-[19px] sm:text-[24px] leading-none text-slate-900 select-none pt-0.5">
+                  강의 캘린더
                 </span>
 
                 <button
