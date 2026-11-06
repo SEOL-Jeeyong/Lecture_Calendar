@@ -4,9 +4,9 @@ import { Providers } from "./providers";
 
 // PWA 및 SEO 메타데이터 설정
 export const metadata: Metadata = {
-  title: "강의일정/수납체크 캘린더",
-  description: "강의일정/수납체크 캘린더",
-  manifest: "/manifest.json?v=4",
+  title: "강의 캘린더 - 강의일정/수납체크",
+  description: "강의 캘린더 - 강의일정/수납체크",
+  manifest: "/manifest.json?v=5",
   applicationName: "강의 캘린더",
   appleWebApp: {
     capable: true,
@@ -14,9 +14,9 @@ export const metadata: Metadata = {
     title: "강의 캘린더",
   },
   icons: {
-    icon: "/icons/icon-192.png?v=4",
-    shortcut: "/icons/icon-192.png?v=4",
-    apple: "/icons/icon-192.png?v=4",
+    icon: "/icons/icon-192.png?v=5",
+    shortcut: "/icons/icon-192.png?v=5",
+    apple: "/icons/icon-192.png?v=5",
   },
 };
 
