@@ -57,7 +57,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </h1>
               <p className="text-xs text-slate-500 hidden sm:block truncate">
-                구글 캘린더 연동 강사용 일정 및 정산 관리
+                강사용 일정 및 수납 관리
               </p>
             </div>
           </div>
