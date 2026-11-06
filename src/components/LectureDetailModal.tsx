@@ -20,6 +20,7 @@ import {
   DEFAULT_ARRIVAL_BUFFER_RULES,
   extractSimpleRegion,
   isLectureTimePassed,
+  isRelatedTravelEventCommon,
 } from "@/lib/traffic";
 import {
   resolveEventColors,
@@ -409,6 +410,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       originAddress: effectiveOrigin,
       originOrganization,
       originOrgAddress,
+      prevLecture: targetPrevLecture,
     } = getEffectiveOriginForLecture(
       targetItem,
       allLectures,
@@ -439,7 +441,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
       if (data.success && typeof data.travelMinutes === "number") {
         const newMinutes = data.travelMinutes;
-        const isFromHome = !prevLecture;
+        const isFromHome = !targetPrevLecture;
         const originDisplay = isFromHome ? "우리집" : (originOrganization || effectiveOrigin);
 
         // 목적지 표시: T맵이 파악한 간단한 지역명(예: "화성시")을 괄호에 포함 (예: "청림중학교(화성시)")
@@ -468,13 +470,19 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
         setFormData(updatedItem);
 
-        // 사용자가 'T맵 계산'을 다시 클릭(manual === true)했고 이미 등록된 강의인 경우:
-        // 기존 출발일정표를 지금 계산된 새 출발일정표로 즉시 대체(동기화)
-        if (manual && targetItem.id && !targetItem.id.startsWith("new_") && targetItem.isLecture) {
+        // 이미 등록된 강의인 경우: 팝업과 달력 출발일정 배지가 엇갈리지 않도록 즉시 동기화
+        if (
+          (manual || newMinutes !== targetItem.travelMinutes) &&
+          targetItem.id &&
+          !targetItem.id.startsWith("new_") &&
+          targetItem.isLecture
+        ) {
           try {
             await onSave(updatedItem, true);
-            setTmapSuccessNotice("기존 출발일정표가 지금 출발일정표로 대체되었습니다.");
-            setTimeout(() => setTmapSuccessNotice(""), 4000);
+            if (manual) {
+              setTmapSuccessNotice("출발일정표가 갱신되었습니다.");
+              setTimeout(() => setTmapSuccessNotice(""), 3000);
+            }
           } catch (saveErr) {
             console.warn("T맵 계산 결과 즉시 대체 실패:", saveErr);
           }
@@ -716,6 +724,33 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         Boolean(item.isCompleted) ||
         (resolvedModalIsLec && isLectureTimePassed(item, new Date(), "end"));
 
+      // 달력에 이미 연결된 출발일정 배지(🚗)가 있으면 그 배지의 실제 소요시간·출발·도착 시각을 최우선 반영하여
+      // 달력 배지 시간(예: 14:01 출발, 24분 소요)과 팝업 표시 시간이 100% 일치하도록 보장
+      const validLectureIds = new Set(
+        allLectures.filter((l) => l.isLecture && !l.isTravelItem).map((l) => l.id)
+      );
+      const matchedTravel = resolvedModalIsLec
+        ? allLectures.find((it) => isRelatedTravelEventCommon(it, item, validLectureIds))
+        : undefined;
+
+      let initialTravelMinutes = item.travelMinutes || 45;
+      if (matchedTravel) {
+        if (matchedTravel.startDateTime && matchedTravel.endDateTime) {
+          const diffMin = Math.round(
+            (new Date(matchedTravel.endDateTime).getTime() -
+              new Date(matchedTravel.startDateTime).getTime()) /
+              60000
+          );
+          if (diffMin > 0 && diffMin <= 360) {
+            initialTravelMinutes = diffMin;
+          } else if (matchedTravel.travelMinutes) {
+            initialTravelMinutes = matchedTravel.travelMinutes;
+          }
+        } else if (matchedTravel.travelMinutes) {
+          initialTravelMinutes = matchedTravel.travelMinutes;
+        }
+      }
+
       const initialData: LectureItem = {
         ...item,
         isPaid: Boolean(item.isPaid),
@@ -741,7 +776,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         isLecture: resolvedModalIsLec,
         manualLectureOverride: effectiveModalManualOverride,
         hasTravelEvent: resolvedModalIsLec ? (item.hasTravelEvent !== undefined ? item.hasTravelEvent : true) : false,
-        travelMinutes: item.travelMinutes || 45,
+        travelMinutes: initialTravelMinutes,
+        departureTime: matchedTravel?.startDateTime || item.departureTime,
+        arrivalTargetTime: matchedTravel?.endDateTime || item.arrivalTargetTime,
         googleColorId: item.googleColorId || "", // 색상이 지정되지 않은 경우 구글 캘린더 기본 색상 유지
       };
 
@@ -751,8 +788,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       setTmapError("");
       setTmapNeedsKey(false);
 
-      // 강의 일정이고 목적지 정보가 있으면 모달 열릴 때 T맵 실시간 소요시간 자동 조회
-      if (resolvedModalIsLec && extractDestinationQuery(initialData)) {
+      // 달력에 아직 확정된 출발일정 배지가 없는 경우에만 모달 오픈 시 T맵 자동 조회 실행
+      // (이미 달력에 출발일정 배지가 있는 강의는 배지 시간을 그대로 유지하고, 사용자가 🔄 버튼을 누를 때 재계산)
+      const hasSavedTravelBadge = Boolean(
+        matchedTravel && matchedTravel.id && !matchedTravel.id.startsWith("travel_")
+      );
+      if (resolvedModalIsLec && !hasSavedTravelBadge && extractDestinationQuery(initialData)) {
         fetchTmapTravelTime(initialData, false);
       }
     } else {
@@ -1746,104 +1787,115 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             </div>
           </div>
 
-          {/* 🚗 2. 강의 30분 전 도착 기준 출발시간 (T맵 실시간 연동) */}
-          {formData.isLecture && (
-            <div className="px-3.5 py-2 rounded-xl bg-blue-50/80 border border-blue-200/90 space-y-1.5 shadow-2xs">
-              <div className="flex items-center justify-between gap-1.5 flex-nowrap overflow-x-auto sm:overflow-visible py-0.5">
-                <div className="flex items-center space-x-1.5 text-xs shrink min-w-0">
-                  <div className="p-1 bg-slate-800 text-white rounded-md flex items-center justify-center shrink-0">
-                    <Car className="w-3 h-3 text-blue-300" />
-                  </div>
-                  <span className="font-bold text-slate-700 shrink-0">소요시간:</span>
-                  <span className="font-black text-slate-800 text-xs shrink-0">
-                    {formData.travelMinutes || 45}분
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => fetchTmapTravelTime(formData, true)}
-                    disabled={isCalculatingTmap}
-                    className="flex items-center space-x-1 px-2 py-0.5 bg-white hover:bg-blue-100 text-blue-700 border border-blue-300 rounded-md text-[11px] font-bold transition-colors disabled:opacity-50 shrink-0"
-                    title="강의 날짜 및 출발시간(도착 여유시간 목표) 기준 T맵 예측 소요시간 다시 계산"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${isCalculatingTmap ? "animate-spin" : ""}`} />
-                    <span>{isCalculatingTmap ? "계산중..." : "T맵 계산"}</span>
-                  </button>
-                  <span className="text-slate-300 shrink-0">|</span>
-                  <span className="font-bold text-slate-600 shrink-0">권장 출발:</span>
-                  <span className="text-xs sm:text-sm font-black text-rose-600 shrink-0">
-                    {departureTimeString}
-                  </span>
-                  <span className="text-[11px] text-slate-500 font-medium shrink-0">
-                    ({arrivalTargetTimeString} {trafficCalc.arrivalBufferMinutes || 30}분전)
-                  </span>
-                </div>
+          {/* 🚗 2. 강의 도착 기준 출발시간 (안 C: 경로 + 출발시각 + 소요시간 PC/모바일 1줄 통합형) */}
+          {formData.isLecture && (() => {
+            const originShort = prevLecture
+              ? (originOrganization || originOrgAddress || effectiveOriginAddress || "이전강의")
+                  .replace(/\s*\([^)]*\)/g, "")
+                  .trim()
+              : "우리집";
+            const destShort = (
+              formData.organization ||
+              extractDestinationQuery(formData) ||
+              "목적지"
+            )
+              .replace(/\s*\([^)]*\)/g, "")
+              .trim();
 
-                <div className="flex items-center space-x-1 shrink-0 ml-1">
-                  {extractDestinationQuery(formData) && (
-                    <a
-                      href={`tmap://search?name=${encodeURIComponent(extractDestinationQuery(formData))}`}
-                      className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0"
+            return (
+              <div className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-blue-50/80 border border-blue-200/90 shadow-2xs">
+                <div className="flex items-center justify-between gap-1 sm:gap-2 flex-nowrap min-w-0">
+                  {/* 좌측: 🚗 출발지 → 목적지 | HH:mm 출발 (N분 소요) [🔄] */}
+                  <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden">
+                    <div className="p-1 bg-slate-800 text-white rounded-md flex items-center justify-center shrink-0">
+                      <Car className="w-3 h-3 text-blue-300" />
+                    </div>
+
+                    {/* 출발지 → 목적지 (모바일 좁은 폭에서도 줄바꿈 없이 말줄임 처리) */}
+                    <span
+                      className="text-[11px] sm:text-xs font-bold text-slate-700 truncate min-w-0 shrink"
+                      title={
+                        tmapError
+                          ? `⚠️ ${tmapError}`
+                          : `${originShort} → ${destShort}`
+                      }
                     >
-                      <Navigation className="w-3 h-3" />
-                      <span>티맵 길안내</span>
-                    </a>
-                  )}
+                      {originShort} → {destShort}
+                    </span>
 
-                  {/* 시간 설정(도착 여유시간) 모달 열기 버튼 */}
-                  <button
-                    type="button"
-                    onClick={() => setIsBufferModalOpen(true)}
-                    className="p-1 bg-white hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-300 hover:border-blue-300 rounded-md shadow-2xs transition-all active:scale-95 shrink-0"
-                    title="이동시간별 강의 도착 여유시간 설정 변경"
-                  >
-                    <Settings className="w-3.5 h-3.5" />
-                  </button>
+                    <span className="text-slate-300 text-xs shrink-0 select-none">|</span>
+
+                    {/* 출발 시각 및 소요시간 (PC/모바일 모두 줄바꿈 금지) */}
+                    <span className="text-xs sm:text-[13px] font-black text-rose-600 whitespace-nowrap shrink-0">
+                      {departureTimeString} 출발
+                    </span>
+                    <span className="text-[11px] sm:text-xs text-slate-600 font-bold whitespace-nowrap shrink-0">
+                      ({formData.travelMinutes || 45}분 소요)
+                    </span>
+
+                    {/* T맵 재계산 아이콘 버튼 */}
+                    <button
+                      type="button"
+                      onClick={() => fetchTmapTravelTime(formData, true)}
+                      disabled={isCalculatingTmap}
+                      className={`p-1 rounded-md border text-[11px] font-bold transition-colors disabled:opacity-50 shrink-0 flex items-center justify-center ${
+                        tmapSuccessNotice
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                          : tmapError
+                            ? "bg-amber-50 text-amber-700 border-amber-300"
+                            : "bg-white hover:bg-blue-100 text-blue-700 border-blue-300"
+                      }`}
+                      title={
+                        tmapError
+                          ? `⚠️ ${tmapError} (클릭하여 다시 계산)`
+                          : tmapSuccessNotice
+                            ? tmapSuccessNotice
+                            : "T맵 예측 소요시간 다시 계산"
+                      }
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isCalculatingTmap ? "animate-spin" : ""}`} />
+                    </button>
+                  </div>
+
+                  {/* 우측: [티맵 길안내] [⚙️] */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {tmapNeedsKey && onOpenSettings ? (
+                      <button
+                        type="button"
+                        onClick={onOpenSettings}
+                        className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md font-bold text-[11px] flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors"
+                      >
+                        <Key className="w-3 h-3 shrink-0" />
+                        <span className="hidden sm:inline">T맵 키 등록</span>
+                        <span className="sm:hidden">키등록</span>
+                      </button>
+                    ) : (
+                      extractDestinationQuery(formData) && (
+                        <a
+                          href={`tmap://search?name=${encodeURIComponent(extractDestinationQuery(formData))}`}
+                          className="px-1.5 sm:px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap"
+                        >
+                          <Navigation className="w-3 h-3 shrink-0" />
+                          <span className="hidden sm:inline">티맵 길안내</span>
+                          <span className="sm:hidden">티맵</span>
+                        </a>
+                      )
+                    )}
+
+                    {/* 시간 설정(도착 여유시간) 모달 열기 버튼 */}
+                    <button
+                      type="button"
+                      onClick={() => setIsBufferModalOpen(true)}
+                      className="p-1 bg-white hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-300 hover:border-blue-300 rounded-md shadow-2xs transition-all active:scale-95 shrink-0"
+                      title="이동시간별 강의 도착 여유시간 설정 변경"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-
-              {/* T맵 재계산 시 기존 출발일정표 실시간 대체 성공 알림 배너 */}
-              {tmapSuccessNotice && (
-                <div className="flex items-center space-x-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-lg text-[11px] font-bold animate-fadeIn">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>{tmapSuccessNotice}</span>
-                </div>
-              )}
-
-              {/* T맵 경로 요약 또는 API 키 안내 표시 */}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1 border-t border-blue-200/50">
-                <div className="text-slate-600 font-medium truncate">
-                  {tmapRouteSummary ? (
-                    <span className="text-blue-800 font-semibold">
-                      📍 {prevLecture ? "이전 강의 경로" : "T맵 경로"}: {formatTmapRouteDisplay(tmapRouteSummary, !prevLecture)}
-                    </span>
-                  ) : tmapError ? (
-                    <span className="text-amber-700 font-semibold">
-                      ⚠️ {tmapError}
-                    </span>
-                  ) : (
-                    <span>
-                      📍 {prevLecture ? "이전 강의 경로" : "T맵 경로"}: <b>{prevLecture ? (originOrgAddress || originOrganization || effectiveOriginAddress) : "우리집"}</b> → <b>{(() => {
-                        const baseDest = (formData.organization || extractDestinationQuery(formData) || "미입력").replace(/\s*\([^)]*\)/g, "").trim();
-                        const reg = extractSimpleRegion(formData.orgAddress || "");
-                        return reg && !baseDest.includes(`(${reg})`) ? `${baseDest}(${reg})` : baseDest;
-                      })()}</b>
-                    </span>
-                  )}
-                </div>
-
-                {tmapNeedsKey && onOpenSettings && (
-                  <button
-                    type="button"
-                    onClick={onOpenSettings}
-                    className="flex items-center space-x-1 px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded-md font-bold text-[11px] shrink-0 transition-colors"
-                  >
-                    <Key className="w-3 h-3" />
-                    <span>T맵 API 키 등록</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* 상태 스위치 배너 (강의 일정일 때만 표시: 강의 완료 & 수납 완료 + 입금일 + 강사료 통합) */}
           {formData.isLecture && (

@@ -343,7 +343,15 @@ export function mapEventToLectureItem(event: any): LectureItem {
           : "",
         colorPresetId: isTravel ? "gray-travel" : parsed.colorPresetId,
         hasTravelEvent: parsed.hasTravelEvent !== undefined ? Boolean(parsed.hasTravelEvent) : resolvedIsLecture,
-        travelMinutes: parsed.travelMinutes || 45,
+        travelMinutes: (() => {
+          if (isTravel && startDateTime && endDateTime) {
+            const diff = Math.round(
+              (new Date(endDateTime).getTime() - new Date(startDateTime).getTime()) / 60000
+            );
+            if (diff > 0 && diff <= 360) return diff;
+          }
+          return parsed.travelMinutes || 45;
+        })(),
         relatedLectureId: parsed.relatedLectureId || "",
         updatedAt: effectiveUpdatedAt,
       };
@@ -441,7 +449,15 @@ export function mapEventToLectureItem(event: any): LectureItem {
     paidDate: structuredNewGoogle?.paidDate || "",
     colorPresetId: isTravel ? "gray-travel" : undefined,
     hasTravelEvent: isLec,
-    travelMinutes: 45,
+    travelMinutes: (() => {
+      if (isTravel && startDateTime && endDateTime) {
+        const diff = Math.round(
+          (new Date(endDateTime).getTime() - new Date(startDateTime).getTime()) / 60000
+        );
+        if (diff > 0 && diff <= 360) return diff;
+      }
+      return 45;
+    })(),
     updatedAt: event.updated || new Date().toISOString(),
   };
 }
