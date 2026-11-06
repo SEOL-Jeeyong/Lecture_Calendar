@@ -59,6 +59,12 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
     } catch (e) {
       console.warn("로컬스토리지 저장 실패:", e);
     }
+    // 프로젝트 폴더 내 data/user_settings.json에도 도착 여유시간 설정 동기화
+    fetch("/api/settings/user-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ arrivalBufferRules: rules }),
+    }).catch(() => {});
     if (onSave) {
       onSave(rules);
     }

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff } from "lucide-react";
+import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2 } from "lucide-react";
 import {
   normalizeGeminiApiKey,
 } from "@/lib/traffic";
@@ -30,13 +30,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [tmapKey, setTmapKey] = useState(tmapApiKey);
   const [geminiKey, setGeminiKey] = useState(geminiApiKey);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [jsonLoadMsg, setJsonLoadMsg] = useState<string>("");
 
   useEffect(() => {
     setAddress(originAddress);
     setTmapKey(tmapApiKey);
     setGeminiKey(geminiApiKey);
     setShowGeminiKey(false);
+    setJsonLoadMsg("");
   }, [originAddress, tmapApiKey, geminiApiKey, isOpen]);
+
+  // 프로젝트 폴더 내 data/user_settings.json에서 설정값 읽어와 입력칸에 즉시 채워넣기
+  const handleLoadFromJsonFile = async () => {
+    try {
+      const res = await fetch("/api/settings/user-config", { cache: "no-store" });
+      const data = await res.json();
+      if (data?.success && data?.config) {
+        const cfg = data.config;
+        if (cfg.originAddress) setAddress(cfg.originAddress);
+        if (cfg.tmapApiKey) setTmapKey(cfg.tmapApiKey);
+        if (cfg.geminiApiKey !== undefined) {
+          setGeminiKey(normalizeGeminiApiKey(cfg.geminiApiKey));
+        }
+        setJsonLoadMsg("data/user_settings.json 파일에서 설정과 API 키를 채워 넣었습니다!");
+        setTimeout(() => setJsonLoadMsg(""), 3500);
+      }
+    } catch {
+      setJsonLoadMsg("JSON 파일을 불러오지 못했습니다.");
+    }
+  };
 
   useModalEscape(isOpen, onClose, 30);
 
@@ -81,6 +103,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             className="p-5 sm:p-6 space-y-4 overflow-y-auto overscroll-contain touch-pan-y flex-1 min-h-0"
             style={{ WebkitOverflowScrolling: "touch" }}
           >
+          {/* 폴더 내 JSON 파일 자동 백업 및 수동 불러오기 안내 배너 */}
+          <div className="p-3 bg-blue-50/80 border border-blue-200/80 rounded-xl flex items-center justify-between gap-2">
+            <div className="text-xs text-slate-700 leading-snug">
+              <p className="font-bold text-blue-900">📂 폴더 내 JSON 파일 영구 보관 연동됨</p>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                <code className="text-blue-700 font-mono">data/user_settings.json</code>에 자동 저장되어 쿠키/캐시 삭제 시에도 자동 복원됩니다.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleLoadFromJsonFile}
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-100 text-blue-700 border border-blue-300 text-xs font-bold shadow-2xs active:scale-95 transition-all"
+              title="data/user_settings.json 파일에서 API 키 및 주소를 즉시 채워넣기"
+            >
+              <FolderDown className="w-3.5 h-3.5" />
+              <span>JSON에서 채우기</span>
+            </button>
+          </div>
+          {jsonLoadMsg && (
+            <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+              <span>{jsonLoadMsg}</span>
+            </div>
+          )}
+
           <div>
             <label className="flex items-center space-x-1.5 font-bold text-slate-700 mb-1.5">
               <MapPin className="w-4 h-4 text-blue-600" />

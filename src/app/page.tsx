@@ -468,29 +468,92 @@ export default function HomePage() {
     document.addEventListener("visibilitychange", handleVis);
 
     const savedOrigin = localStorage.getItem("user_origin_address");
-    if (savedOrigin && savedOrigin !== "경기 수원시 팔달구 매산로 1") {
-      setOriginAddress(savedOrigin);
-    } else {
-      setOriginAddress(DEFAULT_ORIGIN_ADDRESS);
+    const initialOrigin =
+      savedOrigin && savedOrigin !== "경기 수원시 팔달구 매산로 1"
+        ? savedOrigin
+        : DEFAULT_ORIGIN_ADDRESS;
+    setOriginAddress(initialOrigin);
+    if (!savedOrigin || savedOrigin === "경기 수원시 팔달구 매산로 1") {
       localStorage.setItem("user_origin_address", DEFAULT_ORIGIN_ADDRESS);
     }
 
     const savedKey = localStorage.getItem(TMAP_API_KEY_STORAGE_KEY);
-    if (savedKey) {
-      setTmapApiKey(savedKey);
-    } else {
-      setTmapApiKey(DEFAULT_TMAP_API_KEY);
+    const initialTmapKey = savedKey || DEFAULT_TMAP_API_KEY;
+    setTmapApiKey(initialTmapKey);
+    if (!savedKey) {
       localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, DEFAULT_TMAP_API_KEY);
     }
 
     const savedGeminiKey = localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY);
+    let initialGeminiKey = "";
     if (savedGeminiKey) {
-      const cleanedGeminiKey = normalizeGeminiApiKey(savedGeminiKey);
-      setGeminiApiKey(cleanedGeminiKey);
-      if (cleanedGeminiKey !== savedGeminiKey) {
-        localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, cleanedGeminiKey);
+      initialGeminiKey = normalizeGeminiApiKey(savedGeminiKey);
+      setGeminiApiKey(initialGeminiKey);
+      if (initialGeminiKey !== savedGeminiKey) {
+        localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, initialGeminiKey);
       }
     }
+
+    // 📂 프로젝트 폴더 내 data/user_settings.json 과 양방향 자동 동기화
+    // - 브라우저 쿠키/사이트 데이터 삭제 시 JSON 파일에서 API 키 및 기본정보 자동 복원
+    // - 브라우저에만 저장되어 있던 기존 API 키가 있으면 JSON 파일로 자동 백업
+    fetch("/api/settings/user-config", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data?.success || !data?.config) return;
+        const fileCfg = data.config;
+        let needPushToFile = false;
+
+        // 1. 출발지 주소 동기화
+        const fileOrigin = (fileCfg.originAddress || "").trim();
+        if ((!savedOrigin || savedOrigin === DEFAULT_ORIGIN_ADDRESS) && fileOrigin && fileOrigin !== DEFAULT_ORIGIN_ADDRESS) {
+          setOriginAddress(fileOrigin);
+          localStorage.setItem("user_origin_address", fileOrigin);
+        } else if (initialOrigin && initialOrigin !== fileOrigin) {
+          needPushToFile = true;
+        }
+
+        // 2. T맵 API 키 동기화
+        const fileTmap = (fileCfg.tmapApiKey || "").trim();
+        if ((!savedKey || savedKey === DEFAULT_TMAP_API_KEY) && fileTmap && fileTmap !== DEFAULT_TMAP_API_KEY) {
+          setTmapApiKey(fileTmap);
+          localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, fileTmap);
+        } else if (initialTmapKey && initialTmapKey !== fileTmap) {
+          needPushToFile = true;
+        }
+
+        // 3. Gemini API 키 동기화 (캐시 삭제 시 JSON에서 즉시 자동 채움 / 기존 키가 있으면 JSON에 자동 백업)
+        const fileGemini = normalizeGeminiApiKey(fileCfg.geminiApiKey || "");
+        if (!initialGeminiKey && fileGemini) {
+          setGeminiApiKey(fileGemini);
+          localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, fileGemini);
+        } else if (initialGeminiKey && initialGeminiKey !== fileGemini) {
+          needPushToFile = true;
+        }
+
+        // 4. 도착 여유시간 규칙 복원
+        const savedBufferRaw = localStorage.getItem("user_arrival_buffer_rules");
+        if (!savedBufferRaw && Array.isArray(fileCfg.arrivalBufferRules) && fileCfg.arrivalBufferRules.length > 0) {
+          localStorage.setItem("user_arrival_buffer_rules", JSON.stringify(fileCfg.arrivalBufferRules));
+        }
+
+        // 브라우저의 기존 설정값이 JSON 파일에 아직 반영되지 않은 경우 자동으로 data/user_settings.json에 기록
+        if (needPushToFile) {
+          fetch("/api/settings/user-config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              originAddress: initialOrigin,
+              tmapApiKey: initialTmapKey,
+              geminiApiKey: initialGeminiKey,
+              arrivalBufferRules: getSavedArrivalBufferRules(),
+            }),
+          }).catch(() => {});
+        }
+      })
+      .catch((err) => {
+        console.warn("data/user_settings.json 자동 동기화 생략:", err);
+      });
 
     const savedMonthlyLectureOnly = localStorage.getItem("monthly_lecture_only");
     if (savedMonthlyLectureOnly === "true") {
@@ -559,24 +622,39 @@ export default function HomePage() {
     setOriginAddress(finalAddr);
     localStorage.setItem("user_origin_address", finalAddr);
 
+    const finalTmapKey = newTmapKey !== undefined ? newTmapKey.trim() : tmapApiKey;
     if (newTmapKey !== undefined) {
-      setTmapApiKey(newTmapKey);
-      if (newTmapKey) {
-        localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, newTmapKey);
+      setTmapApiKey(finalTmapKey);
+      if (finalTmapKey) {
+        localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, finalTmapKey);
       } else {
         localStorage.removeItem(TMAP_API_KEY_STORAGE_KEY);
       }
     }
 
+    const finalGeminiKey =
+      newGeminiKey !== undefined ? normalizeGeminiApiKey(newGeminiKey) : geminiApiKey;
     if (newGeminiKey !== undefined) {
-      const cleanedGeminiKey = normalizeGeminiApiKey(newGeminiKey);
-      setGeminiApiKey(cleanedGeminiKey);
-      if (cleanedGeminiKey) {
-        localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, cleanedGeminiKey);
+      setGeminiApiKey(finalGeminiKey);
+      if (finalGeminiKey) {
+        localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, finalGeminiKey);
       } else {
         localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
       }
     }
+
+    // 프로젝트 폴더 내 data/user_settings.json 파일에도 즉시 영구 저장
+    fetch("/api/settings/user-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        originAddress: finalAddr,
+        tmapApiKey: finalTmapKey || DEFAULT_TMAP_API_KEY,
+        geminiApiKey: finalGeminiKey,
+        allowEmptyGemini: newGeminiKey !== undefined && finalGeminiKey === "",
+        arrivalBufferRules: getSavedArrivalBufferRules(),
+      }),
+    }).catch((err) => console.warn("data/user_settings.json 저장 실패:", err));
 
     // 설정 변경 시 최신 자동 삭제 규칙을 즉시 반영하여 일정 목록 갱신
     if (lecturesRef.current && lecturesRef.current.length > 0) {
