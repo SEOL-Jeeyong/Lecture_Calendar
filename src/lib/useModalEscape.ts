@@ -15,8 +15,64 @@ const modalStackListeners = new Set<() => void>();
 let sequenceCounter = 0;
 let isGlobalListenerAttached = false;
 
+// 스마트폰 뒤로가기 1회 터치 시 popstate/Escape 중복 발생으로 2개 팝업이 동시 닫히는 현상을 막기 위한 쿨다운 타임스탬프
+let lastModalClosedAt = 0;
+const MODAL_CLOSE_COOLDOWN_MS = 380;
+
+// 브라우저 History API(pushState / back) 스택 깊이 동기화 상태
+let pushedHistoryDepth = 0;
+let ignorePopStateCount = 0;
+
 function notifyModalStackListeners() {
   modalStackListeners.forEach((listener) => listener());
+}
+
+/**
+ * 최근 지정 시간(기본 380ms) 이내에 모달 닫기가 실행되었는지 확인
+ */
+export function wasModalRecentlyClosed(withinMs: number = MODAL_CLOSE_COOLDOWN_MS): boolean {
+  return Date.now() - lastModalClosedAt < withinMs;
+}
+
+/**
+ * 모달이 방금 닫혔음을 기록하여 직후 연쇄 닫힘을 방지
+ */
+export function markModalClosedNow(): void {
+  lastModalClosedAt = Date.now();
+}
+
+/**
+ * 사용자 클릭(onClick) 이벤트 핸들러 내부에서 동기적으로 브라우저 History 스택을 1단계 추가
+ * - Android Chrome의 History Manipulation Intervention(비동기 pushState 스킵 현상)을 원천 방지하기 위해
+ *   실제 사용자 터치/클릭 이벤트 흐름 안에서 즉시 pushState를 수행합니다.
+ */
+export function pushModalHistoryStep(): void {
+  if (typeof window === "undefined") return;
+  pushedHistoryDepth += 1;
+  window.history.pushState(
+    { lectureCalendarModalDepth: pushedHistoryDepth },
+    ""
+  );
+}
+
+export function getPushedHistoryDepth(): number {
+  return pushedHistoryDepth;
+}
+
+export function setPushedHistoryDepth(depth: number): void {
+  pushedHistoryDepth = Math.max(0, depth);
+}
+
+export function getIgnorePopStateCount(): number {
+  return ignorePopStateCount;
+}
+
+export function incrementIgnorePopStateCount(): void {
+  ignorePopStateCount += 1;
+}
+
+export function decrementIgnorePopStateCount(): void {
+  ignorePopStateCount = Math.max(0, ignorePopStateCount - 1);
 }
 
 /**
@@ -45,18 +101,26 @@ function getTopModalIndex(): number {
  * - PC Esc 키 및 스마트폰 뒤로가기(popstate) 버튼에서 공통 사용
  */
 export function closeTopmostModal(): boolean {
+  const now = Date.now();
+  // 스마트폰 뒤로가기 1회 입력 시 중복 이벤트(Escape + popstate 등)로 인해 하위 팝업까지 한꺼번에 꺼지는 현상 원천 차단
+  if (now - lastModalClosedAt < MODAL_CLOSE_COOLDOWN_MS) {
+    return true;
+  }
+
   const topIndex = getTopModalIndex();
   if (topIndex === -1) return false;
 
   const targetModal = modalEscapeStack[topIndex];
   if (!targetModal) return false;
 
+  lastModalClosedAt = now;
+
   // 연속 입력 시 동일한 팝업이 중복 호출되지 않도록 스택에서 즉시 제거 후 닫기 실행
   modalEscapeStack.splice(topIndex, 1);
   removeGlobalListenerIfEmpty();
+  targetModal.onClose();
   notifyModalStackListeners();
 
-  targetModal.onClose();
   return true;
 }
 

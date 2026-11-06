@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { X, Navigation, MapPin, Clock, Save, Key, Sparkles, SlidersHorizontal, Trash2, CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { ArrivalBufferModal } from "@/components/ArrivalBufferModal";
 import {
@@ -10,7 +10,11 @@ import {
   TRAVEL_DELETE_CRITERION_STORAGE_KEY,
   normalizeGeminiApiKey,
 } from "@/lib/traffic";
-import { useModalEscape } from "@/lib/useModalEscape";
+import {
+  useModalEscape,
+  pushModalHistoryStep,
+  markModalClosedNow,
+} from "@/lib/useModalEscape";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -46,7 +50,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTravelDeleteCriterion(getSavedTravelDeleteCriterion());
   }, [originAddress, tmapApiKey, geminiApiKey, isOpen]);
 
-  // Esc 키를 누르면 내부 팝업(도착 여유시간 설정 등)이 열려 있을 때는 최신 팝업만 닫고, 없을 때만 현재 모달 닫기
+  const lastBufferClosedAtRef = useRef<number>(0);
+
+  // Esc 키 및 스마트폰 뒤로가기를 누르면 내부 팝업(도착 여유시간 설정 등)이 열려 있을 때는 최신 팝업만 닫고, 없을 때만 현재 모달 닫기
   useEffect(() => {
     if (!isOpen) {
       setIsBufferModalOpen(false);
@@ -57,7 +63,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     isOpen,
     () => {
       if (isBufferModalOpen) {
+        lastBufferClosedAtRef.current = Date.now();
+        markModalClosedNow();
         setIsBufferModalOpen(false);
+        return;
+      }
+      if (Date.now() - lastBufferClosedAtRef.current < 400) {
         return;
       }
       onClose();
@@ -230,7 +241,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setIsBufferModalOpen(true)}
+                onClick={() => {
+                  pushModalHistoryStep();
+                  setIsBufferModalOpen(true);
+                }}
                 className="flex items-center space-x-1 px-2.5 py-1 text-xs font-bold text-blue-700 bg-white hover:bg-blue-100/80 border border-blue-200 rounded-lg shadow-2xs transition-colors"
               >
                 <SlidersHorizontal className="w-3 h-3 text-blue-600" />
@@ -321,7 +335,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       {/* 도착 여유시간 구간 설정 모달 */}
       <ArrivalBufferModal
         isOpen={isBufferModalOpen}
-        onClose={() => setIsBufferModalOpen(false)}
+        onClose={() => {
+          lastBufferClosedAtRef.current = Date.now();
+          markModalClosedNow();
+          setIsBufferModalOpen(false);
+        }}
       />
     </div>
   );

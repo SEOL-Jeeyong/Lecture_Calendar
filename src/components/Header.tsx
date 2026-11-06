@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useSession, signIn, signOut } from "next-auth/react";
 import { Calendar, RefreshCw, LogIn, LogOut, Navigation, Loader2, Smartphone } from "lucide-react";
 import { InstallPromptModal } from "./InstallPromptModal";
+import { pushModalHistoryStep } from "@/lib/useModalEscape";
 
 interface HeaderProps {
   onRefresh: () => void;
@@ -51,7 +52,10 @@ export const Header: React.FC<HeaderProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setIsInstallModalOpen(true)}
+                  onClick={() => {
+                    pushModalHistoryStep();
+                    setIsInstallModalOpen(true);
+                  }}
                   className="inline-flex text-[11px] sm:text-xs px-1.5 sm:px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200/80 hover:bg-blue-100 hover:border-blue-300 active:scale-95 transition-all cursor-pointer items-center gap-0.5 sm:gap-1 shadow-2xs shrink-0"
                   title="스마트폰 또는 윈도우 앱으로 설치하기 (PWA)"
                 >

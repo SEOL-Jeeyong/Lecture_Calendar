@@ -21,6 +21,13 @@ import {
   hasActiveModal,
   closeTopmostModal,
   useActiveModalCount,
+  wasModalRecentlyClosed,
+  pushModalHistoryStep,
+  getPushedHistoryDepth,
+  setPushedHistoryDepth,
+  getIgnorePopStateCount,
+  incrementIgnorePopStateCount,
+  decrementIgnorePopStateCount,
 } from "@/lib/useModalEscape";
 import {
   saveVersionSnapshot,
@@ -181,23 +188,21 @@ export default function HomePage() {
   // 현재 열려 있는 모든 중첩 모달/팝업 개수(도착 여유시간 설정 등 내부 2차 팝업 및 앱 설치 팝업 포함)를 실시간 추적
   const activeModalCount = useActiveModalCount();
   const openModalCount = activeModalCount + (hasActiveSearch ? 1 : 0);
+  const openModalCountRef = useRef<number>(openModalCount);
+  openModalCountRef.current = openModalCount;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     // 팝업창이 열리거나 검색어가 입력될 때 브라우저 히스토리 스택에 상태 추가
-    while (pushedModalDepthRef.current < openModalCount) {
-      pushedModalDepthRef.current += 1;
-      window.history.pushState(
-        { lectureCalendarModalDepth: pushedModalDepthRef.current },
-        ""
-      );
+    while (getPushedHistoryDepth() < openModalCount) {
+      pushModalHistoryStep();
     }
 
     // 닫기(X) 버튼, Esc 키 등으로 팝업창을 닫거나 검색어를 지웠을 때 남아있는 히스토리 스택 정리
-    while (pushedModalDepthRef.current > openModalCount) {
-      pushedModalDepthRef.current -= 1;
-      ignorePopStateCountRef.current += 1;
+    while (getPushedHistoryDepth() > openModalCount) {
+      setPushedHistoryDepth(getPushedHistoryDepth() - 1);
+      incrementIgnorePopStateCount();
       window.history.back();
     }
   }, [openModalCount]);
@@ -205,40 +210,80 @@ export default function HomePage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const handlePopState = () => {
+    const handlePopState = (event: PopStateEvent) => {
       // 닫기(X) 버튼 클릭이나 검색어 초기화로 인해 코드에서 호출한 history.back()인 경우 무시
-      if (ignorePopStateCountRef.current > 0) {
-        ignorePopStateCountRef.current -= 1;
+      if (getIgnorePopStateCount() > 0) {
+        decrementIgnorePopStateCount();
+        // 모바일 브라우저가 히스토리 엔트리를 건너뛰어 남은 팝업 수보다 깊이가 낮아진 경우 복구
+        const currentOpen = openModalCountRef.current;
+        const stateDepth =
+          typeof event.state?.lectureCalendarModalDepth === "number"
+            ? event.state.lectureCalendarModalDepth
+            : 0;
+        if (currentOpen > 0 && stateDepth < currentOpen) {
+          setPushedHistoryDepth(currentOpen);
+          window.history.pushState(
+            { lectureCalendarModalDepth: currentOpen },
+            ""
+          );
+        }
+        return;
+      }
+
+      // 방금(380ms 이내) 상위 팝업 1개가 닫혔는데 모바일 브라우저에서 연속 popstate가 발생한 경우:
+      // 하위 팝업이 연달아 꺼지지 않도록 즉시 차단하고 남은 팝업용 히스토리 스택 유지
+      if (wasModalRecentlyClosed()) {
+        const remaining = openModalCountRef.current;
+        if (remaining > 0) {
+          setPushedHistoryDepth(remaining);
+          window.history.pushState(
+            { lectureCalendarModalDepth: remaining },
+            ""
+          );
+        }
         return;
       }
 
       // 1. 열려 있는 모달/팝업이 있으면 가장 위에 열려 있는(최상위) 팝업창 1개만 닫기
       // (예: 상세모달 + 도착여유시간 설정, 설정모달 + 도착여유시간 설정, 수납확인 + 상세모달 등 2개 이상 팝업 시 1개씩 순차 닫힘)
       if (hasActiveModal()) {
-        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        const nextDepth = Math.max(0, openModalCountRef.current - 1);
+        setPushedHistoryDepth(nextDepth);
         closeTopmostModal();
+
+        // Android Chrome 등에서 히스토리 스킵이 일어나 아직 남은 팝업이 있는데도 state 깊이가 0으로 떨어진 경우 즉시 복원
+        const stateDepth =
+          typeof event.state?.lectureCalendarModalDepth === "number"
+            ? event.state.lectureCalendarModalDepth
+            : 0;
+        if (nextDepth > 0 && stateDepth < nextDepth) {
+          window.history.pushState(
+            { lectureCalendarModalDepth: nextDepth },
+            ""
+          );
+        }
         return;
       }
 
       const current = modalStateRef.current;
       // 가장 위에 열려 있는 팝업창부터 순서대로 닫고, 검색어가 입력된 상태면 검색어를 삭제하여 원래 일정표로 복원 (앱 종료 방지)
       if (current.isSettingsOpen) {
-        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setPushedHistoryDepth(getPushedHistoryDepth() - 1);
         setIsSettingsOpen(false);
       } else if (current.isDetailModalOpen) {
-        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setPushedHistoryDepth(getPushedHistoryDepth() - 1);
         setIsDetailModalOpen(false);
         setSelectedLecture(null);
       } else if (current.isBatchModalOpen) {
-        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setPushedHistoryDepth(getPushedHistoryDepth() - 1);
         setIsBatchModalOpen(false);
         setBatchItems([]);
         setBatchParseMeta(null);
       } else if (current.isVersionModalOpen) {
-        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setPushedHistoryDepth(getPushedHistoryDepth() - 1);
         setIsVersionModalOpen(false);
       } else if (current.isStatsModalOpen) {
-        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setPushedHistoryDepth(getPushedHistoryDepth() - 1);
         setIsStatsModalOpen(false);
       } else if (current.hasActiveSearch) {
         const isSearchInputFocused =
@@ -255,13 +300,13 @@ export default function HomePage() {
           }
           // 키보드가 내려간 뒤 진짜 뒤로가기(<) 버튼을 눌렀을 때 팝업이 꺼지고 일정표가 나오도록 히스토리 스택 유지
           window.history.pushState(
-            { lectureCalendarModalDepth: pushedModalDepthRef.current },
+            { lectureCalendarModalDepth: getPushedHistoryDepth() },
             ""
           );
           return;
         }
 
-        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        setPushedHistoryDepth(getPushedHistoryDepth() - 1);
         setSearchQuery("");
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
@@ -2775,6 +2820,7 @@ export default function HomePage() {
       hasTravelEvent: true,
       travelMinutes: 45,
     };
+    pushModalHistoryStep();
     setSelectedLecture(newItem);
     setIsDetailModalOpen(true);
   };
@@ -2949,8 +2995,14 @@ export default function HomePage() {
         <Header
           onRefresh={() => fetchLectures(true)}
           isLoading={isLoading}
-          onOpenSettings={() => setIsSettingsOpen(true)}
-          onOpenVersionHistory={() => setIsVersionModalOpen(true)}
+          onOpenSettings={() => {
+            pushModalHistoryStep();
+            setIsSettingsOpen(true);
+          }}
+          onOpenVersionHistory={() => {
+            pushModalHistoryStep();
+            setIsVersionModalOpen(true);
+          }}
           originAddress={originAddress}
         />
         <div className="max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8 pb-1.5 sm:pb-2 pt-0.5 border-t border-slate-100">
@@ -2964,7 +3016,10 @@ export default function HomePage() {
             canUndo={undoStack.length > 0}
             undoLabel={undoStack[undoStack.length - 1]?.label}
             onUndo={handleUndoLastAction}
-            onOpenVersionHistory={() => setIsVersionModalOpen(true)}
+            onOpenVersionHistory={() => {
+              pushModalHistoryStep();
+              setIsVersionModalOpen(true);
+            }}
             monthlyLectureOnly={monthlyLectureOnly}
             onToggleMonthlyLectureOnly={handleToggleMonthlyLectureOnly}
           />
@@ -3014,7 +3069,10 @@ export default function HomePage() {
               onResetToday={() => setCurrentDate(getKstNow())}
               paidCount={stats.paidCount}
               totalCount={stats.totalCount}
-              onOpenStats={() => setIsStatsModalOpen(true)}
+              onOpenStats={() => {
+                pushModalHistoryStep();
+                setIsStatsModalOpen(true);
+              }}
             />
 
             {/* 우측: + 새 강의 등록 (부드러운 파란 톤, h-9 통일) */}
@@ -3127,6 +3185,7 @@ export default function HomePage() {
                 if (!isNaN(itemDate.getTime())) {
                   setCurrentDate(itemDate);
                 }
+                pushModalHistoryStep();
                 setSelectedLecture(item);
                 setIsDetailModalOpen(true);
               }}
@@ -3142,7 +3201,10 @@ export default function HomePage() {
               onResetToday={() => setCurrentDate(getKstNow())}
               paidCount={stats.paidCount}
               totalCount={stats.totalCount}
-              onOpenStats={() => setIsStatsModalOpen(true)}
+              onOpenStats={() => {
+                pushModalHistoryStep();
+                setIsStatsModalOpen(true);
+              }}
             />
 
             <div className="relative shrink-0" ref={desktopAddMenuRef}>
@@ -3226,12 +3288,14 @@ export default function HomePage() {
               if (!isNaN(itemDate.getTime())) {
                 setCurrentDate(itemDate);
               }
+              pushModalHistoryStep();
               setSelectedLecture(item);
               setIsDetailModalOpen(true);
             }}
             monthlyLectureOnly={monthlyLectureOnly}
             onToggleMonthlyLectureOnly={handleToggleMonthlyLectureOnly}
             onSelectLecture={(item) => {
+              pushModalHistoryStep();
               setSelectedLecture(item);
               setIsDetailModalOpen(true);
             }}
@@ -3332,6 +3396,7 @@ export default function HomePage() {
               lectures={filteredLectures}
               onlyLectures={monthlyLectureOnly}
               onSelectLecture={(item) => {
+                pushModalHistoryStep();
                 setSelectedLecture(item);
                 setIsDetailModalOpen(true);
               }}
@@ -3383,7 +3448,10 @@ export default function HomePage() {
         originAddress={originAddress}
         allLectures={lectures}
         tmapApiKey={tmapApiKey}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => {
+          pushModalHistoryStep();
+          setIsSettingsOpen(true);
+        }}
       />
 
       <BatchImportModal
@@ -3396,7 +3464,10 @@ export default function HomePage() {
         }}
         onImport={handleBatchImport}
         parseMeta={batchParseMeta}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => {
+          pushModalHistoryStep();
+          setIsSettingsOpen(true);
+        }}
         geminiApiKey={geminiApiKey}
       />
 
@@ -3429,6 +3500,7 @@ export default function HomePage() {
         onPrevMonth={handlePrevMonth}
         onNextMonth={handleNextMonth}
         onSelectLecture={(item) => {
+          pushModalHistoryStep();
           setSelectedLecture(item);
           setIsDetailModalOpen(true);
         }}

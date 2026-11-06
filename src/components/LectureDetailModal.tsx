@@ -3,7 +3,11 @@
 import React, { useState, useEffect, useRef } from "react";
 import { LectureItem } from "@/types/lecture";
 import { formatCurrency, formatDateTimeRange, getEventDateRange, addDaysToDateStr } from "@/lib/utils";
-import { useModalEscape } from "@/lib/useModalEscape";
+import {
+  useModalEscape,
+  pushModalHistoryStep,
+  markModalClosedNow,
+} from "@/lib/useModalEscape";
 import {
   calculateDepartureSchedule,
   format24HourTime,
@@ -806,11 +810,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       setTmapNeedsKey(false);
 
       // 달력에 아직 확정된 출발일정 배지가 없는 경우에만 모달 오픈 시 T맵 자동 조회 실행
-      // (이미 달력에 출발일정 배지가 있는 강의는 배지 시간을 그대로 유지하되, 지역명이 없을 때만 지역명만 조용히 보강)
+      // (단, 강의 종료 시간이 이미 지난 강의는 출발 안내 박스가 표시되지 않으므로 불필요한 T맵 조회 생략)
       const hasSavedTravelBadge = Boolean(
         matchedTravel && matchedTravel.id && !matchedTravel.id.startsWith("travel_")
       );
-      if (resolvedModalIsLec && extractDestinationQuery(initialData)) {
+      const isInitialLectureEnded = isLectureTimePassed(initialData, new Date(), "end");
+      if (resolvedModalIsLec && !isInitialLectureEnded && extractDestinationQuery(initialData)) {
         if (!hasSavedTravelBadge) {
           fetchTmapTravelTime(initialData, false, false);
         } else if (!resolveDestinationRegionLabel(initialData)) {
@@ -823,7 +828,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     }
   }, [item, originAddress, tmapApiKey]);
 
-  // Esc 키를 누르면 내부 팝업(도착 여유시간 설정 등)이 열려 있을 때는 최신 팝업만 닫고, 없을 때만 현재 모달 닫기
+  const lastBufferClosedAtRef = useRef<number>(0);
+
+  // Esc 키 및 스마트폰 뒤로가기를 누르면 내부 팝업(도착 여유시간 설정 등)이 열려 있을 때는 최신 팝업만 닫고, 없을 때만 현재 모달 닫기
   useEffect(() => {
     if (!isOpen) {
       setIsBufferModalOpen(false);
@@ -834,7 +841,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     isOpen,
     () => {
       if (isBufferModalOpen) {
+        lastBufferClosedAtRef.current = Date.now();
+        markModalClosedNow();
         setIsBufferModalOpen(false);
+        return;
+      }
+      if (Date.now() - lastBufferClosedAtRef.current < 400) {
         return;
       }
       onClose();
@@ -883,7 +895,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           next.visitLocation = structured.visitLocation;
           next.lectureLocation = structured.lectureLocation;
           next.notes = structured.notes;
-          if (structured.fee && structured.fee > 0) {
+          if (field === "rawDescription") {
+            next.fee = structured.fee || 0;
+          } else if (structured.fee && structured.fee > 0) {
             next.fee = structured.fee;
           }
         }
@@ -1114,9 +1128,19 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       ? addDaysToDateStr(nextEndDateStr, 1)
       : new Date(`${nextEndDateStr}T${endTime}:00`).toISOString();
 
-    const updated = { ...formData, startDateTime: newStart, endDateTime: newEnd };
+    const nextEnded = isLectureTimePassed(
+      { startDateTime: newStart, endDateTime: newEnd },
+      new Date(),
+      "end"
+    );
+    const updated = {
+      ...formData,
+      startDateTime: newStart,
+      endDateTime: newEnd,
+      isCompleted: formData.isLecture ? nextEnded : formData.isCompleted,
+    };
     setFormData(updated);
-    if (updated.isLecture && extractDestinationQuery(updated)) {
+    if (updated.isLecture && !nextEnded && extractDestinationQuery(updated)) {
       fetchTmapTravelTime(updated, false);
     }
   };
@@ -1140,8 +1164,20 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       ? addDaysToDateStr(targetEndDateStr, 1)
       : new Date(`${targetEndDateStr}T${endTime}:00`).toISOString();
 
+    const nextEnded = isLectureTimePassed(
+      { startDateTime: newStart, endDateTime: newEnd },
+      new Date(),
+      "end"
+    );
     setFormData((prev) =>
-      prev ? { ...prev, startDateTime: newStart, endDateTime: newEnd } : null
+      prev
+        ? {
+            ...prev,
+            startDateTime: newStart,
+            endDateTime: newEnd,
+            isCompleted: prev.isLecture ? nextEnded : prev.isCompleted,
+          }
+        : null
     );
   };
 
@@ -1154,14 +1190,22 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
     const newStartDate = new Date(`${dateStr}T${newStartTime}:00`);
     const newEndDate = new Date(newStartDate.getTime() + prevDurationMs);
+    const newStartIso = newStartDate.toISOString();
+    const newEndIso = newEndDate.toISOString();
+    const nextEnded = isLectureTimePassed(
+      { startDateTime: newStartIso, endDateTime: newEndIso },
+      new Date(),
+      "end"
+    );
 
     const updated = {
       ...formData,
-      startDateTime: newStartDate.toISOString(),
-      endDateTime: newEndDate.toISOString(),
+      startDateTime: newStartIso,
+      endDateTime: newEndIso,
+      isCompleted: formData.isLecture ? nextEnded : formData.isCompleted,
     };
     setFormData(updated);
-    if (updated.isLecture && extractDestinationQuery(updated)) {
+    if (updated.isLecture && !nextEnded && extractDestinationQuery(updated)) {
       fetchTmapTravelTime(updated, false);
     }
   };
@@ -1173,8 +1217,22 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       getDatePart(formData.startDateTime) ||
       new Date().toISOString().substring(0, 10);
     const newEndDate = new Date(`${dateStr}T${newEndTime}:00`);
+    const newEndIso = newEndDate.toISOString();
+    const nextEnded = isLectureTimePassed(
+      { startDateTime: formData.startDateTime, endDateTime: newEndIso },
+      new Date(),
+      "end"
+    );
 
-    setFormData((prev) => (prev ? { ...prev, endDateTime: newEndDate.toISOString() } : null));
+    setFormData((prev) =>
+      prev
+        ? {
+            ...prev,
+            endDateTime: newEndIso,
+            isCompleted: prev.isLecture ? nextEnded : prev.isCompleted,
+          }
+        : null
+    );
   };
 
   // 색상 팔레트 선택 시 (강의 ON/OFF와 완전히 독립적으로 색상만 변경)
@@ -1595,6 +1653,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   const departureTimeString = format24HourTime(trafficCalc.departureTime);
   const arrivalTargetTimeString = format24HourTime(trafficCalc.arrivalTargetTime);
+  // 강의 종료 시간이 경과했는지 판별 (종료 전에는 출발 안내 박스 + 강사료만 표시, 종료 후에는 출발 안내 박스를 숨기고 완료/수납 관리 전체 박스만 표시)
+  const isLectureEnded = Boolean(
+    formData.isLecture && isLectureTimePassed(formData, new Date(), "end")
+  );
 
   return (
     <div
@@ -1808,8 +1870,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             </div>
           </div>
 
-          {/* 🚗 2. 강의 도착 기준 출발시간 (안 C: 경로 + 출발시각 + 소요시간 PC/모바일 1줄 통합형) */}
-          {formData.isLecture && (() => {
+          {/* 🚗 2. 강의 도착 기준 출발시간 (강의 종료 시간 전까지만 표시, 강의 종료 시간이 지나면 자동으로 숨김) */}
+          {formData.isLecture && !isLectureEnded && (() => {
             const originShort = prevLecture
               ? (originOrganization || originOrgAddress || effectiveOriginAddress || "이전강의")
                   .replace(/\s*\([^)]*\)/g, "")
@@ -1911,7 +1973,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     {/* 시간 설정(도착 여유시간) 모달 열기 버튼 */}
                     <button
                       type="button"
-                      onClick={() => setIsBufferModalOpen(true)}
+                      onClick={() => {
+                        pushModalHistoryStep();
+                        setIsBufferModalOpen(true);
+                      }}
                       className="p-1 bg-white hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-300 hover:border-blue-300 rounded-md shadow-2xs transition-all active:scale-95 shrink-0"
                       title="이동시간별 강의 도착 여유시간 설정 변경"
                     >
@@ -1923,8 +1988,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             );
           })()}
 
-          {/* 상태 스위치 배너 (강의 일정일 때만 표시: 강의 완료 & 수납 완료 + 입금일 + 강사료 통합) */}
-          {formData.isLecture && (
+          {/* 상태 스위치 배너 (강의 종료 시간이 지난 후에만 전체 파란 박스 영역 표시: 강의 완료 & 수납 완료 + 입금일 + 강사료 통합) */}
+          {formData.isLecture && isLectureEnded && (
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-1.5 sm:p-2 flex flex-col sm:flex-row items-stretch gap-1.5 sm:gap-2">
               {/* 강의 완료 토글 박스: 수납 영역 공간 확보를 위해 컴팩트한 너비(shrink-0 w-auto px-2.5 sm:px-3)로 최적화 */}
               <div
@@ -2098,7 +2163,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
           {/* 항목 칸막이를 없애고 1~7번 번호와 줄바꿈 텍스트로 구글 캘린더와 동일하게 기록하는 통합 영역 */}
           <div className="space-y-2.5">
-            {/* 단일 통합 텍스트창 (1. 기관명 ~ 7. 참고사항 번호와 줄바꿈 형식, 내용이 없어도 번호 유지) */}
+            {/* 단일 통합 텍스트창 (1. 기관명 ~ 8. 강사료 번호와 줄바꿈 형식, 내용이 없어도 번호 유지) */}
             <div>
               <div className="flex items-center mb-1">
                 <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs">
@@ -2122,10 +2187,14 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   if (formData.isLecture) {
                     const structured = parseStructuredLectureSections(formData.rawDescription || "");
                     if (structured && structured.isStructured) {
+                      const syncedFee =
+                        typeof structured.fee === "number"
+                          ? structured.fee
+                          : (formData.fee || 0);
                       const normalized = formatStructuredLectureText({
                         ...formData,
                         ...structured,
-                        fee: formData.fee || structured.fee,
+                        fee: syncedFee,
                         isPaid: Boolean(formData.isPaid),
                         paidDate: formData.isPaid ? (formData.paidDate || "") : "",
                       });
@@ -2134,7 +2203,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                           ? {
                               ...prev,
                               ...structured,
-                              fee: prev.fee || structured.fee || 0,
+                              fee: syncedFee,
                               isPaid: Boolean(prev.isPaid),
                               paidDate: prev.isPaid ? (prev.paidDate || "") : "",
                               rawDescription: normalized,
@@ -2142,7 +2211,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                           : null
                       );
                     }
-                    if (extractDestinationQuery(formData)) {
+                    if (!isLectureEnded && extractDestinationQuery(formData)) {
                       fetchTmapTravelTime(formData, false);
                     }
                   }
@@ -2199,7 +2268,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       {/* 이동시간별 도착 여유시간 설정 모달 */}
       <ArrivalBufferModal
         isOpen={isBufferModalOpen}
-        onClose={() => setIsBufferModalOpen(false)}
+        onClose={() => {
+          lastBufferClosedAtRef.current = Date.now();
+          markModalClosedNow();
+          setIsBufferModalOpen(false);
+        }}
         onSave={(newRules) => {
           setBufferRules(newRules);
           if (formData) {
