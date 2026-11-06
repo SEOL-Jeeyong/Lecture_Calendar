@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { X, Download, Share2, PlusSquare, Monitor, Smartphone, CheckCircle2 } from "lucide-react";
+import { useModalEscape } from "@/lib/useModalEscape";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -71,6 +72,9 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
     }
     setDeferredPrompt(null);
   };
+
+  // Esc 키 입력 시 앱 설치 안내 모달 닫기
+  useModalEscape(isOpen, onClose, 10);
 
   if (!isOpen) return null;
 
@@ -168,6 +172,34 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
                     3
                   </span>
                   <span>우측 상단의 <strong>[추가]</strong>를 누르면 바탕화면에 앱이 생성됩니다!</span>
+                </div>
+              </div>
+            </div>
+          ) : isAndroid ? (
+            /* 안드로이드 스마트폰 브라우저 (수동 설치 안내) */
+            <div className="space-y-3">
+              <div className="flex items-center space-x-2 text-slate-800 font-semibold text-sm">
+                <Smartphone className="w-4 h-4 text-blue-600" />
+                <span>스마트폰(Android)에서 앱 설치 방법</span>
+              </div>
+              <div className="space-y-2 text-xs text-slate-600 bg-slate-50 p-4 rounded-xl border border-slate-100 leading-relaxed">
+                <div className="flex items-start space-x-2.5">
+                  <span className="w-5 h-5 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold flex-shrink-0 mt-0.5">
+                    1
+                  </span>
+                  <span>
+                    Chrome 또는 삼성 인터넷 브라우저 우측 상단(또는 하단)의{" "}
+                    <strong className="text-slate-800">[메뉴 ⋮ / ≡]</strong> 버튼을 누릅니다.
+                  </span>
+                </div>
+                <div className="flex items-start space-x-2.5 pt-1">
+                  <span className="w-5 h-5 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold flex-shrink-0 mt-0.5">
+                    2
+                  </span>
+                  <span>
+                    메뉴에서 <strong className="text-blue-600">[앱 설치]</strong> 또는{" "}
+                    <strong className="text-blue-600">[홈 화면에 추가]</strong>를 선택하면 바탕화면에 앱이 생성됩니다!
+                  </span>
                 </div>
               </div>
             </div>

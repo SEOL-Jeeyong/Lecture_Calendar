@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { LectureItem } from "@/types/lecture";
 import { formatCurrency, formatDateTimeRange } from "@/lib/utils";
+import { useModalEscape } from "@/lib/useModalEscape";
 import {
   mergeConsecutiveLectures,
   extractLectureCountFromSummary,
@@ -97,15 +98,8 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
     setSelectedIndices(normalized.map((_, i) => i));
   }, [items]);
 
-  // Esc 키로 닫기
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  // Esc 키로 닫기 (중첩 모달 스택 지원)
+  useModalEscape(isOpen && items.length > 0, onClose, 10);
 
   if (!isOpen || items.length === 0) return null;
 

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { LectureItem } from "@/types/lecture";
 import { formatCurrency, formatDateTimeRange, getEventDateRange, addDaysToDateStr } from "@/lib/utils";
+import { useModalEscape } from "@/lib/useModalEscape";
 import {
   calculateDepartureSchedule,
   format24HourTime,
@@ -705,6 +706,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               (existingStructured?.isStructured ? existingStructured.lectureLocation : "") ||
               resolvedLectureLocation,
             notes: cleanedMergedNotes,
+            fee: finalInitialFee,
+            isPaid: Boolean(item.isPaid),
+            paidDate: item.isPaid ? (item.paidDate || "") : "",
           })
         : plainGeneralDesc;
 
@@ -714,6 +718,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
       const initialData: LectureItem = {
         ...item,
+        isPaid: Boolean(item.isPaid),
+        paidDate: item.isPaid ? (item.paidDate || "") : "",
         rawLocation: initialRawLocation,
         rawDescription: structuredInitialDesc,
         lectureTopic: resolvedModalIsLec ? (item.lectureTopic || autoReparsed.lectureTopic || "") : "",
@@ -755,21 +761,24 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     }
   }, [item, originAddress, tmapApiKey]);
 
-  // Esc 키를 누르면 외곽 클릭과 동일하게 모달 닫기
+  // Esc 키를 누르면 내부 팝업(도착 여유시간 설정 등)이 열려 있을 때는 최신 팝업만 닫고, 없을 때만 현재 모달 닫기
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setIsBufferModalOpen(false);
+    }
+  }, [isOpen]);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
+  useModalEscape(
+    isOpen,
+    () => {
+      if (isBufferModalOpen) {
+        setIsBufferModalOpen(false);
+        return;
       }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+      onClose();
+    },
+    20
+  );
 
   // 💡 선택된 일정(item)과 현재 폼 데이터(formData)의 ID가 일치하지 않으면 이전 일정 잔상 방지를 위해 렌더링 차단
   if (!isOpen || !formData || !item || formData.id !== item.id) return null;
@@ -779,15 +788,22 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       if (!prev) return null;
       const next = { ...prev, [field]: value };
 
-      // 강사료 수정 시: 세부 내용(rawDescription)이 1~8번 구조화 양식이라면 8. 강사료 항목도 실시간 동기화
-      if (field === "fee" && next.isLecture && !next.isTravelItem) {
-        const feeVal = Number(value) || 0;
+      // 수납 완료에서 다시 클릭하여 미수납(isPaid === false) 상태가 될 때는 선택했던 입금일(paidDate)도 함께 초기화
+      if (field === "isPaid" && !value) {
+        next.paidDate = "";
+      }
+
+      // 강사료·수납여부·입금일 수정 시: 세부 내용(rawDescription)이 1~8번 구조화 양식이라면 8. 강사료 항목도 실시간 동기화
+      if ((field === "fee" || field === "isPaid" || field === "paidDate") && next.isLecture && !next.isTravelItem) {
+        const feeVal = Number(next.fee) || 0;
         const existingStructured = parseStructuredLectureSections(next.rawDescription || "");
         if (existingStructured && existingStructured.isStructured) {
           next.rawDescription = formatStructuredLectureText({
             ...next,
             ...existingStructured,
             fee: feeVal,
+            isPaid: Boolean(next.isPaid),
+            paidDate: next.isPaid ? (next.paidDate || "") : "",
           });
         }
       }
@@ -892,11 +908,24 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     const todayStr = getTodayDateString();
     setFormData((prev) => {
       if (!prev) return null;
-      return {
+      const next: LectureItem = {
         ...prev,
         paidDate: todayStr,
         isPaid: true,
       };
+      if (next.isLecture && !next.isTravelItem) {
+        const existingStructured = parseStructuredLectureSections(next.rawDescription || "");
+        if (existingStructured && existingStructured.isStructured) {
+          next.rawDescription = formatStructuredLectureText({
+            ...next,
+            ...existingStructured,
+            fee: Number(next.fee) || 0,
+            isPaid: true,
+            paidDate: todayStr,
+          });
+        }
+      }
+      return next;
     });
   };
 
@@ -922,11 +951,25 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const handlePaidDateChange = (val: string) => {
     setFormData((prev) => {
       if (!prev) return null;
-      return {
+      const nextIsPaid = val ? true : prev.isPaid;
+      const next: LectureItem = {
         ...prev,
         paidDate: val,
-        isPaid: val ? true : prev.isPaid,
+        isPaid: nextIsPaid,
       };
+      if (next.isLecture && !next.isTravelItem) {
+        const existingStructured = parseStructuredLectureSections(next.rawDescription || "");
+        if (existingStructured && existingStructured.isStructured) {
+          next.rawDescription = formatStructuredLectureText({
+            ...next,
+            ...existingStructured,
+            fee: Number(next.fee) || 0,
+            isPaid: Boolean(nextIsPaid),
+            paidDate: nextIsPaid ? (val || "") : "",
+          });
+        }
+      }
+      return next;
     });
   };
 
@@ -1407,10 +1450,14 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           lectureLocation: resolvedLectureLoc,
           notes: resolvedNotes,
           fee: resolvedFee,
+          isPaid: Boolean(formData.isPaid),
+          paidDate: formData.isPaid ? (formData.paidDate || "") : "",
         });
 
         finalItem = {
           ...formData,
+          isPaid: Boolean(formData.isPaid),
+          paidDate: formData.isPaid ? (formData.paidDate || "") : "",
           rawLocation: resolvedAddr || formData.rawLocation || "",
           rawDescription: finalStructuredText,
           notes: resolvedNotes,
@@ -2001,6 +2048,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                         ...formData,
                         ...structured,
                         fee: formData.fee || structured.fee,
+                        isPaid: Boolean(formData.isPaid),
+                        paidDate: formData.isPaid ? (formData.paidDate || "") : "",
                       });
                       setFormData((prev) =>
                         prev
@@ -2008,6 +2057,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                               ...prev,
                               ...structured,
                               fee: prev.fee || structured.fee || 0,
+                              isPaid: Boolean(prev.isPaid),
+                              paidDate: prev.isPaid ? (prev.paidDate || "") : "",
                               rawDescription: normalized,
                             }
                           : null

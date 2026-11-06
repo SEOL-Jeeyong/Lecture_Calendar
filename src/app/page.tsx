@@ -1167,9 +1167,11 @@ export default function HomePage() {
             ? Boolean(localItem.isCompleted)
             : (googleItem.isCompleted !== undefined ? Boolean(googleItem.isCompleted) : Boolean(localItem.isCompleted));
 
-          const resolvedPaidDate = isPendingLocalSync
-            ? (localItem.paidDate || "")
-            : (googleItem.paidDate || localItem.paidDate || "");
+          const resolvedPaidDate = !resolvedIsPaid
+            ? ""
+            : isPendingLocalSync
+              ? (localItem.paidDate || "")
+              : (googleItem.paidDate || localItem.paidDate || "");
 
           if (isPendingLocalSync || needsLectureDescriptionSyncToGoogle || needsAllDayFixToGoogle || hasFeeOrPaymentSync) {
             // 💡 1) 현재 기기(로컬)에서 직접 수정한 일정 또는 종일 일정 보정 -> 구글 캘린더로 복사!
@@ -2301,6 +2303,7 @@ export default function HomePage() {
     const updated: LectureItem = {
       ...item,
       isPaid: nextIsPaid,
+      paidDate: nextIsPaid ? item.paidDate : "",
       updatedAt: nowIso,
     };
     handleUpdateLecture(updated, false);

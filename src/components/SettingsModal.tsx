@@ -10,6 +10,7 @@ import {
   TRAVEL_DELETE_CRITERION_STORAGE_KEY,
   normalizeGeminiApiKey,
 } from "@/lib/traffic";
+import { useModalEscape } from "@/lib/useModalEscape";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -45,21 +46,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTravelDeleteCriterion(getSavedTravelDeleteCriterion());
   }, [originAddress, tmapApiKey, geminiApiKey, isOpen]);
 
-  // Esc 키를 누르면 외곽 클릭과 동일하게 모달 닫기
+  // Esc 키를 누르면 내부 팝업(도착 여유시간 설정 등)이 열려 있을 때는 최신 팝업만 닫고, 없을 때만 현재 모달 닫기
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setIsBufferModalOpen(false);
+    }
+  }, [isOpen]);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
+  useModalEscape(
+    isOpen,
+    () => {
+      if (isBufferModalOpen) {
+        setIsBufferModalOpen(false);
+        return;
       }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+      onClose();
+    },
+    30
+  );
 
   if (!isOpen) return null;
 
@@ -78,7 +82,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
     >
       <div
         onClick={(e) => e.stopPropagation()}

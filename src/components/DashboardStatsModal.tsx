@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { formatCurrency } from "@/lib/utils";
+import { useModalEscape } from "@/lib/useModalEscape";
 import { LectureItem, MonthlyStats } from "@/types/lecture";
 import {
   Wallet,
@@ -76,21 +77,16 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
   // 배경 오버레이 마우스다운 여부 (텍스트 드래그 후 외부 마우스업 시 의도치 않은 모달 닫힘 방지)
   const [mouseDownTargetIsBackdrop, setMouseDownTargetIsBackdrop] = useState(false);
 
-  // ESC 키 입력 시 모달 닫기
+  // 모달 닫힐 때 탭 및 검색어 초기화
   useEffect(() => {
     if (!isOpen) {
       setActiveTab("none");
       setSearchQuery("");
-      return;
     }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
+
+  // ESC 키 입력 시 상위 팝업(상세 모달 등)이 없을 때만 현재 모달 닫기
+  useModalEscape(isOpen, onClose, 10);
 
   // 강의 데이터 분류 및 정렬 (시작일시 기준 오름차순)
   const { allLectures, unpaidLectures, paidLectures } = useMemo(() => {

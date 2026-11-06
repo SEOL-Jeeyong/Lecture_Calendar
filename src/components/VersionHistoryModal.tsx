@@ -19,6 +19,7 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { LectureItem } from "@/types/lecture";
+import { useModalEscape } from "@/lib/useModalEscape";
 import {
   CalendarVersionSnapshot,
   getVersionsByMonth,
@@ -84,6 +85,9 @@ export function VersionHistoryModal({
       setExpandedVersionId(null);
     }
   }, [isOpen, currentMonthKey]);
+
+  // Esc 키 입력 시 버전 이력 모달 닫기
+  useModalEscape(isOpen, onClose, 10);
 
   if (!isOpen) return null;
 

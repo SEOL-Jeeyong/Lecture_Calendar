@@ -5,6 +5,7 @@ import { LectureItem } from "@/types/lecture";
 import { Search, X, Calendar, MapPin, Clock, GraduationCap, ChevronRight } from "lucide-react";
 import { format, isValid } from "date-fns";
 import { ko } from "date-fns/locale";
+import { hasActiveModal } from "@/lib/useModalEscape";
 
 interface ScheduleSearchBarProps {
   searchQuery: string;
@@ -129,7 +130,7 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         // 상세 모달 등이 열려 있을 때는 모달 닫기가 우선 동작하도록 예외 처리
-        if (document.querySelector(".fixed.inset-0.z-50")) return;
+        if (hasActiveModal() || document.querySelector(".fixed.inset-0")) return;
         const isTouchDevice =
           typeof window !== "undefined" &&
           (window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 640);
