@@ -28,9 +28,15 @@ export {
   isEligibleLectureColor,
 };
 
-export function getCalendarClient(accessToken: string) {
-  const auth = new google.auth.OAuth2();
-  auth.setCredentials({ access_token: accessToken });
+export function getCalendarClient(accessToken: string, refreshToken?: string) {
+  const auth = new google.auth.OAuth2(
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_SECRET
+  );
+  auth.setCredentials({
+    access_token: accessToken,
+    ...(refreshToken ? { refresh_token: refreshToken } : {}),
+  });
   return google.calendar({ version: "v3", auth });
 }
 

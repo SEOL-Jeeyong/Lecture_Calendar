@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const calendar = getCalendarClient(session.accessToken);
+    const calendar = getCalendarClient(session.accessToken, session.refreshToken);
     const primaryBgColor = "#4b8ffe";
 
     const response = await calendar.events.list({
@@ -420,7 +420,7 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
-    const calendar = getCalendarClient(session.accessToken);
+    const calendar = getCalendarClient(session.accessToken, session.refreshToken);
     const updatedResults: LectureItem[] = [];
 
     for (const item of validItems) {
@@ -628,7 +628,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const calendar = getCalendarClient(session.accessToken);
+    const calendar = getCalendarClient(session.accessToken, session.refreshToken);
     const createdList: LectureItem[] = [];
 
     for (const it of items) {
@@ -765,7 +765,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     // 구글 캘린더에서 실제 삭제 (이미 삭제된 404/410 상태는 정상 성공으로 처리)
-    const calendar = getCalendarClient(session.accessToken);
+    const calendar = getCalendarClient(session.accessToken, session.refreshToken);
     try {
       await calendar.events.delete({
         calendarId: "primary",

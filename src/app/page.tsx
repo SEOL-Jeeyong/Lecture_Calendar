@@ -1079,13 +1079,160 @@ export default function HomePage() {
   // 양방향 일정 동기화 (강의 캘린더와 구글 캘린더 중 나중에 수정한 내용이 다른 캘린더로 상호 복사)
   // 💡 사용자가 연속해서 일정을 수정할 때 입력 튕김을 방지하기 위해, 모든 조작이 멈추고 10초 동안 유휴 상태일 때만 전체 동기화 실행
   const IDLE_SYNC_DELAY_MS = 10000;
+  const PENDING_DELETE_IDS_STORAGE_KEY = "lecture_pending_delete_ids";
+  const RECENTLY_DELETED_IDS_STORAGE_KEY = "lecture_recently_deleted_ids";
+  const RECENT_DELETE_TTL_MS = 10 * 60 * 1000; // 삭제 완료 후 10분간 구글 서버 지연 응답으로 인한 좀비 부활 원천 차단
+
   const isSyncingInFlightRef = useRef<boolean>(false);
+  const upgradeToManualSyncRef = useRef<boolean>(false);
   const lastSyncCompletedAtRef = useRef<number>(0);
   const idleAutoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasPendingScheduleIdleSyncRef = useRef<boolean>(false);
   const pendingDeleteIdsRef = useRef<Set<string>>(new Set());
+  const recentlyDeletedIdsRef = useRef<Map<string, number>>(new Map());
+  const inFlightDeleteMapRef = useRef<Map<string, Promise<boolean>>>(new Map());
   const inFlightTravelSyncTimestampRef = useRef<number>(0);
   const fetchLecturesRef = useRef<(isManual?: boolean) => Promise<void>>(async () => {});
+
+  // 로컬 스토리지에 삭제 대기 ID 및 최근 삭제 완료 ID 영구 보존 헬퍼 (새로고침/창 닫기 시에도 삭제 유실 및 부활 방지)
+  const persistDeleteStateToStorage = () => {
+    if (typeof window === "undefined") return;
+    try {
+      const pendingArr = Array.from(pendingDeleteIdsRef.current);
+      if (pendingArr.length > 0) {
+        localStorage.setItem(PENDING_DELETE_IDS_STORAGE_KEY, JSON.stringify(pendingArr));
+      } else {
+        localStorage.removeItem(PENDING_DELETE_IDS_STORAGE_KEY);
+      }
+
+      const now = Date.now();
+      const recentObj: Record<string, number> = {};
+      recentlyDeletedIdsRef.current.forEach((ts, id) => {
+        if (now - ts < RECENT_DELETE_TTL_MS) {
+          recentObj[id] = ts;
+        } else {
+          recentlyDeletedIdsRef.current.delete(id);
+        }
+      });
+      if (Object.keys(recentObj).length > 0) {
+        localStorage.setItem(RECENTLY_DELETED_IDS_STORAGE_KEY, JSON.stringify(recentObj));
+      } else {
+        localStorage.removeItem(RECENTLY_DELETED_IDS_STORAGE_KEY);
+      }
+    } catch {
+      // 스토리지 접근 오류 무시
+    }
+  };
+
+  const loadPersistedDeleteState = () => {
+    if (typeof window === "undefined") return;
+    try {
+      const rawPending = localStorage.getItem(PENDING_DELETE_IDS_STORAGE_KEY);
+      if (rawPending) {
+        const parsed = JSON.parse(rawPending);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((id) => {
+            if (typeof id === "string" && id) pendingDeleteIdsRef.current.add(id);
+          });
+        }
+      }
+      const rawRecent = localStorage.getItem(RECENTLY_DELETED_IDS_STORAGE_KEY);
+      if (rawRecent) {
+        const parsed = JSON.parse(rawRecent);
+        if (parsed && typeof parsed === "object") {
+          const now = Date.now();
+          Object.entries(parsed).forEach(([id, ts]) => {
+            if (typeof ts === "number" && now - ts < RECENT_DELETE_TTL_MS) {
+              recentlyDeletedIdsRef.current.set(id, ts);
+            }
+          });
+        }
+      }
+    } catch {
+      // 파싱 오류 무시
+    }
+  };
+
+  // 해당 일정 ID가 삭제 대기 중이거나 최근 삭제 완료된 일정인지 판별 (조회 결과에서 부활 차단용)
+  const isEventRecentlyDeletedOrPending = (id?: string): boolean => {
+    if (!id) return false;
+    if (pendingDeleteIdsRef.current.has(id)) return true;
+    const deletedAt = recentlyDeletedIdsRef.current.get(id);
+    if (deletedAt !== undefined) {
+      if (Date.now() - deletedAt < RECENT_DELETE_TTL_MS) {
+        return true;
+      }
+      recentlyDeletedIdsRef.current.delete(id);
+    }
+    return false;
+  };
+
+  // 되돌리기(Undo) 또는 버전 복원 시 삭제 블랙리스트에서 해제
+  const unmarkDeletedEventIds = (ids: string[]) => {
+    let changed = false;
+    ids.forEach((id) => {
+      if (!id) return;
+      if (pendingDeleteIdsRef.current.delete(id)) changed = true;
+      if (recentlyDeletedIdsRef.current.delete(id)) changed = true;
+    });
+    if (changed) {
+      persistDeleteStateToStorage();
+    }
+  };
+
+  // 화면 조작을 전혀 멈추지 않고(0ms 반응) 백그라운드에서 즉시 구글 캘린더 단일 삭제를 실행하며, 완료 Promise를 추적
+  const queueAndExecuteEventDelete = (rawIds: string[]): Promise<boolean>[] => {
+    const validIds = rawIds.filter(
+      (id) =>
+        Boolean(id) &&
+        !id.startsWith("travel_") &&
+        !id.startsWith("local_") &&
+        !id.startsWith("new_") &&
+        !id.startsWith("lec_")
+    );
+    if (validIds.length === 0) return [];
+
+    const now = Date.now();
+    validIds.forEach((id) => {
+      pendingDeleteIdsRef.current.add(id);
+      recentlyDeletedIdsRef.current.set(id, now);
+    });
+    persistDeleteStateToStorage();
+
+    const promises: Promise<boolean>[] = [];
+    for (const delId of validIds) {
+      const existingPromise = inFlightDeleteMapRef.current.get(delId);
+      if (existingPromise) {
+        promises.push(existingPromise);
+        continue;
+      }
+
+      const delPromise = (async () => {
+        try {
+          const res = await fetch(`/api/calendar/events?id=${encodeURIComponent(delId)}`, {
+            method: "DELETE",
+          });
+          const data = await res.json().catch(() => null);
+          if (res.ok && (!data || data.success !== false)) {
+            pendingDeleteIdsRef.current.delete(delId);
+            persistDeleteStateToStorage();
+            return true;
+          }
+          return false;
+        } catch (err) {
+          console.warn("구글 캘린더 백그라운드 일정 삭제 실패 (다음 동기화 시 재시도):", err);
+          return false;
+        } finally {
+          inFlightDeleteMapRef.current.delete(delId);
+        }
+      })();
+
+      inFlightDeleteMapRef.current.set(delId, delPromise);
+      promises.push(delPromise);
+    }
+
+    return promises;
+  };
 
   // 현재 입력/수정 모달이나 백그라운드 작업이 진행 중인지 확인하는 헬퍼
   const isEditingOrBusy = () => {
@@ -1122,10 +1269,16 @@ export default function HomePage() {
   };
 
   const fetchLectures = async (isManual: boolean = false) => {
-    // 자동 동기화 호출 시 이미 동기화 중이거나 출발일정 생성 중이면 중복 실행 방지
-    // 단, 출발일정 생성이 4초 이상 걸렸다면 락을 해제하여 전체 일정 동기화가 무한 지연되는 현상 방지
+    // 이미 동기화가 진행 중일 때 사용자가 수동 [동기화] 버튼을 클릭한 경우, 현재 진행 중인 동기화를 수동 모드로 승격하여 결과 알림 보장
+    if (isSyncingInFlightRef.current) {
+      if (isManual) {
+        upgradeToManualSyncRef.current = true;
+      }
+      return;
+    }
+
+    // 자동 동기화 호출 시 출발일정 생성 중이면 중복 실행 방지 (단, 4초 초과 시 락 해제)
     if (!isManual) {
-      if (isSyncingInFlightRef.current) return;
       const now = Date.now();
       if (inFlightTravelSyncIdsRef.current.size > 0) {
         if (now - inFlightTravelSyncTimestampRef.current > 4000) {
@@ -1137,17 +1290,25 @@ export default function HomePage() {
       }
     }
     isSyncingInFlightRef.current = true;
+    upgradeToManualSyncRef.current = isManual;
     setIsLoading(true);
     const syncStartTime = Date.now();
     try {
-      // 🗑️ 10초 유휴 시 삭제 대기 중이던 구글 일정들 일괄 삭제 실행
-      if (pendingDeleteIdsRef.current.size > 0) {
-        const deleteIds = Array.from(pendingDeleteIdsRef.current);
-        pendingDeleteIdsRef.current.clear();
-        for (const delId of deleteIds) {
-          fetch(`/api/calendar/events?id=${encodeURIComponent(delId)}`, {
-            method: "DELETE",
-          }).catch((err) => console.warn("구글 캘린더 지연 삭제 실패:", err));
+      // 🗑️ 스토리지에 보관된 미완료 삭제 대기열을 불러오고, 모든 삭제(DELETE)가 완료될 때까지 기다린(await) 후 조회(GET) 실행!
+      //    (삭제 완료 전에 GET이 먼저 실행되어 삭제했던 일정이 다시 살아나는 경합 현상 원천 차단)
+      loadPersistedDeleteState();
+      let deletedToGoogleCount = 0;
+      if (pendingDeleteIdsRef.current.size > 0 || inFlightDeleteMapRef.current.size > 0) {
+        const pendingIds = Array.from(pendingDeleteIdsRef.current);
+        if (pendingIds.length > 0) {
+          queueAndExecuteEventDelete(pendingIds);
+        }
+        const activeDeletePromises = Array.from(inFlightDeleteMapRef.current.values());
+        if (activeDeletePromises.length > 0) {
+          const deleteResults = await Promise.allSettled(activeDeletePromises);
+          deletedToGoogleCount = deleteResults.filter(
+            (r) => r.status === "fulfilled" && r.value === true
+          ).length;
         }
       }
 
@@ -1162,7 +1323,9 @@ export default function HomePage() {
         let initialTargetList: LectureItem[] = [];
         if (savedForTarget) {
           try {
-            initialTargetList = filterLecturesForMonth(JSON.parse(savedForTarget), targetYM);
+            initialTargetList = filterLecturesForMonth(JSON.parse(savedForTarget), targetYM).filter(
+              (it) => !isEventRecentlyDeletedOrPending(it?.id)
+            );
           } catch {
             initialTargetList = [];
           }
@@ -1183,7 +1346,10 @@ export default function HomePage() {
       const data = await res.json();
 
       if (data.success && Array.isArray(data.events)) {
-        const googleEvents: LectureItem[] = data.events;
+        // 방금 삭제했거나 삭제 대기 중인 ID는 구글 서버 캐시 지연으로 내려오더라도 즉시 필터링하여 좀비 부활 차단
+        const googleEvents: LectureItem[] = data.events.filter(
+          (ev: LectureItem) => !isEventRecentlyDeletedOrPending(ev?.id)
+        );
         const savedRaw = localStorage.getItem(localKey);
 
         // 현재 메모리(동일 월인 경우) 또는 로컬 스토리지에 보관된 강의 캘린더의 일정 목록 로드 (해당 월 일정만 엄격 필터링)
@@ -1197,6 +1363,7 @@ export default function HomePage() {
             localList = [];
           }
         }
+        localList = localList.filter((loc) => !isEventRecentlyDeletedOrPending(loc?.id));
 
         // 동기화 추적 변수
         let copiedToGoogleCount = 0; // 강의 캘린더 최신본 -> 구글 캘린더 복사 건수
@@ -1254,6 +1421,10 @@ export default function HomePage() {
 
         const toPatchToGoogle: LectureItem[] = [];
         const mergedLecturesMap = new Map<string, LectureItem>();
+        // 방금 구글 캘린더로 신규 업로드된 일정들도 병합 맵에 즉시 포함하여 첫 동기화 시 누락 방지
+        createdGoogleItems.forEach((ev) => {
+          if (ev.id) mergedLecturesMap.set(ev.id, ev);
+        });
 
         // 2. 로컬 일정과 구글 캘린더 일정 비교 (양방향 최신 수정 기준 동기화)
         for (const localItem of localList) {
@@ -1543,9 +1714,14 @@ export default function HomePage() {
           );
         }
 
-        // 수동 '동기화' 버튼 클릭 시 상세 피드백 안내
-        if (isManual) {
+        // 수동 '동기화' 버튼 클릭 시 상세 피드백 안내 (자동 동기화 중 수동 클릭으로 승격된 경우 포함)
+        const effectiveIsManual = isManual || upgradeToManualSyncRef.current;
+        upgradeToManualSyncRef.current = false;
+        if (effectiveIsManual) {
           const changeNotes: string[] = [];
+          if (deletedToGoogleCount > 0) {
+            changeNotes.push(`• 강의 캘린더에서 삭제한 ${deletedToGoogleCount}건 ➔ 구글 캘린더에서 삭제 완료`);
+          }
           if (copiedToGoogleCount > 0) {
             changeNotes.push(`• 강의 캘린더에서 수정한 ${copiedToGoogleCount}건 ➔ 구글 캘린더로 복사 반영`);
           }
@@ -1574,13 +1750,19 @@ export default function HomePage() {
         const localKey = `lecture_events_${currentYM}`;
         const saved = localStorage.getItem(localKey);
         if (saved) {
-          const cleaned = sanitizeLectures(filterLecturesForMonth(JSON.parse(saved), currentYM));
+          const cleaned = sanitizeLectures(
+            filterLecturesForMonth(JSON.parse(saved), currentYM).filter(
+              (it) => !isEventRecentlyDeletedOrPending(it?.id)
+            )
+          );
           loadedYMRef.current = currentYM;
           lecturesRef.current = cleaned;
           setLectures(cleaned);
           safeSetLocalStorage(localKey, JSON.stringify(cleaned));
         }
-        if (isManual && data.message) {
+        const effectiveIsManual = isManual || upgradeToManualSyncRef.current;
+        upgradeToManualSyncRef.current = false;
+        if (effectiveIsManual && data.message) {
           alert(data.message);
         }
       }
@@ -1589,13 +1771,19 @@ export default function HomePage() {
       const localKey = `lecture_events_${currentYM}`;
       const saved = localStorage.getItem(localKey);
       if (saved) {
-        const cleaned = sanitizeLectures(filterLecturesForMonth(JSON.parse(saved), currentYM));
+        const cleaned = sanitizeLectures(
+          filterLecturesForMonth(JSON.parse(saved), currentYM).filter(
+            (it) => !isEventRecentlyDeletedOrPending(it?.id)
+          )
+        );
         loadedYMRef.current = currentYM;
         lecturesRef.current = cleaned;
         setLectures(cleaned);
         safeSetLocalStorage(localKey, JSON.stringify(cleaned));
       }
-      if (isManual) {
+      const effectiveIsManual = isManual || upgradeToManualSyncRef.current;
+      upgradeToManualSyncRef.current = false;
+      if (effectiveIsManual) {
         alert("동기화 중 오류가 발생했습니다: " + (e?.message || e));
       }
     } finally {
@@ -2515,10 +2703,11 @@ export default function HomePage() {
       const travelsToDelete = nextList.filter((it) => isRelatedTravelEvent(it, targetItem));
       if (travelsToDelete.length > 0) {
         const deleteIds = new Set(travelsToDelete.map((t) => t.id));
-        for (const travelToDelete of travelsToDelete) {
-          if (travelToDelete.id && !travelToDelete.id.startsWith("travel_")) {
-            pendingDeleteIdsRef.current.add(travelToDelete.id);
-          }
+        const googleIdsToDelete = travelsToDelete
+          .map((t) => t.id)
+          .filter((id) => Boolean(id) && !id.startsWith("travel_"));
+        if (googleIdsToDelete.length > 0) {
+          queueAndExecuteEventDelete(googleIdsToDelete);
         }
         nextList = nextList.filter((it) => !deleteIds.has(it.id));
       }
@@ -2531,7 +2720,7 @@ export default function HomePage() {
   };
 
   /**
-   * 단일 일정 삭제 (구글 캘린더 동기 삭제 및 연관 출발 일정 정리)
+   * 단일 일정 삭제 (0ms 로컬 즉각 반영 + 백그라운드 비차단 즉시 구글 캘린더 삭제 + 영구 삭제 큐로 부활 원천 차단)
    */
   const handleDeleteLecture = async (item: LectureItem) => {
     const currentList = lecturesRef.current && lecturesRef.current.length > 0 ? lecturesRef.current : lectures;
@@ -2545,19 +2734,13 @@ export default function HomePage() {
     const relatedTravels = currentList.filter((it) => isRelatedTravelEvent(it, item));
     const relatedIds = new Set(relatedTravels.map((t) => t.id));
 
-    // 1. 상태 및 로컬 스토리지에서 삭제 (0ms 즉각 반영)
+    // 1. 상태 및 로컬 스토리지에서 삭제 (0ms 즉각 반영 — 연속 삭제/수정 시 버벅거림 0%)
     const nextList = currentList.filter((it) => it.id !== item.id && !relatedIds.has(it.id));
     saveToLocal(nextList);
 
-    // 2. 삭제할 구글 ID들을 pendingDeleteIdsRef에 보관 (10초 유휴 시 구글 캘린더에서 일괄 삭제)
-    if (item.id && !item.id.startsWith("travel_") && !item.id.startsWith("local_") && !item.id.startsWith("new_")) {
-      pendingDeleteIdsRef.current.add(item.id);
-    }
-    for (const relatedTravel of relatedTravels) {
-      if (relatedTravel.id && !relatedTravel.id.startsWith("travel_") && !relatedTravel.id.startsWith("local_") && !relatedTravel.id.startsWith("new_")) {
-        pendingDeleteIdsRef.current.add(relatedTravel.id);
-      }
-    }
+    // 2. 삭제할 구글 ID들을 로컬 스토리지 기반 삭제 큐/블랙리스트에 즉시 기록하고 백그라운드에서 비차단 삭제 전송
+    const idsToDelete = [item.id, ...relatedTravels.map((t) => t.id)].filter(Boolean);
+    queueAndExecuteEventDelete(idsToDelete);
 
     scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
   };
@@ -2803,8 +2986,9 @@ export default function HomePage() {
       );
     }
 
-    // 2. 화면 및 로컬 스토리지 상태를 스냅샷의 일정 데이터로 즉시 복원
+    // 2. 화면 및 로컬 스토리지 상태를 스냅샷의 일정 데이터로 즉시 복원 (삭제 블랙리스트 해제 포함)
     const targetLectures = snapshot.lectures || [];
+    unmarkDeletedEventIds(targetLectures.map((it) => it.id));
     saveToLocal(targetLectures);
     scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
 
@@ -2876,8 +3060,9 @@ export default function HomePage() {
     const currentList = lecturesRef.current;
     const targetLectures = lastSnapshot.lectures || [];
 
-    // 1. 스택에서 마지막 상태 pop 및 화면/로컬스토리지 즉시 복원
+    // 1. 스택에서 마지막 상태 pop 및 화면/로컬스토리지 즉시 복원 (삭제 블랙리스트 해제 포함)
     setUndoStack((prev) => prev.slice(0, -1));
+    unmarkDeletedEventIds(targetLectures.map((it) => it.id));
     saveToLocal(targetLectures);
     scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
 
