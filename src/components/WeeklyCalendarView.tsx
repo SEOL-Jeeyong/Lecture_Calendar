@@ -2614,17 +2614,23 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                     </div>
                   )}
 
-                  {/* 해당 요일의 일정 블록들 렌더링 (얇고 깔끔한 폰트 + 날짜가 지난 일정은 흐리게 표시) */}
+                  {/* 해당 요일의 일정 블록들 렌더링 (얇고 깔끔한 폰트 + 종료시간이 지난 일정은 흐리게 표시) */}
                   {layoutDayEvents(dayEvents, calculatePosition).map((posEvent) => {
                     const item = posEvent.item;
                     const isTravelBlock = posEvent.isTravelBlock;
                     const isMultiColumn = posEvent.totalColumns > 1;
                     const isBeingDragged = dragPreview?.item.id === item.id;
 
-                    const colors = resolveEventColors(item, isPastDate);
-
                     const sDate = parseSafeDate(item.startDateTime) || new Date();
                     const eDate = parseSafeDate(item.endDateTime);
+                    const effectiveEndDate =
+                      eDate && eDate.getTime() > sDate.getTime()
+                        ? eDate
+                        : new Date(sDate.getTime() + 30 * 60 * 1000);
+                    const nowMs = (currentTime || getKstNow()).getTime();
+                    const isPastEvent = effectiveEndDate.getTime() <= nowMs;
+
+                    const colors = resolveEventColors(item, isPastEvent);
 
                     const startTimeFormatted =
                       format24HourTime(item.startDateTime) || format(sDate, "HH:mm");

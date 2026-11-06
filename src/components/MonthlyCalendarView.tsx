@@ -192,12 +192,25 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
               {/* 해당 날짜의 일정 목록 */}
               <div className="space-y-0.5 sm:space-y-1 flex-1 overflow-y-auto max-h-[140px] sm:max-h-[160px] pr-0 sm:pr-0.5 scrollbar-thin">
                 {dayEvents.map((item) => {
-                  const colors = resolveEventColors(item, isPastDate);
                   const sDate = parseSafeDate(item.startDateTime);
+                  const eDate = parseSafeDate(item.endDateTime);
                   const isAllDay =
                     item.startDateTime.length === 10 ||
                     (item.startDateTime.includes("T00:00:00") &&
                       (item.endDateTime || "").includes("T23:59"));
+                  const effectiveEnd =
+                    eDate && sDate && eDate.getTime() > sDate.getTime()
+                      ? eDate
+                      : sDate
+                        ? new Date(sDate.getTime() + 30 * 60 * 1000)
+                        : null;
+                  const nowMs = (currentTime || getKstNow()).getTime();
+                  const isPastEvent = isAllDay
+                    ? isPastDate
+                    : effectiveEnd
+                      ? effectiveEnd.getTime() <= nowMs
+                      : isPastDate;
+                  const colors = resolveEventColors(item, isPastEvent);
                   const startTimeStr =
                     !isAllDay && sDate ? format(sDate, "HH:mm") : "";
 

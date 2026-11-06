@@ -96,7 +96,7 @@ function darkenHex(hex: string, factor: number = 0.72): string {
  * - 1순위: 구글 캘린더에 지정된 고유 색상(colorId: 1~11, teal)이 있는 경우 -> 100% 구글 원본 색상 그대로 반영!
  * - 2순위: 시스템 자동생성 출발/이동 안내 블록이고 색상 미지정인 경우 -> 회색 칼럼 (#616161)
  * - 3순위: 기본 색상 -> 구글 캘린더 주 캘린더 기본 색상(#4b8ffe) 100% 일치 적용
- * - isPastDate가 true(오늘 이전 날짜)인 경우 색상을 흰색과 배합하여 흐리게 반환 (오늘 일정은 시간과 무관하게 선명하게 유지)
+ * - isPastDate가 true(일정 종료시간이 지난 경우)인 경우 색상을 흰색과 배합하여 흐리게 반환
  */
 export function resolveEventColors(
   item: {
