@@ -1553,11 +1553,13 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           ? structured.notes
           : (parsed?.notes || formData.notes || "");
 
+        // 강의 종료 전에는 세부 내용의 '8. 강사료'(structured.fee)가 formData.fee와 실시간 동기화되며,
+        // 저장 시에도 formData.fee(또는 8. 강사료)가 수납관리 통계에 정확히 반영되도록 보장
         const resolvedFee =
           typeof formData.fee === "number" && formData.fee > 0
             ? formData.fee
-            : (structured?.fee && structured.fee > 0)
-              ? structured.fee
+            : structured?.isStructured
+              ? (structured.fee || 0)
               : (parsed?.fee || 0);
 
         const finalStructuredText = formatStructuredLectureText({
