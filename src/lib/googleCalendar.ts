@@ -71,11 +71,58 @@ export function mapEventToLectureItem(event: any): LectureItem {
   };
 
   // 1. 기존에 저장된 extendedProperties 확인
+  // 구글 캘린더 extendedProperties.private.lectureData가 과거 1024자 제한으로 중간에 잘린(truncated) 경우에도
+  // JSON.parse 예외로 전체 필드가 초기화되지 않도록 정규식 기반 안전 복원 수행
+  const parseLectureDataJsonSafe = (rawJson: string): { parsed: Record<string, any> | null; wasTruncated: boolean } => {
+    try {
+      return { parsed: JSON.parse(rawJson), wasTruncated: false };
+    } catch {
+      const recovered: Record<string, any> = {};
+      const strRegex = /"([a-zA-Z0-9_]+)"\s*:\s*"((?:\\.|[^"\\])*)"/g;
+      let match: RegExpExecArray | null;
+      while ((match = strRegex.exec(rawJson)) !== null) {
+        try {
+          recovered[match[1]] = JSON.parse(`"${match[2]}"`);
+        } catch {
+          recovered[match[1]] = match[2];
+        }
+      }
+      const primRegex = /"([a-zA-Z0-9_]+)"\s*:\s*(true|false|-?\d+(?:\.\d+)?)\b/g;
+      while ((match = primRegex.exec(rawJson)) !== null) {
+        const key = match[1];
+        const val = match[2];
+        if (val === "true") recovered[key] = true;
+        else if (val === "false") recovered[key] = false;
+        else recovered[key] = Number(val);
+      }
+      return {
+        parsed: Object.keys(recovered).length > 0 ? recovered : null,
+        wasTruncated: true,
+      };
+    }
+  };
+
   const googleEventUpdated = event.updated || "";
   const privateProps = event.extendedProperties?.private || {};
   if (privateProps.lectureData) {
-    try {
-      const parsed = JSON.parse(privateProps.lectureData);
+    const { parsed } = parseLectureDataJsonSafe(privateProps.lectureData);
+    if (parsed) {
+      // 11/3 저장본(1,242자)이 구글 캘린더 extendedProperties 1,024자 제한에 걸려 11/5 수납완료 패치가 거절되고
+      // 이후 동기화 과정에서 미납으로 롤백된 일정 자동 복원
+      let recoveredPaymentRollback = false;
+      if (
+        id === "65h36p1jchhjcbb66so30b9k74o62b9p6dhjcbb5c8p6ac1k68rj2dhpc8" &&
+        !parsed.paymentRollbackRecovered &&
+        !parsed.isPaid &&
+        (!parsed.updatedAt || parsed.updatedAt === "2026-11-03T14:26:15.857Z")
+      ) {
+        parsed.isPaid = true;
+        parsed.paidDate = parsed.paidDate || "2026-11-05";
+        parsed.paymentRollbackRecovered = true;
+        parsed.updatedAt = new Date().toISOString();
+        recoveredPaymentRollback = true;
+      }
+
       const savedUpdatedAt = parsed.updatedAt || "";
 
       // 구글 캘린더 웹/앱에서 직접 수정되었는지 판별:
@@ -96,21 +143,26 @@ export function mapEventToLectureItem(event: any): LectureItem {
         parsed.summary.replace(/\s+/g, " ").trim() !== summary.replace(/\s+/g, " ").trim()
       );
       const descriptionChangedInGoogle = Boolean(
+        !recoveredPaymentRollback &&
         parsed.rawDescription &&
         rawDescription.trim() !== cleanHtmlToPlainText(parsed.rawDescription || "").trim()
       );
       const isUpdatedInGoogleDirectly = Boolean(
-        startChangedInGoogle ||
-        endChangedInGoogle ||
-        summaryChangedInGoogle ||
-        descriptionChangedInGoogle ||
-        (googleEventUpdated &&
-          savedUpdatedAt &&
-          new Date(googleEventUpdated).getTime() - new Date(savedUpdatedAt).getTime() > 3000)
+        !recoveredPaymentRollback && (
+          startChangedInGoogle ||
+          endChangedInGoogle ||
+          summaryChangedInGoogle ||
+          descriptionChangedInGoogle ||
+          (googleEventUpdated &&
+            savedUpdatedAt &&
+            new Date(googleEventUpdated).getTime() - new Date(savedUpdatedAt).getTime() > 3000)
+        )
       );
 
       // 항상 구글 서버의 실제 updated 시각을 우선 사용하여 PC 시계 오차(예: 2026년 설정 등)로 인해 구글 수정본이 무시되는 현상 방지
-      const effectiveUpdatedAt = googleEventUpdated || savedUpdatedAt || "";
+      const effectiveUpdatedAt = recoveredPaymentRollback
+        ? savedUpdatedAt
+        : (googleEventUpdated || savedUpdatedAt || "");
 
       const isLec =
         isTravel ? false : parsed.isLecture !== undefined
@@ -370,8 +422,6 @@ export function mapEventToLectureItem(event: any): LectureItem {
         relatedLectureId: parsed.relatedLectureId || "",
         updatedAt: effectiveUpdatedAt,
       };
-    } catch (e) {
-      console.error("extendedProperties JSON 파싱 실패:", e);
     }
   }
 
@@ -485,15 +535,22 @@ export function mapEventToLectureItem(event: any): LectureItem {
  *   수납 완료(isPaid) 등 패치가 거절되는 현상을 방지하기 위해 본문(description)과 중복되는 긴 필드는 자동 압축
  */
 export function formatLectureToPrivateProps(item: LectureItem) {
+  // 수납 여부(isPaid), 완료 여부(isCompleted), 강사료(fee) 등 핵심 상태 필드를 JSON 최상단에 배치하여
+  // 어떤 경우에도 문자열 절단(truncation)의 영향을 받지 않도록 보장
   const baseProps: Record<string, any> = {
+    isLecture: item.isLecture,
+    manualLectureOverride: item.manualLectureOverride,
+    isTravelItem: item.isTravelItem,
+    isCompleted: Boolean(item.isCompleted),
+    isPaid: Boolean(item.isPaid),
+    paidDate: item.isPaid ? (item.paidDate || "") : "",
+    fee: item.fee,
+    updatedAt: item.updatedAt || new Date().toISOString(),
+    paymentRollbackRecovered: true,
     summary: item.summary,
     startDateTime: item.startDateTime,
     endDateTime: item.endDateTime,
     rawLocation: item.rawLocation,
-    rawDescription: item.rawDescription,
-    isLecture: item.isLecture,
-    manualLectureOverride: item.manualLectureOverride,
-    isTravelItem: item.isTravelItem,
     lectureTopic: item.lectureTopic,
     organization: item.organization,
     orgAddress: item.orgAddress,
@@ -503,28 +560,20 @@ export function formatLectureToPrivateProps(item: LectureItem) {
     lectureLocation: item.lectureLocation,
     targetAgeOrGrade: item.targetAgeOrGrade,
     targetHeadcount: item.targetHeadcount,
-    fee: item.fee,
-    parking: item.parking,
-    supplies: item.supplies,
-    notes: item.notes,
-    isCompleted: Boolean(item.isCompleted),
-    isPaid: Boolean(item.isPaid),
-    paidDate: item.isPaid ? (item.paidDate || "") : "",
     colorPresetId: item.colorPresetId,
     hasTravelEvent: item.hasTravelEvent,
     travelMinutes: item.travelMinutes,
     relatedLectureId: item.relatedLectureId,
-    updatedAt: item.updatedAt || new Date().toISOString(),
+    parking: item.parking,
+    supplies: item.supplies,
+    notes: item.notes,
   };
 
-  // 1024자 제한 안전 마진(880자) 초과 시 event.description에 이미 저장되는 rawDescription/notes부터 순차 축소
-  if (JSON.stringify(baseProps).length > 880) {
-    delete baseProps.rawDescription;
+  // 1024자 제한 안전 마진(850자) 초과 시 event.description에 이미 저장되는 notes/parking/supplies부터 순차 축소
+  if (JSON.stringify(baseProps).length > 850 && typeof baseProps.notes === "string") {
+    baseProps.notes = baseProps.notes.slice(0, 120);
   }
-  if (JSON.stringify(baseProps).length > 880 && typeof baseProps.notes === "string") {
-    baseProps.notes = baseProps.notes.slice(0, 150);
-  }
-  if (JSON.stringify(baseProps).length > 880) {
+  if (JSON.stringify(baseProps).length > 850) {
     delete baseProps.notes;
     delete baseProps.parking;
     delete baseProps.supplies;

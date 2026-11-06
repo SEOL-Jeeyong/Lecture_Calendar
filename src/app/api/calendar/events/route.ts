@@ -108,156 +108,12 @@ export async function GET(req: NextRequest) {
       return !deletedEventIds.has(event.id) && summary !== "(피클)" && !summary.includes("(피클)");
     });
 
-    // 🚗 동일한 날짜/시간대에 중복 생성된 출발 일정 감지 및 1개만 남기고 구글 캘린더에서 자동 일괄 삭제
-    const duplicateTravelIds = new Set<string>();
-    const deleteDuplicatePromises: Promise<any>[] = [];
+    // 💡 사용자가 등록·수정한 일정의 위치에 과거에 등록한 일정(출발일정 포함)이 겹치더라도
+    // 둘 중 하나를 임의로 삭제하지 않고 둘 다 그대로 유지합니다.
+    const nonDuplicateItems = activeItems;
 
-    // 날짜별로 출발 일정들을 묶어서 그룹화
-    const travelEventsByDate = new Map<string, any[]>();
-    activeItems.forEach((event: any) => {
-      const summary = (event.summary || "").trim();
-      const desc = (event.description || "").trim();
-      const isTravel =
-        summary.includes("🚗") ||
-        summary.startsWith("[출발]") ||
-        summary.includes("[출발]") ||
-        desc.includes("[권장 출발시간]") ||
-        checkIfTravelEvent(summary, desc) ||
-        (summary.includes("출발") && (summary.includes("권장") || summary.includes("소요") || summary.includes("출강") || summary.includes("이동")));
-
-      if (isTravel) {
-        const startDt = event.start?.dateTime || event.start?.date || "";
-        const dateStr = getKstDateString(startDt) || startDt.split("T")[0] || startDt.substring(0, 10);
-        if (!travelEventsByDate.has(dateStr)) {
-          travelEventsByDate.set(dateStr, []);
-        }
-        travelEventsByDate.get(dateStr)!.push(event);
-      }
-    });
-
-    // 각 날짜 내에서 출발 시간 오차가 35분 이내인 출발 일정은 중복으로 판정하여 1개만 남기고 삭제
-    travelEventsByDate.forEach((events, dateStr) => {
-      events.sort((a, b) => {
-        const aTime = new Date(a.start?.dateTime || a.start?.date || 0).getTime();
-        const bTime = new Date(b.start?.dateTime || b.start?.date || 0).getTime();
-        return aTime - bTime;
-      });
-
-      for (let i = 0; i < events.length; i++) {
-        const current = events[i];
-        if (duplicateTravelIds.has(current.id)) continue;
-
-        for (let j = i + 1; j < events.length; j++) {
-          const next = events[j];
-          if (duplicateTravelIds.has(next.id)) continue;
-
-          const curTime = new Date(current.start?.dateTime || current.start?.date || 0).getTime();
-          const nextTime = new Date(next.start?.dateTime || next.start?.date || 0).getTime();
-
-          // 동일 날짜에 35분 이내로 붙어있는 동일/유사 출발 일정은 중복으로 판정
-          let sameRelatedLecture = false;
-          try {
-            const p1 = current.extendedProperties?.private?.lectureData ? JSON.parse(current.extendedProperties.private.lectureData) : null;
-            const p2 = next.extendedProperties?.private?.lectureData ? JSON.parse(next.extendedProperties.private.lectureData) : null;
-            if (p1?.relatedLectureId && p2?.relatedLectureId && p1.relatedLectureId === p2.relatedLectureId) {
-              sameRelatedLecture = true;
-            }
-          } catch {}
-
-          if (sameRelatedLecture || (!isNaN(curTime) && !isNaN(nextTime) && Math.abs(nextTime - curTime) <= 35 * 60 * 1000)) {
-            duplicateTravelIds.add(next.id);
-            deleteDuplicatePromises.push(
-              calendar.events
-                .delete({
-                  calendarId: "primary",
-                  eventId: next.id,
-                })
-                .then(() => {
-                  console.log(`[Google Sync] 중복 출발일정(${next.id}, ${next.summary}) 구글 캘린더 자동 삭제 완료`);
-                })
-                .catch((err) => {
-                  console.warn(`[Google Sync] 중복 출발일정(${next.id}) 삭제 실패:`, err?.message || err);
-                })
-            );
-          }
-        }
-      }
-    });
-
-    // 🚗 전체 기간에서도 '🚗' 출발 일정을 검색하여 혹시 다른 달에 있는 중복도 일괄 정리
-    let globalTravelEvents: any[] = [];
-    try {
-      const travelSearchRes = await calendar.events.list({
-        calendarId: "primary",
-        q: "🚗",
-        singleEvents: true,
-        maxResults: 250,
-      });
-      const allTravelEvents = travelSearchRes.data.items || [];
-      globalTravelEvents = allTravelEvents;
-      const globalTravelByDate = new Map<string, any[]>();
-
-      allTravelEvents.forEach((ev: any) => {
-        if (!ev.id || duplicateTravelIds.has(ev.id)) return;
-        const startDt = ev.start?.dateTime || ev.start?.date || "";
-        const dateStr = getKstDateString(startDt) || startDt.split("T")[0] || startDt.substring(0, 10);
-        if (!globalTravelByDate.has(dateStr)) {
-          globalTravelByDate.set(dateStr, []);
-        }
-        globalTravelByDate.get(dateStr)!.push(ev);
-      });
-
-      globalTravelByDate.forEach((events) => {
-        events.sort((a, b) => {
-          const aTime = new Date(a.start?.dateTime || a.start?.date || 0).getTime();
-          const bTime = new Date(b.start?.dateTime || b.start?.date || 0).getTime();
-          return aTime - bTime;
-        });
-
-        for (let i = 0; i < events.length; i++) {
-          const current = events[i];
-          if (duplicateTravelIds.has(current.id)) continue;
-
-          for (let j = i + 1; j < events.length; j++) {
-            const next = events[j];
-            if (duplicateTravelIds.has(next.id)) continue;
-
-            const curTime = new Date(current.start?.dateTime || current.start?.date || 0).getTime();
-            const nextTime = new Date(next.start?.dateTime || next.start?.date || 0).getTime();
-
-            if (!isNaN(curTime) && !isNaN(nextTime) && Math.abs(nextTime - curTime) <= 35 * 60 * 1000) {
-              duplicateTravelIds.add(next.id);
-              deleteDuplicatePromises.push(
-                calendar.events
-                  .delete({
-                    calendarId: "primary",
-                    eventId: next.id,
-                  })
-                  .then(() => {
-                    console.log(`[Google Sync] 전역검색 중복 출발일정(${next.id}, ${next.summary}) 구글 캘린더 자동 삭제 완료`);
-                  })
-                  .catch((err) => {
-                    console.warn(`[Google Sync] 전역검색 중복 출발일정(${next.id}) 삭제 실패:`, err?.message || err);
-                  })
-              );
-            }
-          }
-        }
-      });
-    } catch (searchErr) {
-      console.warn("[Google Sync] 전역 출발일정 중복 검색 중 오류:", searchErr);
-    }
-
-    if (deleteDuplicatePromises.length > 0) {
-      console.log(`[Google Sync] 중복 출발일정 ${deleteDuplicatePromises.length}개 구글 캘린더 자동 정리 시작...`);
-      await Promise.allSettled(deleteDuplicatePromises);
-      console.log(`[Google Sync] 중복 출발일정 정리 완료.`);
-    }
-
-    // 중복 제거된 유효 일정만 1차 유지
-    const nonDuplicateItems = activeItems.filter((event: any) => !duplicateTravelIds.has(event.id));
-
-    // 🚗 강의시간이 지난 강의의 출발 일정 감지 및 구글 캘린더에서 자동 일괄 삭제
+    // 🚗 강의시간이 이미 지난 강의의 자동 생성 출발 일정 감지 및 구글 캘린더에서 자동 일괄 삭제
+    // (단, 사용자가 직접 등록한 미래/현재의 출발 일정이나 겹치는 일정은 절대 삭제하지 않음)
     const passedTravelIds = new Set<string>();
     const deletePassedTravelPromises: Promise<any>[] = [];
     const now = new Date();
@@ -284,6 +140,18 @@ export async function GET(req: NextRequest) {
       const travelItem = allMappedLectures.find((it) => it.id === ev.id);
       if (!travelItem) return;
 
+      // 시스템이 자동 생성하여 relatedLectureId가 명시된 배지인지 확인
+      let hasExplicitRelatedLectureId = false;
+      try {
+        const rawData = ev.extendedProperties?.private?.lectureData;
+        if (rawData) {
+          const parsed = JSON.parse(rawData);
+          if (parsed?.relatedLectureId) {
+            hasExplicitRelatedLectureId = true;
+          }
+        }
+      } catch {}
+
       // 이 출발 일정과 연관된 강의 검색
       const relatedLecture = validLectures.find((lec) =>
         isRelatedTravelEventCommon(travelItem, lec, validLectureIds)
@@ -292,13 +160,12 @@ export async function GET(req: NextRequest) {
       let shouldDelete = false;
 
       if (relatedLecture) {
-        // 연관 강의의 강의 시작시간(startDateTime)이 현재 시각보다 과거인 경우 자동 삭제
+        // 연관 강의의 강의 시작시간(startDateTime)이 현재 시각보다 과거인 경우에만 자동 삭제
         if (isLectureTimePassed(relatedLecture, now, "start")) {
           shouldDelete = true;
         }
-      } else {
-        // 연관 강의가 존재하지 않는 잔여 출발 일정(본 강의가 삭제되었거나 일반 일정으로 전환된 경우):
-        // 과거/미래 날짜 여부와 무관하게 즉시 구글 캘린더에서 자동 삭제!
+      } else if (hasExplicitRelatedLectureId && isLectureTimePassed(travelItem, now, "end")) {
+        // 시스템이 자동 생성했던 출발 배지 중 본 강의가 삭제되었고 출발 일정 자체의 종료 시간도 이미 지난 경우에만 정리
         shouldDelete = true;
       }
 
@@ -326,40 +193,26 @@ export async function GET(req: NextRequest) {
       console.log(`[Google Sync] 지난 강의 출발일정 정리 완료.`);
     }
 
-    // 지난 강의 출발 일정이 완전히 제거된 최종 유효 이벤트 목록
+    // 지난 강의 출발 일정이 제거된 최종 유효 이벤트 목록
     const activeValidItems = nonDuplicateItems.filter((event: any) => !passedTravelIds.has(event.id));
 
-    // ⚡ 구글 캘린더의 기존 모든 출발 일정들을 일일이 수동 수정할 필요 없이,
-    // 표준 포맷 (강의캘린더의 KST 숫자 그대로 🚗\nHH:mm\nHH:mm, 목적지 제거, 소요시간 표기, 구글 캘린더 공식 회색 8번)으로 자동 일괄 규격화 동기화
+    // ⚡ 구글 캘린더의 출발 배지(🚗 / [출발])를 최신 수정된 시작·종료 시각(KST 24시간제 🚗\nHH:mm\nHH:mm)에 맞춰 표준화 동기화
     const autoPatchTasks: Array<() => Promise<boolean>> = [];
     const patchedTravelEventIds = new Set<string>();
 
     const candidatesForTravelPatch = [...activeValidItems];
-    for (const gev of globalTravelEvents) {
-      if (
-        gev &&
-        gev.id &&
-        !duplicateTravelIds.has(gev.id) &&
-        !passedTravelIds.has(gev.id) &&
-        !candidatesForTravelPatch.some((a) => a.id === gev.id)
-      ) {
-        candidatesForTravelPatch.push(gev);
-      }
-    }
 
     candidatesForTravelPatch.forEach((event: any) => {
       if (!event?.id || patchedTravelEventIds.has(event.id)) return;
       const summary = (event.summary || "").trim();
       const desc = (event.description || "").trim();
-      const isTravelSummary =
+      const isSystemTravelBadge =
         summary.includes("🚗") ||
         summary.startsWith("[출발]") ||
-        summary.includes("[출발]") ||
         desc.includes("[권장 출발시간]") ||
-        checkIfTravelEvent(summary, desc) ||
-        (summary.includes("출발") && (summary.includes("권장") || summary.includes("소요") || summary.includes("출강") || summary.includes("이동")));
+        Boolean(event.extendedProperties?.private?.lectureData && checkIfTravelEvent(summary, desc));
 
-      if (isTravelSummary) {
+      if (isSystemTravelBadge) {
         patchedTravelEventIds.add(event.id);
         const startDt = event.start?.dateTime || event.start?.date || "";
         const endDt = event.end?.dateTime || event.end?.date || "";
@@ -396,11 +249,13 @@ export async function GET(req: NextRequest) {
             location: "",
           };
 
-          // extendedProperties 내부에 과거 UTC 오차 제목이 저장되어 있다면 함께 갱신
+          // extendedProperties 내부에 과거 제목이나 이전 시간이 저장되어 있다면 최종 수정된 시간으로 함께 갱신
           if (event.extendedProperties?.private?.lectureData) {
             try {
               const parsedData = JSON.parse(event.extendedProperties.private.lectureData);
               parsedData.summary = standardSummary;
+              parsedData.startDateTime = startDt;
+              parsedData.endDateTime = endDt;
               if (parsedData.notes && depStr && arrStr) {
                 parsedData.notes = String(parsedData.notes)
                   .replace(/출발\s*:\s*\d{2}:\d{2}/, `출발: ${depStr}`)
@@ -476,14 +331,21 @@ export async function GET(req: NextRequest) {
         }
         if (ev.extendedProperties?.private?.lectureData) {
           try {
-            const oldSaved = JSON.parse(ev.extendedProperties.private.lectureData);
+            const rawLectureData = ev.extendedProperties.private.lectureData;
+            const oldSaved = JSON.parse(rawLectureData);
             if (
+              rawLectureData.length > 900 ||
               Boolean(oldSaved.isLecture) !== Boolean(it.isLecture) ||
-              (oldSaved.organization || "").trim() !== (it.organization || "").trim()
+              (oldSaved.organization || "").trim() !== (it.organization || "").trim() ||
+              Boolean(oldSaved.isPaid) !== Boolean(it.isPaid) ||
+              (oldSaved.paidDate || "").trim() !== (it.paidDate || "").trim()
             ) {
               needsRetroPatch = true;
             }
-          } catch {}
+          } catch {
+            // 과거 1024자 제한으로 잘린(truncated) lectureData는 즉시 정상 JSON으로 복구 패치
+            needsRetroPatch = true;
+          }
         }
 
         const expectedDescription = formatLectureDescription(it);
@@ -548,68 +410,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 🔗 동일 날짜·동일 기관에서 10분~20분(최대 30분) 간격으로 연속 진행되는 분할 강의들을
-    // 1개의 긴 강의 일정으로 자동 병합하고 제목 뒤에 (N) 표시 (병합된 나머지 분할 강의는 구글 캘린더에서도 자동 정리)
-    const mergeSyncPromises: Promise<any>[] = [];
-    const mappedLectures = mergeConsecutiveLectures(rawMappedLectures, {
-      maxGapMinutes: 30,
-      onMergedAway: (mergedAwayItems, mergedPrimaryItems) => {
-        for (const away of mergedAwayItems) {
-          if (away.id && !away.id.startsWith("travel_") && !away.id.startsWith("local_")) {
-            mergeSyncPromises.push(
-              calendar.events
-                .delete({
-                  calendarId: "primary",
-                  eventId: away.id,
-                })
-                .catch((err) => {
-                  console.warn(`[Google Sync] 연속강의 병합으로 분할 일정(${away.id}) 삭제 실패:`, err?.message || err);
-                })
-            );
-          }
-        }
-
-        for (const primary of mergedPrimaryItems) {
-          if (primary.id && !primary.id.startsWith("travel_") && !primary.id.startsWith("local_")) {
-            const privateProps = formatLectureToPrivateProps(primary);
-            const dStart = new Date(primary.startDateTime);
-            const dEnd = new Date(primary.endDateTime);
-            mergeSyncPromises.push(
-              calendar.events
-                .patch({
-                  calendarId: "primary",
-                  eventId: primary.id,
-                  requestBody: {
-                    summary: primary.summary,
-                    location: primary.rawLocation !== undefined ? primary.rawLocation : (primary.orgAddress || primary.organization || ""),
-                    description: formatLectureDescription(primary),
-                    start: {
-                      dateTime: isNaN(dStart.getTime()) ? primary.startDateTime : dStart.toISOString(),
-                      timeZone: "Asia/Seoul",
-                    },
-                    end: {
-                      dateTime: isNaN(dEnd.getTime()) ? primary.endDateTime : dEnd.toISOString(),
-                      timeZone: "Asia/Seoul",
-                    },
-                    extendedProperties: {
-                      private: {
-                        lectureData: JSON.stringify(privateProps),
-                      },
-                    },
-                  },
-                })
-                .catch((err) => {
-                  console.warn(`[Google Sync] 연속강의 병합 대표 일정(${primary.id}) 패치 실패:`, err?.message || err);
-                })
-            );
-          }
-        }
-      },
-    });
-
-    if (mergeSyncPromises.length > 0) {
-      await Promise.allSettled(mergeSyncPromises);
-    }
+    // 💡 겹치거나 인접한 두 일정이 있더라도 기존 일정을 삭제(병합 삭제)하지 않고 모두 그대로 보존하여 반환
+    const mappedLectures = rawMappedLectures;
 
     return NextResponse.json({
       success: true,

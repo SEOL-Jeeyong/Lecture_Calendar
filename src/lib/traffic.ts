@@ -1241,9 +1241,9 @@ export function isRelatedTravelEventCommon(
   }
 
   // 7. 강의 시작시간(lecStart) 기준 도착 시간(itEnd)이 유효 범위 내에 있는지 판별
-  // (강의 시작 전 -10분 ~ 240분 사이에 도착하는지 판별)
+  // (사용자가 출발/이동 일정을 강의 시작 시간과 겹치게 직접 수정/등록한 경우까지 포함하도록 -120분 ~ 240분 허용)
   const minutesBeforeLecture = (lecStart.getTime() - itEnd.getTime()) / (60 * 1000);
-  if (minutesBeforeLecture >= -10 && minutesBeforeLecture <= 240) {
+  if (minutesBeforeLecture >= -120 && minutesBeforeLecture <= 240) {
     return true;
   }
 

@@ -3,8 +3,9 @@
 import { LectureItem } from "@/types/lecture";
 import { checkIfExcludedNonLectureEvent, isEligibleLectureColor } from "@/lib/lectureClassifier";
 import { isValidOrganizationName } from "@/lib/parser";
+import { pruneVersionSnapshots } from "@/lib/versionManager";
 
-const CACHE_STORAGE_KEY = "AI_LECTURE_CLASSIFICATION_CACHE_V4";
+const CACHE_STORAGE_KEY = "AI_LECTURE_CLASSIFICATION_CACHE_V5";
 
 export interface CachedAiClassification {
   isLecture: boolean;
@@ -16,14 +17,22 @@ export interface CachedAiClassification {
 }
 
 /**
- * 일정 내용 변경 감지용 간단 해시 생성
+ * 일정 내용 변경 감지용 경량 해시 생성 (원문 전체 저장으로 인한 로컬 스토리지 용량 폭증 방지)
  */
 function createContentHash(item: Partial<LectureItem>): string {
   const s = (item.summary || "").trim();
   const d = (item.rawDescription || item.notes || "").trim();
   const l = (item.rawLocation || item.lectureLocation || "").trim();
   const f = item.fee || 0;
-  return `${s}___${d}___${l}___${f}`;
+  const raw = `${s}|${d}|${l}|${f}`;
+  let h1 = 5381;
+  let h2 = 52711;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charCodeAt(i);
+    h1 = (h1 * 33) ^ ch;
+    h2 = (h2 * 33) ^ ch;
+  }
+  return `${raw.length}_${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
 }
 
 /**
@@ -32,6 +41,7 @@ function createContentHash(item: Partial<LectureItem>): string {
 export function loadAiClassificationCache(): Record<string, CachedAiClassification> {
   if (typeof window === "undefined") return {};
   try {
+    localStorage.removeItem("AI_LECTURE_CLASSIFICATION_CACHE_V4");
     const raw = localStorage.getItem(CACHE_STORAGE_KEY);
     if (!raw) return {};
     return JSON.parse(raw);
@@ -49,6 +59,7 @@ export function saveAiClassificationCache(
 ) {
   if (typeof window === "undefined") return;
   try {
+    localStorage.removeItem("AI_LECTURE_CLASSIFICATION_CACHE_V4");
     const current = loadAiClassificationCache();
     const updated = { ...current };
     const now = Date.now();
@@ -60,19 +71,47 @@ export function saveAiClassificationCache(
       };
     }
 
-    // 캐시 크기 관리 (최대 500개 유지, 오래된 항목 삭제)
+    // 캐시 크기 관리 (최대 300개 유지, 오래된 항목 삭제)
     const keys = Object.keys(updated);
-    if (keys.length > 500) {
+    if (keys.length > 300) {
       const sortedKeys = keys.sort((a, b) => (updated[a]?.timestamp || 0) - (updated[b]?.timestamp || 0));
-      const deleteCount = keys.length - 500;
+      const deleteCount = keys.length - 300;
       for (let i = 0; i < deleteCount; i++) {
         delete updated[sortedKeys[i]];
       }
     }
 
-    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(updated));
+    try {
+      localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(updated));
+    } catch {
+      try {
+        // 1차 복구: 오래된 버전 스냅샷 정리 및 캐시 항목 축소 후 재시도
+        pruneVersionSnapshots(3);
+        const sortedKeys = Object.keys(updated).sort((a, b) => (updated[a]?.timestamp || 0) - (updated[b]?.timestamp || 0));
+        if (sortedKeys.length > 80) {
+          const deleteCount = sortedKeys.length - 80;
+          for (let i = 0; i < deleteCount; i++) {
+            delete updated[sortedKeys[i]];
+          }
+        }
+        localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        try {
+          // 2차 복구: 버전 스냅샷 전체 비우기 후 금번 신규 항목만 저장
+          pruneVersionSnapshots(0);
+          localStorage.removeItem(CACHE_STORAGE_KEY);
+          const freshOnly: Record<string, CachedAiClassification> = {};
+          for (const [id, data] of Object.entries(newEntries)) {
+            freshOnly[id] = { ...data, timestamp: now };
+          }
+          localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(freshOnly));
+        } catch {
+          // 용량 한계 시 캐시 생략 (동작에는 지장 없음)
+        }
+      }
+    }
   } catch (e) {
-    console.warn("[AI Cache] 캐시 저장 실패:", e);
+    console.warn("[AI Cache] 캐시 저장 생략:", e);
   }
 }
 

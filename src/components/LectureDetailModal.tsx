@@ -26,6 +26,10 @@ import {
   resolveDestinationRegionLabel,
   isLectureTimePassed,
   isRelatedTravelEventCommon,
+  getSavedAutoDeletePassedTravel,
+  getSavedTravelDeleteCriterion,
+  AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY,
+  TRAVEL_DELETE_CRITERION_STORAGE_KEY,
 } from "@/lib/traffic";
 import {
   resolveEventColors,
@@ -62,6 +66,7 @@ import {
   RefreshCw,
   Key,
   Settings,
+  SlidersHorizontal,
   Users,
 } from "lucide-react";
 import {
@@ -170,6 +175,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   // 이동시간 구간별 도착 여유시간 설정 모달 상태
   const [isBufferModalOpen, setIsBufferModalOpen] = useState(false);
   const [bufferRules, setBufferRules] = useState<ArrivalBufferRule[]>(DEFAULT_ARRIVAL_BUFFER_RULES);
+  // 출발 일정표 자동 삭제 옵션 모달 상태
+  const [isTravelDeleteModalOpen, setIsTravelDeleteModalOpen] = useState(false);
+  const [autoDeleteTravel, setAutoDeleteTravel] = useState<boolean>(true);
+  const [travelDeleteCriterion, setTravelDeleteCriterion] = useState<"start" | "end">("start");
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -178,6 +187,20 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const touchStartYRef = useRef<number>(0);
   const touchStartScrollTopRef = useRef<number>(0);
   const isTouchDraggingRef = useRef<boolean>(false);
+  const formDataRef = useRef<LectureItem | null>(null);
+  const isOpenRef = useRef<boolean>(isOpen);
+  const lastInitializedKeyRef = useRef<string | null>(null);
+
+  formDataRef.current = formData;
+  isOpenRef.current = isOpen;
+
+  // 모달 내부에서 수납 상태·입금일·강의완료 상태를 변경할 때 하단 저장 버튼을 누르지 않고 닫더라도 즉시 로컬 및 구글 캘린더에 반영
+  const persistStatusChangeImmediately = (nextItem: LectureItem) => {
+    if (!nextItem.id || nextItem.id.startsWith("new_")) return;
+    Promise.resolve(onSave(nextItem, false)).catch((err) => {
+      console.warn("모달 상태 변경 즉시 저장 오류:", err);
+    });
+  };
 
   // 세부내용 텍스트 유무 및 엔터(줄바꿈)에 따른 스마트 높이 자동 조절
   // - 텍스트가 없으면 3~4칸 높이(약 88px)로 축소하여 하단 버튼이 바로 보이도록 함
@@ -273,6 +296,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setBufferRules(getSavedArrivalBufferRules());
+      setAutoDeleteTravel(getSavedAutoDeletePassedTravel());
+      setTravelDeleteCriterion(getSavedTravelDeleteCriterion());
     }
   }, [isOpen]);
 
@@ -472,17 +497,26 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           return;
         }
 
+        // 비동기 T맵 응답 대기 중 모달이 닫혔거나 다른 일정으로 전환되었다면 덮어쓰지 않음
+        if (!isOpenRef.current) {
+          return;
+        }
+        const latestBaseItem =
+          formDataRef.current && formDataRef.current.id === targetItem.id
+            ? formDataRef.current
+            : targetItem;
+
         // 새로 산출된 권장 출발 및 도착 시간 계산
         const newTraffic = calculateDepartureSchedule(
-          targetItem.startDateTime,
+          latestBaseItem.startDateTime,
           effectiveOrigin || DEFAULT_ORIGIN_ADDRESS,
-          targetItem.orgAddress,
+          latestBaseItem.orgAddress,
           newMinutes,
           bufferRules
         );
 
         const updatedItem: LectureItem = {
-          ...targetItem,
+          ...latestBaseItem,
           travelMinutes: newMinutes,
           departureTime: newTraffic.departureTime,
           arrivalTargetTime: newTraffic.arrivalTargetTime,
@@ -492,10 +526,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
         // 이미 등록된 강의인 경우: 팝업과 달력 출발일정 배지가 엇갈리지 않도록 즉시 동기화
         if (
-          (manual || newMinutes !== targetItem.travelMinutes) &&
-          targetItem.id &&
-          !targetItem.id.startsWith("new_") &&
-          targetItem.isLecture
+          (manual || newMinutes !== latestBaseItem.travelMinutes) &&
+          updatedItem.id &&
+          !updatedItem.id.startsWith("new_") &&
+          updatedItem.isLecture
         ) {
           try {
             await onSave(updatedItem, true);
@@ -521,6 +555,22 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   };
 
   useEffect(() => {
+    if (!isOpen || !item) {
+      lastInitializedKeyRef.current = null;
+      if (!item) {
+        setFormData(null);
+      }
+      return;
+    }
+
+    // 동일한 일정 팝업이 열려 있는 동안 백그라운드 저장(saveToLocal 등)으로 item 참조만 바뀐 경우에는
+    // 사용자가 모달에서 수정 중인 폼 데이터(수납 여부, 입금일, 텍스트 등)를 초기화하지 않고 보존
+    const currentInitKey = `${item.id}|${originAddress || ""}|${tmapApiKey || ""}`;
+    if (lastInitializedKeyRef.current === currentInitKey && formDataRef.current?.id === item.id) {
+      return;
+    }
+    lastInitializedKeyRef.current = currentInitKey;
+
     if (item) {
       const summary = (item.summary || "").trim();
       const combinedDescForTravel = [item.rawDescription, item.notes].filter(Boolean).join("\n");
@@ -810,12 +860,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       setTmapNeedsKey(false);
 
       // 달력에 아직 확정된 출발일정 배지가 없는 경우에만 모달 오픈 시 T맵 자동 조회 실행
-      // (단, 강의 종료 시간이 이미 지난 강의는 출발 안내 박스가 표시되지 않으므로 불필요한 T맵 조회 생략)
+      // (단, 강의 시작 시간이 이미 지난 강의는 출발 안내 박스가 표시되지 않으므로 불필요한 T맵 조회 생략)
       const hasSavedTravelBadge = Boolean(
         matchedTravel && matchedTravel.id && !matchedTravel.id.startsWith("travel_")
       );
-      const isInitialLectureEnded = isLectureTimePassed(initialData, new Date(), "end");
-      if (resolvedModalIsLec && !isInitialLectureEnded && extractDestinationQuery(initialData)) {
+      const isInitialLectureStarted = isLectureTimePassed(initialData, new Date(), "start");
+      if (resolvedModalIsLec && !isInitialLectureStarted && extractDestinationQuery(initialData)) {
         if (!hasSavedTravelBadge) {
           fetchTmapTravelTime(initialData, false, false);
         } else if (!resolveDestinationRegionLabel(initialData)) {
@@ -826,7 +876,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       // 선택된 일정이 없으면 내부 폼 데이터 초기화 (이전 일정 잔상 방지)
       setFormData(null);
     }
-  }, [item, originAddress, tmapApiKey]);
+  }, [isOpen, item, originAddress, tmapApiKey]);
 
   const lastBufferClosedAtRef = useRef<number>(0);
 
@@ -834,6 +884,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   useEffect(() => {
     if (!isOpen) {
       setIsBufferModalOpen(false);
+      setIsTravelDeleteModalOpen(false);
     }
   }, [isOpen]);
 
@@ -844,6 +895,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         lastBufferClosedAtRef.current = Date.now();
         markModalClosedNow();
         setIsBufferModalOpen(false);
+        return;
+      }
+      if (isTravelDeleteModalOpen) {
+        lastBufferClosedAtRef.current = Date.now();
+        markModalClosedNow();
+        setIsTravelDeleteModalOpen(false);
         return;
       }
       if (Date.now() - lastBufferClosedAtRef.current < 400) {
@@ -897,6 +954,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           next.notes = structured.notes;
           if (field === "rawDescription") {
             next.fee = structured.fee || 0;
+            if (structured.isPaid !== undefined) {
+              next.isPaid = structured.isPaid;
+              next.paidDate = structured.isPaid ? (structured.paidDate || next.paidDate || "") : "";
+            }
           } else if (structured.fee && structured.fee > 0) {
             next.fee = structured.fee;
           }
@@ -944,6 +1005,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         }
       } else if (!next.isLecture && !next.isTravelItem && field === "rawDescription") {
         next.notes = value || "";
+      }
+
+      // 모달 안에서 수납 완료/미수납, 입금일, 강의 완료 여부를 토글했을 때는 즉시 저장
+      if (field === "isPaid" || field === "paidDate" || field === "isCompleted") {
+        persistStatusChangeImmediately(next);
       }
 
       return next;
@@ -1001,6 +1067,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           });
         }
       }
+      persistStatusChangeImmediately(next);
       return next;
     });
   };
@@ -1045,6 +1112,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           });
         }
       }
+      persistStatusChangeImmediately(next);
       return next;
     });
   };
@@ -1128,6 +1196,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       ? addDaysToDateStr(nextEndDateStr, 1)
       : new Date(`${nextEndDateStr}T${endTime}:00`).toISOString();
 
+    const nextStarted = isLectureTimePassed(
+      { startDateTime: newStart, endDateTime: newEnd },
+      new Date(),
+      "start"
+    );
     const nextEnded = isLectureTimePassed(
       { startDateTime: newStart, endDateTime: newEnd },
       new Date(),
@@ -1140,7 +1213,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       isCompleted: formData.isLecture ? nextEnded : formData.isCompleted,
     };
     setFormData(updated);
-    if (updated.isLecture && !nextEnded && extractDestinationQuery(updated)) {
+    if (updated.isLecture && !nextStarted && extractDestinationQuery(updated)) {
       fetchTmapTravelTime(updated, false);
     }
   };
@@ -1192,6 +1265,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     const newEndDate = new Date(newStartDate.getTime() + prevDurationMs);
     const newStartIso = newStartDate.toISOString();
     const newEndIso = newEndDate.toISOString();
+    const nextStarted = isLectureTimePassed(
+      { startDateTime: newStartIso, endDateTime: newEndIso },
+      new Date(),
+      "start"
+    );
     const nextEnded = isLectureTimePassed(
       { startDateTime: newStartIso, endDateTime: newEndIso },
       new Date(),
@@ -1205,7 +1283,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       isCompleted: formData.isLecture ? nextEnded : formData.isCompleted,
     };
     setFormData(updated);
-    if (updated.isLecture && !nextEnded && extractDestinationQuery(updated)) {
+    if (updated.isLecture && !nextStarted && extractDestinationQuery(updated)) {
       fetchTmapTravelTime(updated, false);
     }
   };
@@ -1433,6 +1511,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         formData.lectureLocation || cleanLectureRoomField(parsed.lectureLocation) || "";
       const resolvedNotes = parsed.notes || formData.notes || formData.rawDescription || "";
 
+      const resolvedFee = formData.fee || parsed.fee || 0;
       const nextRawDescription = formatStructuredLectureText({
         organization: validOrg,
         orgAddress: resolvedAddr,
@@ -1442,6 +1521,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         visitLocation: resolvedVisit,
         lectureLocation: resolvedLectureLoc,
         notes: resolvedNotes,
+        fee: resolvedFee,
+        isPaid: Boolean(formData.isPaid),
+        paidDate: formData.isPaid ? (formData.paidDate || "") : "",
       });
 
       updatedItem = {
@@ -1459,7 +1541,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         lectureTopic: formData.lectureTopic || parsed.lectureTopic || "",
         targetAgeOrGrade: formData.targetAgeOrGrade || parsed.targetAgeOrGrade || "",
         targetHeadcount: formData.targetHeadcount || parsed.targetHeadcount || "",
-        fee: formData.fee || parsed.fee || 0,
+        fee: resolvedFee,
         notes: resolvedNotes,
         rawDescription: nextRawDescription,
         departureTime: trafficCalc.departureTime,
@@ -1497,7 +1579,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
     setFormData(updatedItem);
 
-    if (nextIsLecture && extractDestinationQuery(updatedItem)) {
+    if (
+      nextIsLecture &&
+      !isLectureTimePassed(updatedItem, new Date(), "start") &&
+      extractDestinationQuery(updatedItem)
+    ) {
       fetchTmapTravelTime(updatedItem, false);
     }
 
@@ -1655,7 +1741,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   const departureTimeString = format24HourTime(trafficCalc.departureTime);
   const arrivalTargetTimeString = format24HourTime(trafficCalc.arrivalTargetTime);
-  // 강의 종료 시간이 경과했는지 판별 (종료 전에는 출발 안내 박스 + 강사료만 표시, 종료 후에는 출발 안내 박스를 숨기고 완료/수납 관리 전체 박스만 표시)
+  // 강의 시작 시간이 경과했는지 판별 (강의 시작 전까지만 출발/길안내 박스를 표시하고, 강의 진행 중 및 종료 후에는 숨김)
+  const isLectureStarted = Boolean(
+    formData.isLecture && isLectureTimePassed(formData, new Date(), "start")
+  );
+  // 강의 종료 시간이 경과했는지 판별 (강의 종료 후에만 완료/수납 관리 전체 박스 표시)
   const isLectureEnded = Boolean(
     formData.isLecture && isLectureTimePassed(formData, new Date(), "end")
   );
@@ -1698,7 +1788,22 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 </label>
 
                 <div className="flex items-center gap-1.5">
-                  {!formData.isTravelItem && (
+                  {formData.isTravelItem ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAutoDeleteTravel(getSavedAutoDeletePassedTravel());
+                        setTravelDeleteCriterion(getSavedTravelDeleteCriterion());
+                        pushModalHistoryStep();
+                        setIsTravelDeleteModalOpen(true);
+                      }}
+                      title="도착 기준 및 출발일정표 자동 삭제 설정"
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 bg-slate-100 hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-blue-700 cursor-pointer select-none transition-all flex items-center space-x-1.5 text-xs font-bold shadow-2xs active:scale-95"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>출발·이동 일정 설정</span>
+                    </button>
+                  ) : (
                     <button
                       type="button"
                       onClick={handleToggleLecture}
@@ -1872,8 +1977,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             </div>
           </div>
 
-          {/* 🚗 2. 강의 도착 기준 출발시간 (강의 종료 시간 전까지만 표시, 강의 종료 시간이 지나면 자동으로 숨김) */}
-          {formData.isLecture && !isLectureEnded && (() => {
+          {/* 🚗 2. 강의 도착 기준 출발시간 (강의 시작 시간 전까지만 표시, 강의 진행 중 및 종료 후에는 자동으로 숨김) */}
+          {formData.isLecture && !isLectureStarted && (() => {
             const originShort = prevLecture
               ? (originOrganization || originOrgAddress || effectiveOriginAddress || "이전강의")
                   .replace(/\s*\([^)]*\)/g, "")
@@ -2213,7 +2318,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                           : null
                       );
                     }
-                    if (!isLectureEnded && extractDestinationQuery(formData)) {
+                    if (!isLectureStarted && extractDestinationQuery(formData)) {
                       fetchTmapTravelTime(formData, false);
                     }
                   }
@@ -2297,6 +2402,161 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           }
         }}
       />
+
+      {/* 출발·이동 일정 설정 모달 (도착 기준 설정 + 출발일정표 자동 삭제 통합) */}
+      {isTravelDeleteModalOpen && (
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            lastBufferClosedAtRef.current = Date.now();
+            markModalClosedNow();
+            setIsTravelDeleteModalOpen(false);
+          }}
+          className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer animate-in fade-in duration-200"
+        >
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
+          >
+            {/* 헤더 */}
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <Settings className="w-5 h-5 text-blue-600" />
+                <h2 className="text-base font-bold text-slate-900">
+                  출발·이동 일정 설정
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  lastBufferClosedAtRef.current = Date.now();
+                  markModalClosedNow();
+                  setIsTravelDeleteModalOpen(false);
+                }}
+                className="p-1.5 rounded-full hover:bg-slate-200 text-slate-500 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* 본문: 1) 도착 기준 설정 + 2) 지난 강의 출발일정 자동 삭제 설정 */}
+            <div className="p-5 space-y-4">
+              {/* 1. 도착 기준 설정 */}
+              <div className="p-3.5 bg-blue-50/70 rounded-xl border border-blue-100 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2 text-xs font-bold text-blue-800">
+                    <Clock className="w-4 h-4 text-blue-600" />
+                    <span>도착 기준 설정</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      pushModalHistoryStep();
+                      setIsBufferModalOpen(true);
+                    }}
+                    className="flex items-center space-x-1 px-2.5 py-1 text-xs font-bold text-blue-700 bg-white hover:bg-blue-100/80 border border-blue-200 rounded-lg shadow-2xs transition-colors"
+                  >
+                    <SlidersHorizontal className="w-3 h-3 text-blue-600" />
+                    <span>구간별 설정 변경</span>
+                  </button>
+                </div>
+                <p className="text-xs text-blue-700 leading-relaxed">
+                  이동 소요시간(10분 미만~150분 이상)에 따라 <b>20분~70분 전 도착</b>으로 맞춤 계산되며, 이동 일정이 회색 칼럼으로 캘린더에 자동 생성됩니다.
+                </p>
+              </div>
+
+              {/* 2. 지난 강의 출발일정 자동 삭제 설정 */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center space-x-2 text-xs font-bold text-slate-800 cursor-pointer">
+                    <Trash2 className="w-4 h-4 text-red-500" />
+                    <span>지난 강의 출발일정표(🚗) 자동 삭제</span>
+                  </label>
+                  <input
+                    type="checkbox"
+                    checked={autoDeleteTravel}
+                    onChange={(e) => setAutoDeleteTravel(e.target.checked)}
+                    className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500 cursor-pointer"
+                  />
+                </div>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  강의시간이 지난 강의의 출발/이동 일정표는 캘린더와 구글 캘린더에서 자동으로 안전하게 삭제됩니다.
+                </p>
+
+                {autoDeleteTravel && (
+                  <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
+                    <span className="text-[11px] font-bold text-slate-600 block">자동 삭제 기준 시점</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTravelDeleteCriterion("start")}
+                        className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                          travelDeleteCriterion === "start"
+                            ? "bg-blue-50 border-blue-400 text-blue-700 shadow-2xs font-bold"
+                            : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        <span>강의 시작 시</span>
+                        {travelDeleteCriterion === "start" && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTravelDeleteCriterion("end")}
+                        className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                          travelDeleteCriterion === "end"
+                            ? "bg-blue-50 border-blue-400 text-blue-700 shadow-2xs font-bold"
+                            : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        <span>강의 종료 시</span>
+                        {travelDeleteCriterion === "end" && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-slate-400">
+                      {travelDeleteCriterion === "start"
+                        ? "• 강의 시작 시간에 도달하면 해당 출발일정표가 즉시 삭제됩니다. (권장)"
+                        : "• 강의가 끝날 때까지 유지된 후 종료 시간에 도달하면 삭제됩니다."}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 하단 닫기 / 저장 버튼 */}
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end space-x-2">
+              <button
+                type="button"
+                onClick={() => {
+                  lastBufferClosedAtRef.current = Date.now();
+                  markModalClosedNow();
+                  setIsTravelDeleteModalOpen(false);
+                }}
+                className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-200/70 rounded-xl transition-colors"
+              >
+                닫기
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== "undefined") {
+                    localStorage.setItem(AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY, String(autoDeleteTravel));
+                    localStorage.setItem(TRAVEL_DELETE_CRITERION_STORAGE_KEY, travelDeleteCriterion);
+                  }
+                  lastBufferClosedAtRef.current = Date.now();
+                  markModalClosedNow();
+                  setIsTravelDeleteModalOpen(false);
+                }}
+                className="flex items-center space-x-1 px-5 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md shadow-blue-500/20 active:scale-95 transition-all"
+              >
+                <Save className="w-4 h-4" />
+                <span>저장</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

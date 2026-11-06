@@ -25,7 +25,52 @@ export interface CalendarVersionSnapshot {
 }
 
 const STORAGE_KEY = "lecture_calendar_version_history";
-const MAX_VERSIONS = 80; // 최대 보관할 버전 수
+const MAX_VERSIONS = 10; // 로컬 스토리지 5MB 용량 초과(QuotaExceededError) 방지를 위해 최대 보관 버전 수 제한
+
+/**
+ * 스냅샷 내 타월 오염 데이터 제거 (해당 스냅샷의 monthKey에 속하는 일정만 유지)
+ */
+function sanitizeSnapshotLectures(lectures: LectureItem[], monthKey?: string): LectureItem[] {
+  if (!Array.isArray(lectures)) return [];
+  if (!monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) return lectures;
+  return lectures.filter((item) => {
+    const s = item?.startDateTime || "";
+    const e = item?.endDateTime || "";
+    return s.startsWith(monthKey) || e.startsWith(monthKey);
+  });
+}
+
+/**
+ * 로컬 스토리지 용량 부족 시 오래된 버전 스냅샷을 정리하여 여유 공간 확보
+ */
+export function pruneVersionSnapshots(keepCount: number = 8): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (keepCount <= 0) {
+      localStorage.removeItem(STORAGE_KEY);
+      return;
+    }
+    const all = getAllVersions();
+    if (all.length === 0) return;
+    // 먼저 기존 대용량 항목을 비워 여유 공간을 확보한 뒤 정제된 스냅샷만 재저장
+    localStorage.removeItem(STORAGE_KEY);
+    const trimmed = all.slice(0, keepCount).map((snap) => {
+      const cleanedLectures = sanitizeSnapshotLectures(snap.lectures, snap.monthKey);
+      return {
+        ...snap,
+        itemCount: cleanedLectures.length,
+        lectures: cleanedLectures,
+      };
+    });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // 무시
+    }
+  }
+}
 
 /**
  * 한국어 날짜 및 시간 포맷팅 헬퍼
@@ -137,11 +182,21 @@ export function saveVersionSnapshot(
     };
 
     const updatedList = [newSnapshot, ...all].slice(0, MAX_VERSIONS);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+    } catch {
+      // 용량 초과 시 보관 개수를 단계적으로 줄여 재시도
+      const fallbackList = updatedList.slice(0, 5);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(fallbackList));
+      } catch {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    }
 
     return newSnapshot;
   } catch (err) {
-    console.error("버전 스냅샷 저장 실패:", err);
+    console.warn("버전 스냅샷 저장 생략:", err);
     return null;
   }
 }

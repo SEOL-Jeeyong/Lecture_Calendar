@@ -1,19 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
-import { X, Navigation, MapPin, Clock, Save, Key, Sparkles, SlidersHorizontal, Trash2, CheckCircle2, Eye, EyeOff } from "lucide-react";
-import { ArrivalBufferModal } from "@/components/ArrivalBufferModal";
+import React, { useState, useEffect } from "react";
+import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff } from "lucide-react";
 import {
-  getSavedAutoDeletePassedTravel,
-  getSavedTravelDeleteCriterion,
-  AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY,
-  TRAVEL_DELETE_CRITERION_STORAGE_KEY,
   normalizeGeminiApiKey,
 } from "@/lib/traffic";
 import {
   useModalEscape,
-  pushModalHistoryStep,
-  markModalClosedNow,
 } from "@/lib/useModalEscape";
 
 interface SettingsModalProps {
@@ -37,53 +30,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [tmapKey, setTmapKey] = useState(tmapApiKey);
   const [geminiKey, setGeminiKey] = useState(geminiApiKey);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
-  const [isBufferModalOpen, setIsBufferModalOpen] = useState(false);
-  const [autoDeleteTravel, setAutoDeleteTravel] = useState<boolean>(true);
-  const [travelDeleteCriterion, setTravelDeleteCriterion] = useState<"start" | "end">("start");
 
   useEffect(() => {
     setAddress(originAddress);
     setTmapKey(tmapApiKey);
     setGeminiKey(geminiApiKey);
     setShowGeminiKey(false);
-    setAutoDeleteTravel(getSavedAutoDeletePassedTravel());
-    setTravelDeleteCriterion(getSavedTravelDeleteCriterion());
   }, [originAddress, tmapApiKey, geminiApiKey, isOpen]);
 
-  const lastBufferClosedAtRef = useRef<number>(0);
-
-  // Esc 키 및 스마트폰 뒤로가기를 누르면 내부 팝업(도착 여유시간 설정 등)이 열려 있을 때는 최신 팝업만 닫고, 없을 때만 현재 모달 닫기
-  useEffect(() => {
-    if (!isOpen) {
-      setIsBufferModalOpen(false);
-    }
-  }, [isOpen]);
-
-  useModalEscape(
-    isOpen,
-    () => {
-      if (isBufferModalOpen) {
-        lastBufferClosedAtRef.current = Date.now();
-        markModalClosedNow();
-        setIsBufferModalOpen(false);
-        return;
-      }
-      if (Date.now() - lastBufferClosedAtRef.current < 400) {
-        return;
-      }
-      onClose();
-    },
-    30
-  );
+  useModalEscape(isOpen, onClose, 30);
 
   if (!isOpen) return null;
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (typeof window !== "undefined") {
-      localStorage.setItem(AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY, String(autoDeleteTravel));
-      localStorage.setItem(TRAVEL_DELETE_CRITERION_STORAGE_KEY, travelDeleteCriterion);
-    }
     const cleanedGeminiKey = normalizeGeminiApiKey(geminiKey);
     setGeminiKey(cleanedGeminiKey);
     onSaveOriginAddress(address, tmapKey.trim(), cleanedGeminiKey);
@@ -104,7 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center space-x-2">
             <Navigation className="w-5 h-5 text-blue-600" />
             <h2 className="text-base font-bold text-slate-900">
-              교통(T맵) 및 AI 기본 설정
+              사용자 기본정보 설정
             </h2>
           </div>
           <button
@@ -232,85 +192,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               키를 등록하면 표 레이아웃·주소·교실까지 AI가 정밀 분리하며, 미등록 시에는 로컬 OCR이 작동합니다.
             </p>
           </div>
-
-          <div className="p-3.5 bg-blue-50/70 rounded-xl border border-blue-100 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2 text-xs font-bold text-blue-800">
-                <Clock className="w-4 h-4 text-blue-600" />
-                <span>도착 기준 설정</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  pushModalHistoryStep();
-                  setIsBufferModalOpen(true);
-                }}
-                className="flex items-center space-x-1 px-2.5 py-1 text-xs font-bold text-blue-700 bg-white hover:bg-blue-100/80 border border-blue-200 rounded-lg shadow-2xs transition-colors"
-              >
-                <SlidersHorizontal className="w-3 h-3 text-blue-600" />
-                <span>구간별 설정 변경</span>
-              </button>
-            </div>
-            <p className="text-xs text-blue-700 leading-relaxed">
-              이동 소요시간(10분 미만~150분 이상)에 따라 <b>20분~70분 전 도착</b>으로 맞춤 계산되며, 이동 일정이 회색 칼럼으로 캘린더에 자동 생성됩니다.
-            </p>
-          </div>
-
-          {/* 지난 강의 출발일정 자동 삭제 설정 */}
-          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <label className="flex items-center space-x-2 text-xs font-bold text-slate-800 cursor-pointer">
-                <Trash2 className="w-4 h-4 text-red-500" />
-                <span>지난 강의 출발일정표(🚗) 자동 삭제</span>
-              </label>
-              <input
-                type="checkbox"
-                checked={autoDeleteTravel}
-                onChange={(e) => setAutoDeleteTravel(e.target.checked)}
-                className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500 cursor-pointer"
-              />
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              강의시간이 지난 강의의 출발/이동 일정표는 캘린더와 구글 캘린더에서 자동으로 안전하게 삭제됩니다.
-            </p>
-
-            {autoDeleteTravel && (
-              <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
-                <span className="text-[11px] font-bold text-slate-600 block">자동 삭제 기준 시점</span>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setTravelDeleteCriterion("start")}
-                    className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                      travelDeleteCriterion === "start"
-                        ? "bg-blue-50 border-blue-400 text-blue-700 shadow-2xs font-bold"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-                    }`}
-                  >
-                    <span>강의 시작 시</span>
-                    {travelDeleteCriterion === "start" && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTravelDeleteCriterion("end")}
-                    className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                      travelDeleteCriterion === "end"
-                        ? "bg-blue-50 border-blue-400 text-blue-700 shadow-2xs font-bold"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-                    }`}
-                  >
-                    <span>강의 종료 시</span>
-                    {travelDeleteCriterion === "end" && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
-                  </button>
-                </div>
-                <p className="text-[10px] text-slate-400">
-                  {travelDeleteCriterion === "start"
-                    ? "• 강의 시작 시간에 도달하면 해당 출발일정표가 즉시 삭제됩니다. (권장)"
-                    : "• 강의가 끝날 때까지 유지된 후 종료 시간에 도달하면 삭제됩니다."}
-                </p>
-              </div>
-            )}
-          </div>
           </div>
 
           <div className="px-5 sm:px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end space-x-2 shrink-0">
@@ -331,16 +212,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </form>
       </div>
-
-      {/* 도착 여유시간 구간 설정 모달 */}
-      <ArrivalBufferModal
-        isOpen={isBufferModalOpen}
-        onClose={() => {
-          lastBufferClosedAtRef.current = Date.now();
-          markModalClosedNow();
-          setIsBufferModalOpen(false);
-        }}
-      />
     </div>
   );
 };

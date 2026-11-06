@@ -1822,29 +1822,13 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         (it.summary || "").startsWith("[출발]") ||
         (it.summary || "").includes("출발 (권장)");
 
-      // 💡 강의시간이 지난 강의의 출발 일정표는 주간 캘린더 화면에서도 즉시 렌더링 제외
+      // 💡 강의시간이 지난 강의에 명시적으로 연결된 출발 일정표만 주간 캘린더 화면에서 숨김 (수동 등록하거나 겹치는 출발 일정은 모두 표시)
       if (isTravel && autoDeleteEnabled) {
         const matchedLecture = validLectures.find((lec) =>
           isRelatedTravelEventCommon(it, lec, validLectureIds)
         );
         if (matchedLecture && isLectureTimePassed(matchedLecture, now, deleteCriterion)) {
           return;
-        }
-        if (!matchedLecture) {
-          const endDt = parseSafeDate(it.endDateTime) || sDate;
-          if (endDt.getTime() < now.getTime()) {
-            const sameDayFutureLectures = validLectures.filter((lec) => {
-              const lStart = parseSafeDate(lec.startDateTime);
-              return (
-                lStart &&
-                lStart.toDateString() === endDt.toDateString() &&
-                lStart.getTime() > now.getTime()
-              );
-            });
-            if (sameDayFutureLectures.length === 0) {
-              return;
-            }
-          }
         }
       }
 
