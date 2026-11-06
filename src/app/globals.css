@@ -2,17 +2,50 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 캘리그라피 로고 전용 웹폰트 (김정철손글씨 Bold) */
+/* 로고 비교용 4종 한글 웹폰트 */
 @font-face {
-  font-family: "KimjungchulScript";
-  src: url("https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_2302_01@1.0/KimjungchulScript-Bold.woff2") format("woff2");
+  font-family: "LogoFont1_Shilla";
+  src: url("https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_2206-02@1.0/Shilla_CultureB-Bold.woff2") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
 }
 
-.font-calligraphy {
-  font-family: "KimjungchulScript", -apple-system, BlinkMacSystemFont, sans-serif;
+@font-face {
+  font-family: "LogoFont2_Katuri";
+  src: url("https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_13@1.0/Katuri.woff") format("woff");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "LogoFont3_ChosunGs";
+  src: url("https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_20-04@2.1/ChosunGs.woff") format("woff");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "LogoFont4_PyeongChang";
+  src: url("https://fastly.jsdelivr.net/gh/projectnoonnu/noonfonts_2206-02@1.0/PyeongChangPeace-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+.font-logo-1 {
+  font-family: "LogoFont1_Shilla", sans-serif;
+}
+.font-logo-2 {
+  font-family: "LogoFont2_Katuri", sans-serif;
+}
+.font-logo-3 {
+  font-family: "LogoFont3_ChosunGs", serif;
+}
+.font-logo-4 {
+  font-family: "LogoFont4_PyeongChang", sans-serif;
 }
 
 :root {

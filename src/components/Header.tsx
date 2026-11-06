@@ -38,43 +38,53 @@ export const Header: React.FC<HeaderProps> = ({
     <>
       <header className="px-2.5 sm:px-4 lg:px-8 py-2 sm:py-3 transition-all">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-3">
-          {/* 좌측: 로고 & 캘리그라피 타이틀 + PWA 앱 설치 통합 뱃지 (모바일에서 줄바꿈 절대 방지) */}
+          {/* 좌측: 로고 아이콘(빨간 점 제거) & 4가지 폰트 비교 샘플 + PWA 앱 설치 뱃지 */}
           <div className="flex items-center space-x-2.5 sm:space-x-3.5 shrink-0 min-w-0">
-            <div className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-slate-900 via-blue-700 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-blue-600/25 ring-1 ring-white/20 shrink-0 group">
-              <Calendar className="w-4 h-4 sm:w-5 sm:h-5 drop-shadow-xs transition-transform duration-300 group-hover:scale-110" />
-              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" aria-hidden="true" />
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 shrink-0">
+              <Calendar className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="flex items-center gap-2 sm:gap-2.5 whitespace-nowrap">
-                {/* 캘리그라피 로고 영역 */}
-                <span className="relative inline-flex flex-col justify-center select-none py-0.5">
-                  <span
-                    className="font-calligraphy text-[22px] sm:text-[28px] leading-none tracking-wide bg-gradient-to-r from-slate-950 via-blue-900 to-indigo-700 bg-clip-text text-transparent -rotate-1 drop-shadow-[0_1px_1px_rgba(15,23,42,0.12)]"
-                  >
+              <h1 className="flex flex-wrap items-center gap-2 sm:gap-3.5">
+                {/* ① 신라문화체 (기품 있는 정통 붓캘리) */}
+                <span className="inline-flex items-baseline gap-1 select-none">
+                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded px-1 py-0.5 leading-none">
+                    ①
+                  </span>
+                  <span className="font-logo-1 text-[20px] sm:text-[25px] leading-none text-slate-900">
                     강의 캘린더
                   </span>
-                  {/* 붓터치 언더라인 장식 (SVG 브러시 스트로크) */}
-                  <svg
-                    viewBox="0 0 180 12"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="w-full h-1.5 sm:h-2 -mt-0.5 text-blue-600/85 pointer-events-none"
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M3 8.5C38 2.5 105 1.8 175 6.2C177.5 6.4 178.5 7.8 176 8.3C112 4.8 45 5.5 6 10.2C2.5 10.6 1 9 3 8.5Z"
-                      fill="url(#calligraphy-brush-grad)"
-                    />
-                    <defs>
-                      <linearGradient id="calligraphy-brush-grad" x1="0" y1="0" x2="180" y2="0" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stopColor="#1e3a8a" stopOpacity="0.9" />
-                        <stop offset="60%" stopColor="#2563eb" stopOpacity="0.75" />
-                        <stop offset="100%" stopColor="#6366f1" stopOpacity="0.15" />
-                      </linearGradient>
-                    </defs>
-                  </svg>
                 </span>
+
+                {/* ② 안동까투리체 (묵직하고 힘있는 붓터치 타이틀) */}
+                <span className="inline-flex items-baseline gap-1 select-none">
+                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded px-1 py-0.5 leading-none">
+                    ②
+                  </span>
+                  <span className="font-logo-2 text-[19px] sm:text-[24px] leading-none text-slate-900">
+                    강의 캘린더
+                  </span>
+                </span>
+
+                {/* ③ 조선궁서체 (정통 서예 붓글씨) */}
+                <span className="inline-flex items-baseline gap-1 select-none">
+                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded px-1 py-0.5 leading-none">
+                    ③
+                  </span>
+                  <span className="font-logo-3 text-[21px] sm:text-[26px] leading-none text-slate-900 font-bold">
+                    강의 캘린더
+                  </span>
+                </span>
+
+                {/* ④ 평창평화체 (세련된 모던 디자인 타이틀) */}
+                <span className="inline-flex items-baseline gap-1 select-none">
+                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded px-1 py-0.5 leading-none">
+                    ④
+                  </span>
+                  <span className="font-logo-4 text-[19px] sm:text-[24px] leading-none text-slate-900">
+                    강의 캘린더
+                  </span>
+                </span>
+
                 <button
                   type="button"
                   onClick={() => setIsInstallModalOpen(true)}
