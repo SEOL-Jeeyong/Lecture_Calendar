@@ -18,6 +18,11 @@ import { MonthlyCalendarView } from "@/components/MonthlyCalendarView";
 import { ScheduleSearchBar, matchLectureSearch } from "@/components/ScheduleSearchBar";
 import { VersionHistoryModal } from "@/components/VersionHistoryModal";
 import {
+  hasActiveModal,
+  closeTopmostModal,
+  useActiveModalCount,
+} from "@/lib/useModalEscape";
+import {
   saveVersionSnapshot,
   getVersionsByMonth,
   CalendarVersionSnapshot,
@@ -173,13 +178,9 @@ export default function HomePage() {
     hasActiveSearch,
   };
 
-  const openModalCount =
-    (isStatsModalOpen ? 1 : 0) +
-    (isVersionModalOpen ? 1 : 0) +
-    (isBatchModalOpen ? 1 : 0) +
-    (isDetailModalOpen ? 1 : 0) +
-    (isSettingsOpen ? 1 : 0) +
-    (hasActiveSearch ? 1 : 0);
+  // 현재 열려 있는 모든 중첩 모달/팝업 개수(도착 여유시간 설정 등 내부 2차 팝업 및 앱 설치 팝업 포함)를 실시간 추적
+  const activeModalCount = useActiveModalCount();
+  const openModalCount = activeModalCount + (hasActiveSearch ? 1 : 0);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -208,6 +209,14 @@ export default function HomePage() {
       // 닫기(X) 버튼 클릭이나 검색어 초기화로 인해 코드에서 호출한 history.back()인 경우 무시
       if (ignorePopStateCountRef.current > 0) {
         ignorePopStateCountRef.current -= 1;
+        return;
+      }
+
+      // 1. 열려 있는 모달/팝업이 있으면 가장 위에 열려 있는(최상위) 팝업창 1개만 닫기
+      // (예: 상세모달 + 도착여유시간 설정, 설정모달 + 도착여유시간 설정, 수납확인 + 상세모달 등 2개 이상 팝업 시 1개씩 순차 닫힘)
+      if (hasActiveModal()) {
+        pushedModalDepthRef.current = Math.max(0, pushedModalDepthRef.current - 1);
+        closeTopmostModal();
         return;
       }
 
@@ -266,6 +275,7 @@ export default function HomePage() {
 
   // 📱 팝업창(모달)이 열려 있을 때 뒷배경 캘린더 스크롤을 완전히 잠가 팝업창과 캘린더의 스크롤을 분리
   const isAnyPopupModalOpen =
+    activeModalCount > 0 ||
     isDetailModalOpen ||
     isBatchModalOpen ||
     isSettingsOpen ||
