@@ -34,10 +34,12 @@ export const GOOGLE_CALENDAR_12_PALETTE = [
 ];
 
 export const COLOR_LABELS_STORAGE_KEY = "google_calendar_color_labels";
+export const USER_COLOR_LABELS_STORAGE_KEY = "google_calendar_color_labels_user_v2";
 
 // 사용자가 지정한 색상 팔레트 기본 라벨 (사용자가 직접 수정하기 전까지 영구 유지)
 export const DEFAULT_COLOR_LABELS: Record<string, string> = {
   default: "강의", // 기본 파랑
+  "11": "중요",   // 빨강 (토마토)
   "5": "가족",    // 노랑 (바나나)
   "10": "레몬",   // 연두 (바질)
   "7": "SW",      // 청록/민트 (공작)

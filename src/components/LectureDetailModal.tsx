@@ -25,6 +25,7 @@ import {
   GOOGLE_CALENDAR_COLORS,
   GOOGLE_CALENDAR_12_PALETTE,
   COLOR_LABELS_STORAGE_KEY,
+  USER_COLOR_LABELS_STORAGE_KEY,
   DEFAULT_COLOR_LABELS,
 } from "@/lib/googleColors";
 import {
@@ -268,26 +269,90 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    // 1. 브라우저 localStorage에서 먼저 읽어 즉각 반영
-    if (typeof window !== "undefined") {
+    if (!isOpen) return;
+
+    // 로컬 저장소의 사용자 직접 수정 내역을 읽어들이는 헬퍼 (사용자의 직접 수정이 최종 권한)
+    const getLocalUserLabels = (): {
+      legacyNonEmpty: Record<string, string>;
+      userOverrides: Record<string, string>;
+    } => {
+      const legacyNonEmpty: Record<string, string> = {};
+      let userOverrides: Record<string, string> = {};
+      if (typeof window === "undefined") {
+        return { legacyNonEmpty, userOverrides };
+      }
       try {
-        const saved = localStorage.getItem(COLOR_LABELS_STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          setColorLabels((prev) => ({ ...DEFAULT_COLOR_LABELS, ...prev, ...parsed }));
+        const savedLegacy = localStorage.getItem(COLOR_LABELS_STORAGE_KEY);
+        if (savedLegacy) {
+          const parsedLegacy = JSON.parse(savedLegacy);
+          if (parsedLegacy && typeof parsedLegacy === "object") {
+            for (const [k, v] of Object.entries(parsedLegacy)) {
+              // 과거 서버 동기화 버그로 빈 문자열("")이 덮어씌워진 항목은 제외하고, 실제 입력된 텍스트만 보존
+              if (typeof v === "string" && v.trim() !== "") {
+                legacyNonEmpty[k] = v;
+              }
+            }
+          }
         }
       } catch (e) {
         console.warn("색상 라벨 로컬 저장소 불러오기 실패:", e);
       }
+
+      try {
+        const savedUser = localStorage.getItem(USER_COLOR_LABELS_STORAGE_KEY);
+        if (savedUser) {
+          const parsedUser = JSON.parse(savedUser);
+          if (parsedUser && typeof parsedUser === "object") {
+            userOverrides = parsedUser;
+          }
+        }
+      } catch (e) {
+        console.warn("사용자 지정 색상 라벨 불러오기 실패:", e);
+      }
+
+      return { legacyNonEmpty, userOverrides };
+    };
+
+    // 1. 브라우저 localStorage에서 먼저 읽어 즉각 반영 (사용자 직접 수정본 최우선)
+    const { legacyNonEmpty, userOverrides } = getLocalUserLabels();
+    const initialMerged: Record<string, string> = {
+      ...DEFAULT_COLOR_LABELS,
+      ...legacyNonEmpty,
+      ...userOverrides,
+    };
+    setColorLabels(initialMerged);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(COLOR_LABELS_STORAGE_KEY, JSON.stringify(initialMerged));
     }
 
-    // 2. 서버 영구 설정 파일(data/color_labels.json)과 동기화하여 포트 변경이나 캐시 삭제 시에도 절대 삭제되지 않고 유지
-    fetch("/api/settings/color-labels")
+    // 2. 서버 영구 설정 파일(data/color_labels.json)과 동기화하되, 사용자의 직접 수정값(userOverrides / legacyNonEmpty)을 최우선으로 유지
+    fetch("/api/settings/color-labels", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (data.success && data.labels) {
+          const { legacyNonEmpty: latestLegacy, userOverrides: latestUser } = getLocalUserLabels();
+          const serverNonEmpty: Record<string, string> = {};
+          for (const [k, v] of Object.entries(data.labels)) {
+            if (typeof v === "string" && v.trim() !== "") {
+              serverNonEmpty[k] = v;
+            }
+          }
+
           setColorLabels((prev) => {
-            const merged = { ...DEFAULT_COLOR_LABELS, ...prev, ...data.labels };
+            const prevNonEmpty: Record<string, string> = {};
+            for (const [k, v] of Object.entries(prev)) {
+              if (typeof v === "string" && v.trim() !== "") {
+                prevNonEmpty[k] = v;
+              }
+            }
+            // 우선순위: 기본값 < 서버 저장값 < 로컬 기존 비어있지 않은 값 < 사용자 직접 수정값(최종 권한)
+            const merged: Record<string, string> = {
+              ...DEFAULT_COLOR_LABELS,
+              ...serverNonEmpty,
+              ...prevNonEmpty,
+              ...latestLegacy,
+              ...latestUser,
+            };
             if (typeof window !== "undefined") {
               localStorage.setItem(COLOR_LABELS_STORAGE_KEY, JSON.stringify(merged));
             }
@@ -303,12 +368,22 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     setColorLabels((prev) => {
       const next = { ...prev, [key]: labelText };
       if (typeof window !== "undefined") {
-        localStorage.setItem(COLOR_LABELS_STORAGE_KEY, JSON.stringify(next));
+        try {
+          // 사용자가 직접 수정한 내역을 전용 키에 기록하여 어떤 경우에도 서버 기본값이 덮어쓰지 못하도록 보장
+          const rawOverrides = localStorage.getItem(USER_COLOR_LABELS_STORAGE_KEY);
+          const currentOverrides = rawOverrides ? JSON.parse(rawOverrides) : {};
+          const nextOverrides = { ...currentOverrides, [key]: labelText };
+          localStorage.setItem(USER_COLOR_LABELS_STORAGE_KEY, JSON.stringify(nextOverrides));
+          localStorage.setItem(COLOR_LABELS_STORAGE_KEY, JSON.stringify(next));
+        } catch (e) {
+          console.warn("로컬 색상 라벨 저장 오류:", e);
+        }
       }
-      // 사용자가 수정한 내용을 서버 영구 설정 파일(data/color_labels.json)에 비동기 저장 (사용자가 수정하기 전까지 영구 유지)
+      // 사용자가 수정한 내용을 서버 영구 설정 파일(data/color_labels.json)에 비동기 저장
       fetch("/api/settings/color-labels", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        cache: "no-store",
         body: JSON.stringify({ labels: next }),
       }).catch((err) => console.error("서버 색상 라벨 영구 저장 실패:", err));
       return next;
@@ -1432,37 +1507,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden sm:mb-6 max-h-[90dvh] sm:max-h-[92vh] flex flex-col cursor-default"
       >
-        {/* 모달 상단 헤더 - 적당한 세로 여백 확보 */}
-        <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              style={{ backgroundColor: colors.bg, color: colors.text }}
-              className="text-[11px] font-bold px-2.5 py-0.5 rounded-full shadow-xs shrink-0"
-            >
-              {formData.isTravelItem
-                ? "출발/이동 일정"
-                : formData.isLecture
-                ? "강의 일정"
-                : "일반 일정"}
-            </span>
-            <h2 className="text-base font-bold text-slate-900 truncate">
-              {(formData.summary || "일정 상세").replace(/\n+/g, " ")}
-            </h2>
-            <span className="text-xs text-slate-500 hidden sm:inline shrink-0">
-              {formatDateTimeRange(formData.startDateTime, formData.endDateTime)}
-            </span>
-          </div>
-          <div className="flex items-center space-x-1.5 shrink-0">
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-slate-200 text-slate-500 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* 폼 본문 - 각 칼럼 및 섹션의 세로 간격과 높이를 여유 있게 조정 (캘린더와 스크롤 완전 분리) */}
+        {/* 폼 본문 - 상단 중복 헤더를 제거하고 본문부터 바로 배치 */}
         <form
           ref={formRef}
           onSubmit={handleSubmit}
@@ -1471,7 +1516,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         >
           {/* 📝 일정 제목 및 날짜/시간 직접 수정 섹션 */}
           <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white space-y-2 shadow-xs">
-            {/* 1. 제목 수정 (엔터키 줄바꿈 지원: 4줄까지 칸이 늘어나고 5줄부터 스크롤 생성) + 우측 일반/강의일정 스위치 */}
+            {/* 1. 제목 수정 (엔터키 줄바꿈 지원: 4줄까지 칸이 늘어나고 5줄부터 스크롤 생성) + 우측 일반/강의일정 스위치 및 닫기(X) 버튼 */}
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <label className="flex items-center space-x-1 font-bold text-slate-800 text-xs">
@@ -1479,36 +1524,47 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   <span>일정 제목</span>
                 </label>
 
-                {!formData.isTravelItem && (
-                  <button
-                    type="button"
-                    onClick={handleToggleLecture}
-                    title={
-                      formData.isLecture
-                        ? "강사료 관리 대상에 포함되며, 30분 전 도착 기준 출발시간 일정표가 자동 기록됩니다."
-                        : "강의ON이 해제되어 연결된 출발시간 일정표가 삭제됩니다."
-                    }
-                    className={`px-2.5 py-1 rounded-lg border cursor-pointer select-none transition-all flex items-center space-x-2 text-xs font-bold ${
-                      formData.isLecture
-                        ? "bg-blue-600 text-white border-blue-600 shadow-xs hover:bg-blue-700"
-                        : "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200"
-                    }`}
-                  >
-                    <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      {formData.isLecture ? "📘 강의 일정" : "🗓️ 일반 개인 일정"}
-                    </span>
-                    <span
-                      className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
+                <div className="flex items-center gap-1.5">
+                  {!formData.isTravelItem && (
+                    <button
+                      type="button"
+                      onClick={handleToggleLecture}
+                      title={
                         formData.isLecture
-                          ? "bg-white/20 text-white"
-                          : "bg-white text-slate-600 border border-slate-200"
+                          ? "강사료 관리 대상에 포함되며, 30분 전 도착 기준 출발시간 일정표가 자동 기록됩니다."
+                          : "강의ON이 해제되어 연결된 출발시간 일정표가 삭제됩니다."
+                      }
+                      className={`px-2.5 py-1 rounded-lg border cursor-pointer select-none transition-all flex items-center space-x-2 text-xs font-bold ${
+                        formData.isLecture
+                          ? "bg-blue-600 text-white border-blue-600 shadow-xs hover:bg-blue-700"
+                          : "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200"
                       }`}
                     >
-                      {formData.isLecture ? "강의ON" : "강의OFF"}
-                    </span>
+                      <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {formData.isLecture ? "📘 강의 일정" : "🗓️ 일반 개인 일정"}
+                      </span>
+                      <span
+                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
+                          formData.isLecture
+                            ? "bg-white/20 text-white"
+                            : "bg-white text-slate-600 border border-slate-200"
+                        }`}
+                      >
+                        {formData.isLecture ? "강의ON" : "강의OFF"}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    title="닫기"
+                    className="p-1 rounded-full hover:bg-slate-200 text-slate-500 transition-colors shrink-0"
+                  >
+                    <X className="w-4 h-4" />
                   </button>
-                )}
+                </div>
               </div>
               <textarea
                 ref={titleInputRef}
@@ -1521,109 +1577,73 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               />
             </div>
 
-            {/* 2. 시작 일정/시간 및 종료 일정/시간 2줄 구성 */}
+            {/* 2. 시작 일정 및 종료 일정 (항목 이름과 날짜box, 시간box를 같은 줄에 가로 배치) */}
             {(() => {
               const startDateVal = getDatePart(formData.startDateTime);
               const endDateVal = getEndDatePart(formData.startDateTime, formData.endDateTime);
               const isSameDate = Boolean(startDateVal && endDateVal && startDateVal === endDateVal);
 
               return (
-                <div className="space-y-2">
-                  {/* 1줄: 시작 일정(날짜) + 시작 시간 */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
-                        <CalendarCheck className="w-3.5 h-3.5 text-blue-600" />
-                        <span>시작 일정</span>
-                      </label>
-                      <input
-                        type="date"
-                        value={startDateVal}
-                        onChange={(e) => handleStartDateChange(e.target.value)}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-900"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
-                        <Clock className="w-3.5 h-3.5 text-blue-600" />
-                        <span>시작 시간</span>
-                      </label>
-                      <input
-                        type="time"
-                        value={getTimePart(formData.startDateTime)}
-                        onChange={(e) => handleStartTimeChange(e.target.value)}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-blue-700"
-                      />
-                    </div>
+                <div className="space-y-1.5 pt-0.5">
+                  {/* 1줄: 시작 일정 라벨 + 시작 날짜 box + 시작 시간 box */}
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs shrink-0 whitespace-nowrap w-[68px] sm:w-[74px]">
+                      <CalendarCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>시작 일정</span>
+                    </label>
+                    <input
+                      type="date"
+                      value={startDateVal}
+                      onChange={(e) => handleStartDateChange(e.target.value)}
+                      className="flex-1 min-w-0 px-2 py-1 sm:px-2.5 sm:py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-900"
+                    />
+                    <input
+                      type="time"
+                      value={getTimePart(formData.startDateTime)}
+                      onChange={(e) => handleStartTimeChange(e.target.value)}
+                      className="flex-1 min-w-0 px-2 py-1 sm:px-2.5 sm:py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-blue-700"
+                    />
                   </div>
 
-                  {/* 2줄: 종료 일정(시작일과 같으면 회색 얇은 폰트로 년.월.일. 표시, 다르면 진한 굵은 폰트 표시) + 종료 시간 */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
-                        <CalendarCheck className="w-3.5 h-3.5 text-slate-500" />
-                        <span>종료 일정</span>
-                      </label>
-                      <input
-                        type="date"
-                        value={endDateVal}
-                        min={startDateVal}
-                        onChange={(e) => handleEndDateChange(e.target.value)}
-                        className={`w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors ${
-                          isSameDate
-                            ? "font-light text-slate-400 [&::-webkit-datetime-edit]:font-light [&::-webkit-datetime-edit]:text-slate-400"
-                            : "font-bold text-slate-900 [&::-webkit-datetime-edit]:font-bold [&::-webkit-datetime-edit]:text-slate-900"
-                        }`}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs mb-1">
-                        <Clock className="w-3.5 h-3.5 text-slate-500" />
-                        <span>종료 시간</span>
-                      </label>
-                      <input
-                        type="time"
-                        value={getTimePart(formData.endDateTime)}
-                        onChange={(e) => handleEndTimeChange(e.target.value)}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-700"
-                      />
-                    </div>
+                  {/* 2줄: 종료 일정 라벨 + 종료 날짜 box + 종료 시간 box */}
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs shrink-0 whitespace-nowrap w-[68px] sm:w-[74px]">
+                      <CalendarCheck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span>종료 일정</span>
+                    </label>
+                    <input
+                      type="date"
+                      value={endDateVal}
+                      min={startDateVal}
+                      onChange={(e) => handleEndDateChange(e.target.value)}
+                      className={`flex-1 min-w-0 px-2 py-1 sm:px-2.5 sm:py-1.5 border border-slate-300 rounded-lg text-xs bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors ${
+                        isSameDate
+                          ? "font-light text-slate-400 [&::-webkit-datetime-edit]:font-light [&::-webkit-datetime-edit]:text-slate-400"
+                          : "font-bold text-slate-900 [&::-webkit-datetime-edit]:font-bold [&::-webkit-datetime-edit]:text-slate-900"
+                      }`}
+                    />
+                    <input
+                      type="time"
+                      value={getTimePart(formData.endDateTime)}
+                      onChange={(e) => handleEndTimeChange(e.target.value)}
+                      className="flex-1 min-w-0 px-2 py-1 sm:px-2.5 sm:py-1.5 border border-slate-300 rounded-lg text-xs font-bold bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-700"
+                    />
                   </div>
                 </div>
               );
             })()}
           </div>
 
-          {/* 🎨 1. 일정 표시 색깔 바꾸기 팔레트 (구글 캘린더 12가지 공식 색상 팔레트 - 사각형 & 텍스트 입력 지원) */}
-          <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-1">
+          {/* 🎨 1. 일정 색상 선택 팔레트 (구글 캘린더 12가지 공식 색상 팔레트 - 컴팩트 사각형 & 텍스트 입력 지원) */}
+          <div className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5">
+            <div className="flex items-center">
               <label className="flex items-center space-x-1.5 font-bold text-slate-800 text-xs">
                 <Palette className="w-3.5 h-3.5 text-blue-600" />
-                <span>구글 캘린더 색상 팔레트</span>
+                <span>일정 색상 선택</span>
               </label>
-              <span className="text-[11px] font-semibold text-slate-500">
-                선택된 색상:{" "}
-                <b style={{ color: colors.bg }}>
-                  ●{" "}
-                  {(() => {
-                    const selectedColorObj = COLOR_PALETTE.find(
-                      (c) => c.id === (formData.googleColorId || "")
-                    );
-                    const customLabel =
-                      colorLabels[(formData.googleColorId || "") || "default"];
-                    const defaultName =
-                      selectedColorObj?.name || "캘린더 기본색 (파랑)";
-                    return customLabel
-                      ? `${customLabel} (${defaultName})`
-                      : defaultName;
-                  })()}
-                </b>
-              </span>
             </div>
 
-            {/* 구글 캘린더와 동일한 2행 6열(상단 6개, 하단 6개) 사각형 배열 및 내부 텍스트 입력 */}
+            {/* 구글 캘린더와 동일한 2행 6열(상단 6개, 하단 6개) 컴팩트 사각형 배열 및 내부 텍스트 입력 */}
             <div className="grid grid-cols-6 gap-1.5 sm:gap-2">
               {COLOR_PALETTE.map((color) => {
                 const isSelected = (formData.googleColorId || "") === color.id;
@@ -1636,7 +1656,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     key={labelKey}
                     onClick={() => handleSelectColor(color.id)}
                     style={{ backgroundColor: color.bg, color: color.text }}
-                    className={`relative h-9 rounded-lg px-1 flex items-center justify-center cursor-pointer transition-all select-none ${
+                    className={`relative h-6 sm:h-7 rounded-md px-1 flex items-center justify-center cursor-pointer transition-all select-none ${
                       isSelected
                         ? "ring-2 ring-offset-1 ring-blue-600 scale-[1.02] shadow-sm z-10"
                         : "hover:scale-[1.01] opacity-95 hover:opacity-100 shadow-2xs"
@@ -1667,7 +1687,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                         }
                       }}
                       style={{ color: color.text }}
-                      className={`w-full bg-transparent text-center font-extrabold text-xs tracking-tight focus:outline-none truncate px-0.5 rounded ${
+                      className={`w-full bg-transparent text-center font-extrabold text-[11px] sm:text-xs leading-none tracking-tight focus:outline-none truncate px-0.5 rounded ${
                         isDarkText
                           ? "focus:bg-black/10"
                           : "focus:bg-black/15"
