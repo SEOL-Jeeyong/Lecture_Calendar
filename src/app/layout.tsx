@@ -6,7 +6,7 @@ import { Providers } from "./providers";
 export const metadata: Metadata = {
   title: "강사 캘린더",
   description: "강사 캘린더",
-  manifest: "/manifest.json?v=2",
+  manifest: "/manifest.json?v=3",
   applicationName: "강사 캘린더",
   appleWebApp: {
     capable: true,
@@ -14,9 +14,9 @@ export const metadata: Metadata = {
     title: "강사 캘린더",
   },
   icons: {
-    icon: "/icons/icon-192.png?v=2",
-    shortcut: "/icons/icon-192.png?v=2",
-    apple: "/icons/icon-192.png?v=2",
+    icon: "/icons/icon-192.png?v=3",
+    shortcut: "/icons/icon-192.png?v=3",
+    apple: "/icons/icon-192.png?v=3",
   },
 };
 
@@ -42,7 +42,7 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="강사 캘린더" />
-        <link rel="apple-touch-icon" href="/icons/icon-192.png?v=2" />
+        <link rel="apple-touch-icon" href="/icons/icon-192.png?v=3" />
       </head>
       <body className="antialiased selection:bg-blue-100 selection:text-blue-900">
         <Providers>{children}</Providers>
