@@ -815,9 +815,11 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         const dx = e.touches[0].clientX - startTouchPos.x;
         const dy = e.touches[0].clientY - startTouchPos.y;
         if (Math.hypot(dx, dy) > 6) {
+          suppressClickRef.current = true;
           setSelectedSlot(null);
         }
       } else {
+        suppressClickRef.current = true;
         setSelectedSlot(null);
       }
     };
@@ -1606,6 +1608,12 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
       dragStateRef.current?.activated
     )
       return;
+
+    // 이미 선택된 '+ 일정 생성' 슬롯이 있는 상태에서 다른 곳을 클릭하면 새 슬롯을 생성하지 않고 기존 선택을 해제
+    if (selectedSlot) {
+      setSelectedSlot(null);
+      return;
+    }
 
     const startDecimal = hour + (minute === 30 ? 0.5 : 0);
     // 기본 선택 길이는 1시간 (종료시간 = 시작시간 + 1시간, 최대 24시)
