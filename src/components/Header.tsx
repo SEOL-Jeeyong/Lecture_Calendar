@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { useSession, signIn, signOut } from "next-auth/react";
-import { Calendar, RefreshCw, LogIn, LogOut, Navigation, Loader2, Smartphone } from "lucide-react";
+import { RefreshCw, LogIn, LogOut, Navigation, Loader2, Smartphone } from "lucide-react";
 import { InstallPromptModal } from "./InstallPromptModal";
 import { pushModalHistoryStep } from "@/lib/useModalEscape";
 
@@ -60,31 +60,31 @@ export const Header: React.FC<HeaderProps> = ({
         className="fixed top-0 left-0 right-0 z-[46] sm:static sm:z-auto bg-white/95 sm:bg-transparent backdrop-blur-md sm:backdrop-blur-none border-b border-slate-200/80 sm:border-b-0 px-2.5 sm:px-4 lg:px-8 py-2 sm:py-3 transition-all"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-3">
-          {/* 좌측: 로고 아이콘 & 안동까투리체 타이틀 + PWA 앱 설치 뱃지 */}
-          <div className="flex items-center space-x-2.5 sm:space-x-3 shrink-0 min-w-0">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 shrink-0">
-              <Calendar className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="flex items-center gap-2 sm:gap-2.5 whitespace-nowrap">
-                <span className="font-logo-katuri text-[19px] sm:text-[24px] leading-none text-slate-900 select-none pt-0.5">
-                  강의 캘린더
-                </span>
+          {/* 좌측: 강의캘린더 공식 로고(PC/스마트폰 공용 고해상도 축소본) + PWA 앱 설치 뱃지 */}
+          <div className="flex items-center space-x-2 sm:space-x-3 shrink-0 min-w-0">
+            <h1 className="flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap">
+              <img
+                src="/logo.png"
+                alt="강의 캘린더"
+                width={466}
+                height={97}
+                className="h-6 min-[380px]:h-7 sm:h-9 w-auto object-contain select-none shrink-0"
+                draggable={false}
+              />
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    pushModalHistoryStep();
-                    setIsInstallModalOpen(true);
-                  }}
-                  className="inline-flex text-[11px] sm:text-xs px-1.5 sm:px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200/80 hover:bg-blue-100 hover:border-blue-300 active:scale-95 transition-all cursor-pointer items-center gap-0.5 sm:gap-1 shadow-2xs shrink-0"
-                  title="스마트폰 또는 윈도우 앱으로 설치하기 (PWA)"
-                >
-                  <Smartphone className="w-3 h-3 text-blue-600 shrink-0" />
-                  <span>앱 설치</span>
-                </button>
-              </h1>
-            </div>
+              <button
+                type="button"
+                onClick={() => {
+                  pushModalHistoryStep();
+                  setIsInstallModalOpen(true);
+                }}
+                className="inline-flex text-[11px] sm:text-xs px-1.5 sm:px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200/80 hover:bg-blue-100 hover:border-blue-300 active:scale-95 transition-all cursor-pointer items-center gap-0.5 sm:gap-1 shadow-2xs shrink-0"
+                title="스마트폰 또는 윈도우 앱으로 설치하기 (PWA)"
+              >
+                <Smartphone className="w-3 h-3 text-blue-600 shrink-0" />
+                <span>앱 설치</span>
+              </button>
+            </h1>
           </div>
 
           {/* 우측: 시스템 설정 · 동기화 · 계정 그룹 */}

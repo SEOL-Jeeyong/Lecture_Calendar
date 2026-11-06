@@ -84,9 +84,14 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
         {/* 상단 헤더 */}
         <div className="px-6 pt-6 pb-4 flex items-center justify-between border-b border-slate-100">
           <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
-              <Download className="w-5 h-5" />
-            </div>
+            <img
+              src="/logo.png"
+              alt="강의 캘린더"
+              width={466}
+              height={97}
+              className="h-7 w-auto object-contain select-none shrink-0"
+              draggable={false}
+            />
             <div>
               <h3 className="text-lg font-bold text-slate-900">앱으로 설치하기</h3>
               <p className="text-xs text-slate-500">PC 및 스마트폰에서 빠르고 간편하게 실행</p>
