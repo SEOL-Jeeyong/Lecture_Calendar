@@ -65,7 +65,7 @@ export const Header: React.FC<HeaderProps> = ({
             <h1 className="flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap">
               <img
                 src="/logo.png?v=2"
-                alt="강사 캘린더"
+                alt="강의 캘린더"
                 width={466}
                 height={97}
                 className="h-6 min-[380px]:h-7 sm:h-9 w-auto object-contain select-none shrink-0"
