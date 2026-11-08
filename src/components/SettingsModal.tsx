@@ -410,7 +410,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="text-[11px] font-normal text-slate-400 shrink-0 whitespace-nowrap select-none"
                   title="데스크톱 PC는 GPS 수신기가 없어 스마트폰에서만 정확한 현재위치 등록이 지원됩니다."
                 >
-                  현재위치 등록(스마트폰에서 등록)
+                  스마트폰에서 현재위치로 등록 가능
                 </span>
               )}
             </div>
