@@ -10,6 +10,8 @@ export const GEMINI_API_KEY_STORAGE_KEY = "user_gemini_api_key";
 /**
  * 사용자가 입력/붙여넣기한 Gemini API 키에서 불필요한 공백, 따옴표, 환경변수 접두사나
  * 중복 붙여넣기된 문자열을 정제하여 순수 API 키만 반환하는 헬퍼
+ * - 클래식 키: AIza... (39자)
+ * - 최신 키: AQ.... (Google AI Studio 최신 토큰 포맷)
  */
 export function normalizeGeminiApiKey(rawKey?: string | null): string {
   if (!rawKey) return "";
@@ -19,13 +21,33 @@ export function normalizeGeminiApiKey(rawKey?: string | null): string {
     .replace(/^["']+|["']+$/g, "")
     .trim();
 
-  // Google AI Studio 표준 API 키 패턴(AIza로 시작하는 39자 토큰)이 포함되어 있다면 정확히 추출
-  const match = cleaned.match(/AIza[0-9A-Za-z_-]{35}/);
-  if (match) {
-    return match[0];
+  // 1) 최신 Google AI Studio 키 패턴 (AQ. 로 시작)
+  const aqMatch = cleaned.match(/AQ\.[0-9A-Za-z_.-]+/);
+  if (aqMatch) {
+    return aqMatch[0];
+  }
+
+  // 2) Google AI Studio 클래식 API 키 패턴(AIza로 시작하는 39자 토큰)
+  const aizaMatch = cleaned.match(/AIza[0-9A-Za-z_-]{35}/);
+  if (aizaMatch) {
+    return aizaMatch[0];
   }
 
   return cleaned.replace(/\s+/g, "");
+}
+
+/**
+ * Google AI Studio Gemini API 키 유효성 검사
+ */
+export function isValidGeminiApiKey(key?: string | null): boolean {
+  if (!key) return false;
+  const cleaned = normalizeGeminiApiKey(key);
+  // 1) 클래식 AIza... 형식 (39자)
+  if (/^AIza[0-9A-Za-z_-]{35}$/.test(cleaned)) return true;
+  // 2) 최신 AQ. ... 형식 (20자 이상)
+  if (/^AQ\.[0-9A-Za-z_.-]{20,}$/.test(cleaned)) return true;
+  // 3) 일반적인 유효 길이 (25자 이상 영숫자/특수문자 조합)
+  return cleaned.length >= 30 && /^[A-Za-z0-9_.-]+$/.test(cleaned);
 }
 
 export interface ArrivalBufferRule {

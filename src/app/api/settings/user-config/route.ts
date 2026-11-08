@@ -127,12 +127,16 @@ export async function POST(req: Request) {
         typeof body.tmapApiKey === "string"
           ? body.tmapApiKey.trim() || current.tmapApiKey
           : current.tmapApiKey || DEFAULT_TMAP_API_KEY,
-      geminiApiKey:
-        typeof body.geminiApiKey === "string"
-          ? body.allowEmptyGemini
-            ? normalizeGeminiApiKey(body.geminiApiKey)
-            : normalizeGeminiApiKey(body.geminiApiKey) || current.geminiApiKey
-          : current.geminiApiKey,
+      geminiApiKey: (() => {
+        if (typeof body.geminiApiKey === "string") {
+          const cleaned = normalizeGeminiApiKey(body.geminiApiKey);
+          if (cleaned) return cleaned;
+          // 명시적으로 빈 값 허용 플래그가 true인 경우에만 비움
+          if (body.allowEmptyGemini === true) return "";
+          return current.geminiApiKey || "";
+        }
+        return current.geminiApiKey || "";
+      })(),
       arrivalBufferRules: Array.isArray(body.arrivalBufferRules)
         ? body.arrivalBufferRules
         : current.arrivalBufferRules,
@@ -145,6 +149,25 @@ export async function POST(req: Request) {
       await fs.writeFile(SETTINGS_FILE_PATH, JSON.stringify(updated, null, 2), "utf-8");
     } catch {
       // 읽기 전용 환경에서는 생략
+    }
+
+    // 1-1. 프로젝트 루트의 .env.local 파일 내 GEMINI_API_KEY도 안전하게 동시 보관
+    if (updated.geminiApiKey) {
+      try {
+        const envLocalPath = path.join(process.cwd(), ".env.local");
+        let envContent = await fs.readFile(envLocalPath, "utf-8");
+        if (envContent.includes("GEMINI_API_KEY=")) {
+          envContent = envContent.replace(
+            /GEMINI_API_KEY=.*/,
+            `GEMINI_API_KEY=${updated.geminiApiKey}`
+          );
+        } else {
+          envContent += `\nGEMINI_API_KEY=${updated.geminiApiKey}\n`;
+        }
+        await fs.writeFile(envLocalPath, envContent, "utf-8");
+      } catch (err) {
+        console.warn(".env.local GEMINI_API_KEY 보관 생략:", err);
+      }
     }
 
     // 2. 임시 저장소(/tmp)에도 동기화

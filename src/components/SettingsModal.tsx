@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2 } from "lucide-react";
 import {
   normalizeGeminiApiKey,
+  isValidGeminiApiKey,
 } from "@/lib/traffic";
 import {
   useModalEscape,
@@ -222,15 +223,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             {geminiKey.trim() && (
               <div className="mt-1">
-                {/^AIza[0-9A-Za-z_-]{35}$/.test(normalizeGeminiApiKey(geminiKey)) ? (
+                {isValidGeminiApiKey(geminiKey) ? (
                   <p className="text-[11px] font-semibold text-emerald-600">
-                    ✓ 유효한 형식의 Gemini API 키(39자)가 인식되었습니다.
+                    ✓ 유효한 형식의 Gemini API 키({normalizeGeminiApiKey(geminiKey).length}자)가 인식되었습니다.
                     {geminiKey.trim() !== normalizeGeminiApiKey(geminiKey) &&
                       " (저장 시 앞뒤 불필요한 문자가 자동 정리됩니다)"}
                   </p>
                 ) : (
                   <p className="text-[11px] font-semibold text-amber-600">
-                    ⚠️ 표준 Gemini API 키 형식(AIza... 39자, 현재 {geminiKey.trim().length}자)과 다릅니다. 우측 눈 아이콘을 눌러 오타나 중복 붙여넣기 여부를 확인해 주세요.
+                    ⚠️ API 키 형식을 다시 확인해 주세요 (AIza... 또는 AQ... 시작, 현재 {geminiKey.trim().length}자).
                   </p>
                 )}
               </div>
