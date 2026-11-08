@@ -154,6 +154,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       return;
     }
 
+    // 초성(자모)만 입력된 경우 미완성 상태이므로 즉시 미검색 경고 처리
+    const hasCompleteHangul = /[가-힣]/.test(trimmed);
+    const hasAlphanumeric = /[a-zA-Z0-9]/.test(trimmed);
+    const hasJamo = /[ㄱ-ㅎㅏ-ㅣ]/.test(trimmed);
+    if (hasJamo && !hasCompleteHangul && !hasAlphanumeric) {
+      setIsBaseAddressValid(false);
+      setIsValidatingBaseAddress(false);
+      return;
+    }
+
     setIsValidatingBaseAddress(true);
     try {
       const res = await fetch("/api/traffic/validate-address", {
@@ -178,6 +188,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const trimmed = addrToValidate.trim();
     if (!trimmed) {
       setIsTempAddressValid(null);
+      setIsValidatingTempAddress(false);
+      return;
+    }
+
+    // 초성(자모)만 입력된 경우 미완성 상태이므로 즉시 미검색 경고 처리
+    const hasCompleteHangul = /[가-힣]/.test(trimmed);
+    const hasAlphanumeric = /[a-zA-Z0-9]/.test(trimmed);
+    const hasJamo = /[ㄱ-ㅎㅏ-ㅣ]/.test(trimmed);
+    if (hasJamo && !hasCompleteHangul && !hasAlphanumeric) {
+      setIsTempAddressValid(false);
       setIsValidatingTempAddress(false);
       return;
     }
