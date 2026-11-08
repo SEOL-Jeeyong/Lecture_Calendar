@@ -288,16 +288,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-between gap-1.5">
               <label className="flex items-center space-x-1.5 font-bold text-slate-700 min-w-0">
                 <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="truncate text-xs sm:text-sm">내 기본 출발지 주소</span>
+                <span className="truncate text-xs sm:text-sm">내 기본 출발지 주소 (자택/연구실)</span>
               </label>
               <button
                 type="button"
                 onClick={handleRegisterCurrentLocation}
                 disabled={isLocating}
-                className="text-[11px] font-semibold text-blue-600 hover:underline shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold shadow-2xs active:scale-95 transition-all cursor-pointer disabled:opacity-50"
                 title="현재 위치(GPS)를 오늘 출발지로 등록"
               >
-                {isLocating ? "위치 확인 중..." : "현재위치로 등록"}
+                <LocateFixed className={`w-3.5 h-3.5 text-blue-600 shrink-0 ${isLocating ? "animate-spin" : ""}`} />
+                <span>{isLocating ? "위치 확인 중..." : "현재위치로 등록"}</span>
               </button>
             </div>
             <input
