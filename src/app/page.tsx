@@ -11,6 +11,7 @@ import { FilterTabs, FilterType } from "@/components/FilterTabs";
 import { LectureCard } from "@/components/LectureCard";
 import { LectureDetailModal } from "@/components/LectureDetailModal";
 import { BatchImportModal } from "@/components/BatchImportModal";
+import { AiPromptModal } from "@/components/AiPromptModal";
 import { ImageParserDropzone, ImageParserDropzoneHandle, ParseImageMeta } from "@/components/ImageParserDropzone";
 import { SettingsModal } from "@/components/SettingsModal";
 import { RecalculatePromptModal } from "@/components/RecalculatePromptModal";
@@ -176,6 +177,7 @@ export default function HomePage() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false);
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
+  const [isAiPromptModalOpen, setIsAiPromptModalOpen] = useState(false);
   const [isRecalculatePromptOpen, setIsRecalculatePromptOpen] = useState(false);
   const [newOriginForRecalc, setNewOriginForRecalc] = useState("");
 
@@ -233,6 +235,7 @@ export default function HomePage() {
     isBatchModalOpen,
     isVersionModalOpen,
     isStatsModalOpen,
+    isAiPromptModalOpen,
     isRecalculatePromptOpen,
     hasActiveSearch,
   });
@@ -242,6 +245,7 @@ export default function HomePage() {
     isBatchModalOpen,
     isVersionModalOpen,
     isStatsModalOpen,
+    isAiPromptModalOpen,
     isRecalculatePromptOpen,
     hasActiveSearch,
   };
@@ -331,6 +335,9 @@ export default function HomePage() {
       if (current.isRecalculatePromptOpen) {
         setPushedHistoryDepth(getPushedHistoryDepth() - 1);
         setIsRecalculatePromptOpen(false);
+      } else if (current.isAiPromptModalOpen) {
+        setPushedHistoryDepth(getPushedHistoryDepth() - 1);
+        setIsAiPromptModalOpen(false);
       } else if (current.isSettingsOpen) {
         setPushedHistoryDepth(getPushedHistoryDepth() - 1);
         setIsSettingsOpen(false);
@@ -3380,6 +3387,13 @@ export default function HomePage() {
     return () => window.removeEventListener("mousedown", handleClickOutside);
   }, [isAddMenuOpen]);
 
+  // ✨ AI 프롬프트 강의 등록 모달 열기
+  const handleOpenAiPrompt = () => {
+    setIsAddMenuOpen(false);
+    pushModalHistoryStep();
+    setIsAiPromptModalOpen(true);
+  };
+
   // 직접 입력 강의 등록 모달 열기
   const handleOpenDirectAdd = () => {
     setIsAddMenuOpen(false);
@@ -3674,7 +3688,21 @@ export default function HomePage() {
               </button>
 
               {isAddMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-44 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <button
+                    type="button"
+                    onClick={handleOpenAiPrompt}
+                    className="w-full flex items-center justify-between px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-indigo-50 hover:text-indigo-700 transition-colors text-left group"
+                  >
+                    <div className="flex items-center space-x-2">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600 group-hover:scale-110 transition-transform shrink-0" />
+                      <span>AI 프롬프트 등록</span>
+                    </div>
+                    <span className="text-[9px] px-1 py-0.5 rounded bg-indigo-100 text-indigo-700 font-bold shrink-0">
+                      Gemini
+                    </span>
+                  </button>
+                  <div className="my-1 border-t border-slate-100" />
                   <button
                     type="button"
                     onClick={handleOpenDirectAdd}
@@ -3805,7 +3833,21 @@ export default function HomePage() {
               </button>
 
               {isAddMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 mt-1.5 w-56 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <button
+                    type="button"
+                    onClick={handleOpenAiPrompt}
+                    className="w-full flex items-center justify-between px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-800 hover:bg-indigo-50 hover:text-indigo-700 transition-colors text-left group"
+                  >
+                    <div className="flex items-center space-x-2.5">
+                      <Sparkles className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform shrink-0" />
+                      <span>AI 프롬프트 등록</span>
+                    </div>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 font-bold shrink-0">
+                      Gemini
+                    </span>
+                  </button>
+                  <div className="my-1 border-t border-slate-100" />
                   <button
                     type="button"
                     onClick={handleOpenDirectAdd}
@@ -4034,6 +4076,20 @@ export default function HomePage() {
         originAddress={originAddress}
         allLectures={lectures}
         tmapApiKey={tmapApiKey}
+        onOpenSettings={() => {
+          pushModalHistoryStep();
+          setIsSettingsOpen(true);
+        }}
+      />
+
+      {/* ✨ AI 프롬프트 자연어 일정 등록 모달 */}
+      <AiPromptModal
+        isOpen={isAiPromptModalOpen}
+        onClose={() => setIsAiPromptModalOpen(false)}
+        onSuccess={(items, meta) => {
+          handleImageParsed(items, meta);
+        }}
+        geminiApiKey={geminiApiKey}
         onOpenSettings={() => {
           pushModalHistoryStep();
           setIsSettingsOpen(true);

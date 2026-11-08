@@ -516,7 +516,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         setTempAddress(e.target.value);
                         setLocationError("");
                       }}
-                      placeholder="내일 강의까지만 적용할 임시 주소 입력 (예: 대전역, 출장지)"
+                      placeholder="임시 출발지 주소 입력 (예: 대전역)"
                       className={`w-full pl-3 ${isMobileDevice ? "pr-36 sm:pr-40" : "pr-20"} py-2 border border-blue-300 bg-white rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-xs sm:text-sm font-medium`}
                     />
                     <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
