@@ -1575,7 +1575,7 @@ export default function HomePage() {
 
           // 💡 구글 캘린더에 종일 일정이 dateTime(시간 지정)으로 저장되어 스마트폰 앱 상단 종일 바에 표시되지 않는 경우, date(종일)로 자동 보정 전송!
           const localRange = getEventDateRange(localItem.startDateTime, localItem.endDateTime);
-          const isAllDayLoc = Boolean(localRange && (localRange.isAllDay || localRange.isMultiDay));
+          const isAllDayLoc = Boolean(localRange && localRange.isAllDay);
           const googleIsIso = (googleItem.startDateTime || "").includes("T");
           const needsAllDayFixToGoogle = isAllDayLoc && googleIsIso;
 

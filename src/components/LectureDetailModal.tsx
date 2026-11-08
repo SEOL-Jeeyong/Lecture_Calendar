@@ -1123,28 +1123,30 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     handleChange("paidDate", "");
   };
 
-  // 종료 날짜 추출 헬퍼 (구글 캘린더 종일 일정의 exclusive end.date +1일 보정 포함)
+  // 종료 날짜 추출 헬퍼 (구글 캘린더 종일 일정의 exclusive end.date +1일 및 밤 12시(00:00) 정각 종료 보정 포함)
   const getEndDatePart = (startIso?: string, endIso?: string) => {
+    const range = getEventDateRange(startIso, endIso);
+    if (range) {
+      return range.endDayStr;
+    }
     const startPart = getDatePart(startIso);
     if (!endIso) return startPart;
-    const trimmedEnd = endIso.trim();
-    // 시작과 종료가 모두 YYYY-MM-DD (10자리 종일 일정) 형식인 경우:
-    // 구글 캘린더 API는 종료일을 '마지막 날의 다음 날(exclusive)'로 저장하므로 1일을 빼서 실제 종료일로 표시
-    if (
-      startIso &&
-      /^\d{4}-\d{2}-\d{2}$/.test(startIso.trim()) &&
-      /^\d{4}-\d{2}-\d{2}$/.test(trimmedEnd)
-    ) {
-      const [y, m, d] = trimmedEnd.split("-").map(Number);
-      const endObj = new Date(y, m - 1, d);
-      endObj.setDate(endObj.getDate() - 1);
-      const adjY = endObj.getFullYear();
-      const adjM = String(endObj.getMonth() + 1).padStart(2, "0");
-      const adjD = String(endObj.getDate()).padStart(2, "0");
-      const adjStr = `${adjY}-${adjM}-${adjD}`;
-      return adjStr >= startPart ? adjStr : startPart;
-    }
     return getDatePart(endIso) || startPart;
+  };
+
+  // 표시용 종료 날짜(YYYY-MM-DD)와 종료 시간(HH:mm)으로부터 실제 ISO 일시 문자열 생성
+  // - 종료 시간이 "00:00"(밤 12시)인 경우 하루를 넘긴 것이 아니라 해당 종료 날짜의 24:00(다음 날 00:00:00)을 의미하므로 +1일 보정
+  const buildTimedEndIso = (
+    startDateStr: string,
+    startTime: string,
+    endDateStr: string,
+    endTime: string
+  ): string => {
+    if (endTime === "00:00" && (endDateStr > startDateStr || startTime !== "00:00")) {
+      const nextDayStr = addDaysToDateStr(endDateStr, 1);
+      return new Date(`${nextDayStr}T00:00:00`).toISOString();
+    }
+    return new Date(`${endDateStr}T${endTime}:00`).toISOString();
   };
 
   const getTimePart = (isoStr?: string) => {
@@ -1194,7 +1196,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       : new Date(`${newDateStr}T${startTime}:00`).toISOString();
     const newEnd = isAllDayOriginal
       ? addDaysToDateStr(nextEndDateStr, 1)
-      : new Date(`${nextEndDateStr}T${endTime}:00`).toISOString();
+      : buildTimedEndIso(newDateStr, startTime, nextEndDateStr, endTime);
 
     const nextStarted = isLectureTimePassed(
       { startDateTime: newStart, endDateTime: newEnd },
@@ -1235,7 +1237,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       : new Date(`${startDateStr}T${startTime}:00`).toISOString();
     const newEnd = isAllDayOriginal
       ? addDaysToDateStr(targetEndDateStr, 1)
-      : new Date(`${targetEndDateStr}T${endTime}:00`).toISOString();
+      : buildTimedEndIso(startDateStr, startTime, targetEndDateStr, endTime);
 
     const nextEnded = isLectureTimePassed(
       { startDateTime: newStart, endDateTime: newEnd },
@@ -1290,12 +1292,14 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   const handleEndTimeChange = (newEndTime: string) => {
     if (!formData || !newEndTime) return;
-    const dateStr =
-      getEndDatePart(formData.startDateTime, formData.endDateTime) ||
+    const startDateStr =
       getDatePart(formData.startDateTime) ||
       new Date().toISOString().substring(0, 10);
-    const newEndDate = new Date(`${dateStr}T${newEndTime}:00`);
-    const newEndIso = newEndDate.toISOString();
+    const startTime = getTimePart(formData.startDateTime);
+    const dateStr =
+      getEndDatePart(formData.startDateTime, formData.endDateTime) ||
+      startDateStr;
+    const newEndIso = buildTimedEndIso(startDateStr, startTime, dateStr, newEndTime);
     const nextEnded = isLectureTimePassed(
       { startDateTime: formData.startDateTime, endDateTime: newEndIso },
       new Date(),

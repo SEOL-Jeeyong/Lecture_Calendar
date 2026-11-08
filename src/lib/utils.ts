@@ -93,12 +93,12 @@ export function getEventDateRange(
 
         if (startsAtMidnight && (endsAtMidnight || endsAtDayEnd)) {
           isAllDay = true;
-          // 자정(00:00:00) 종료인 경우 exclusive 종료이므로 전날이 실제 포함 종료일
-          if (endsAtMidnight && endDetails.dateStr > startDayStr) {
-            endDayStr = addDaysToDateStr(endDetails.dateStr, -1);
-          } else {
-            endDayStr = endDetails.dateStr >= startDayStr ? endDetails.dateStr : startDayStr;
-          }
+        }
+
+        // 자정(00:00:00) 정각 종료인 경우(예: 오후 11시~밤 12시 일정 또는 종일 일정)는
+        // 그날 밤 12시(24:00)에 종료된 것이지 다음 날로 하루를 넘긴 것이 아니므로 전날을 실제 포함 종료일로 보정
+        if (endsAtMidnight && endDetails.dateStr > startDayStr) {
+          endDayStr = addDaysToDateStr(endDetails.dateStr, -1);
         } else {
           endDayStr = endDetails.dateStr >= startDayStr ? endDetails.dateStr : startDayStr;
         }
