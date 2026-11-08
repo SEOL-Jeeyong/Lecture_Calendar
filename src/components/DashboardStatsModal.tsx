@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { formatCurrency } from "@/lib/utils";
 import { useModalEscape } from "@/lib/useModalEscape";
+import { useBackdropClose } from "@/lib/useBackdropClose";
 import { LectureItem, MonthlyStats } from "@/types/lecture";
 import {
   Wallet,
@@ -74,8 +75,8 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
   const [activeTab, setActiveTab] = useState<TabType>("none");
   // 목록 내 검색어
   const [searchQuery, setSearchQuery] = useState("");
-  // 배경 오버레이 마우스다운 여부 (텍스트 드래그 후 외부 마우스업 시 의도치 않은 모달 닫힘 방지)
-  const [mouseDownTargetIsBackdrop, setMouseDownTargetIsBackdrop] = useState(false);
+
+  const { backdropProps, contentProps } = useBackdropClose(onClose);
 
   // 모달 닫힐 때 탭 및 검색어 초기화
   useEffect(() => {
@@ -134,24 +135,13 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
 
   return (
     <div
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) {
-          setMouseDownTargetIsBackdrop(true);
-        }
-      }}
-      onClick={(e) => {
-        if (mouseDownTargetIsBackdrop && e.target === e.currentTarget) {
-          onClose();
-        }
-        setMouseDownTargetIsBackdrop(false);
-      }}
+      {...backdropProps}
       // 수납완료(소수 건수), 미수납, 총 예정 등 어떤 탭을 선택하거나 월을 이동하더라도 팝업창 상단 위치가 '위쪽'에 항상 고정되도록 설정
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 backdrop-blur-xs px-2.5 sm:px-4 pt-3 sm:pt-16 md:pt-20 lg:pt-28 pb-4 sm:pb-8 overflow-hidden overscroll-contain animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 backdrop-blur-xs px-2.5 sm:px-4 pt-3 sm:pt-16 md:pt-20 lg:pt-28 pb-4 sm:pb-8 overflow-hidden overscroll-contain animate-in fade-in duration-150 cursor-pointer"
     >
       <div
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 max-w-3xl w-full p-4 sm:p-6 flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100vh-6rem)] md:max-h-[calc(100vh-7.5rem)] lg:max-h-[calc(100vh-9.5rem)] overflow-hidden animate-in zoom-in-95 duration-150"
+        {...contentProps}
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 max-w-3xl w-full p-4 sm:p-6 flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100vh-6rem)] md:max-h-[calc(100vh-7.5rem)] lg:max-h-[calc(100vh-9.5rem)] overflow-hidden animate-in zoom-in-95 duration-150 cursor-default"
       >
         {/* 모달 상단 헤더 */}
         <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 shrink-0">

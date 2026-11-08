@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2 } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed } from "lucide-react";
 import {
   normalizeGeminiApiKey,
   isValidGeminiApiKey,
+  isValidTmapApiKey,
 } from "@/lib/traffic";
 import {
   useModalEscape,
 } from "@/lib/useModalEscape";
+import { useBackdropClose } from "@/lib/useBackdropClose";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -16,7 +18,12 @@ interface SettingsModalProps {
   originAddress: string;
   tmapApiKey?: string;
   geminiApiKey?: string;
-  onSaveOriginAddress: (address: string, tmapKey?: string, geminiKey?: string) => void;
+  onSaveOriginAddress: (
+    address: string,
+    tmapKey?: string,
+    geminiKey?: string,
+    isTodayOnly?: boolean
+  ) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -28,40 +35,166 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveOriginAddress,
 }) => {
   const [address, setAddress] = useState(originAddress);
+  const [isLocating, setIsLocating] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [isTodayOnly, setIsTodayOnly] = useState(false);
   const [tmapKey, setTmapKey] = useState(tmapApiKey);
+  const [showTmapKey, setShowTmapKey] = useState(false);
   const [geminiKey, setGeminiKey] = useState(geminiApiKey);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
-  const [jsonLoadMsg, setJsonLoadMsg] = useState<string>("");
+  const [btnNotice, setBtnNotice] = useState<{
+    text: string;
+    type: "info" | "success" | "error";
+  } | null>(null);
+  const [isBtnTextFading, setIsBtnTextFading] = useState(false);
+  const btnFadeTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const btnResetTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // 버튼 내부 텍스트를 페이드아웃 -> 교체 페이드인 -> 2.2초 후 원래 텍스트로 복귀시키는 헬퍼
+  const triggerBtnNotice = (text: string, type: "info" | "success" | "error") => {
+    if (btnFadeTimerRef.current) clearTimeout(btnFadeTimerRef.current);
+    if (btnResetTimerRef.current) clearTimeout(btnResetTimerRef.current);
+
+    // 1단계: 기존 텍스트 페이드아웃 (150ms)
+    setIsBtnTextFading(true);
+    btnFadeTimerRef.current = setTimeout(() => {
+      setBtnNotice({ text, type });
+      setIsBtnTextFading(false); // 새 안내 문구 페이드인
+
+      // 2단계: 2.2초 동안 선명하게 유지 후 원래 텍스트로 페이드 복구
+      btnFadeTimerRef.current = setTimeout(() => {
+        setIsBtnTextFading(true); // 페이드아웃 시작
+        btnResetTimerRef.current = setTimeout(() => {
+          setBtnNotice(null); // 원래 기본 버튼 문구로 복원
+          setIsBtnTextFading(false); // 기본 문구 페이드인
+        }, 200);
+      }, 2200);
+    }, 150);
+  };
 
   useEffect(() => {
     setAddress(originAddress);
     setTmapKey(tmapApiKey);
+    setShowTmapKey(false);
     setGeminiKey(geminiApiKey);
     setShowGeminiKey(false);
-    setJsonLoadMsg("");
+    setBtnNotice(null);
+    setIsBtnTextFading(false);
+    setLocationError("");
+    if (typeof window !== "undefined") {
+      const tempDate = localStorage.getItem("user_origin_address_temp_date");
+      const tempOrigin = localStorage.getItem("user_origin_address_temp");
+      const todayStr = new Date().toLocaleDateString("en-CA");
+      setIsTodayOnly(Boolean(tempDate === todayStr && tempOrigin && tempOrigin === originAddress));
+    }
+    if (btnFadeTimerRef.current) clearTimeout(btnFadeTimerRef.current);
+    if (btnResetTimerRef.current) clearTimeout(btnResetTimerRef.current);
   }, [originAddress, tmapApiKey, geminiApiKey, isOpen]);
 
-  // 프로젝트 폴더 내 data/user_settings.json에서 설정값 읽어와 입력칸에 즉시 채워넣기
+  // 현재 브라우저 GPS 위치를 가져와 오늘 하루 출발지로 등록
+  const handleRegisterCurrentLocation = () => {
+    if (typeof window === "undefined" || !navigator.geolocation) {
+      setLocationError("이 브라우저에서는 위치 정보(GPS)를 지원하지 않습니다.");
+      return;
+    }
+
+    setIsLocating(true);
+    setLocationError("");
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+
+          const res = await fetch("/api/traffic/reverse-geocoding", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              lat,
+              lon,
+              tmapApiKey: tmapKey.trim(),
+            }),
+          });
+
+          const data = await res.json();
+          if (data?.success && data.fullAddress) {
+            setAddress(data.fullAddress);
+            setIsTodayOnly(true);
+            setLocationError("");
+          } else {
+            setLocationError(data?.message || "현재 위치의 도로명 주소를 확인하지 못했습니다.");
+          }
+        } catch {
+          setLocationError("위치 정보를 주소로 변환하는 중 통신 오류가 발생했습니다.");
+        } finally {
+          setIsLocating(false);
+        }
+      },
+      (err) => {
+        setIsLocating(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationError("위치 권한이 차단되어 있습니다. 브라우저 주소창 설정에서 위치 권한을 허용해 주세요.");
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          setLocationError("현재 위치 정보를 확인할 수 없습니다.");
+        } else if (err.code === err.TIMEOUT) {
+          setLocationError("위치 확인 요청 시간이 초과되었습니다.");
+        } else {
+          setLocationError("위치 정보를 가져오는 중 오류가 발생했습니다.");
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000,
+      }
+    );
+  };
+
+  // 내 PC 저장소에서 설정값 읽어와 입력칸에 즉시 채워넣기
   const handleLoadFromJsonFile = async () => {
     try {
       const res = await fetch("/api/settings/user-config", { cache: "no-store" });
       const data = await res.json();
       if (data?.success && data?.config) {
         const cfg = data.config;
-        if (cfg.originAddress) setAddress(cfg.originAddress);
-        if (cfg.tmapApiKey) setTmapKey(cfg.tmapApiKey);
+        const targetOrigin = (cfg.originAddress || "").trim();
+        const targetTmap = (cfg.tmapApiKey || "").trim();
+        const targetGemini = normalizeGeminiApiKey(cfg.geminiApiKey || "");
+
+        const curOrigin = (address || "").trim();
+        const curTmap = (tmapKey || "").trim();
+        const curGemini = normalizeGeminiApiKey(geminiKey || "");
+
+        // 이미 폼의 입력값과 내 PC 저장소의 내용이 동일한지 비교
+        const isSame =
+          targetOrigin === curOrigin &&
+          targetTmap === curTmap &&
+          targetGemini === curGemini;
+
+        if (isSame) {
+          triggerBtnNotice("이미 내 PC에 저장된 정보와 동일합니다", "info");
+          return;
+        }
+
+        // 값이 다르면 채워넣기
+        if (cfg.originAddress !== undefined) setAddress(cfg.originAddress);
+        if (cfg.tmapApiKey !== undefined) setTmapKey(cfg.tmapApiKey);
         if (cfg.geminiApiKey !== undefined) {
           setGeminiKey(normalizeGeminiApiKey(cfg.geminiApiKey));
         }
-        setJsonLoadMsg("data/user_settings.json 파일에서 설정과 API 키를 채워 넣었습니다!");
-        setTimeout(() => setJsonLoadMsg(""), 3500);
+
+        triggerBtnNotice("내 PC에 저장된 정보로 채웠습니다!", "success");
+      } else {
+        throw new Error("No config");
       }
     } catch {
-      setJsonLoadMsg("JSON 파일을 불러오지 못했습니다.");
+      triggerBtnNotice("내 PC 저장 정보를 불러오지 못했습니다", "error");
     }
   };
 
   useModalEscape(isOpen, onClose, 30);
+  const { backdropProps, contentProps } = useBackdropClose(onClose);
 
   if (!isOpen) return null;
 
@@ -69,17 +202,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     e.preventDefault();
     const cleanedGeminiKey = normalizeGeminiApiKey(geminiKey);
     setGeminiKey(cleanedGeminiKey);
-    onSaveOriginAddress(address, tmapKey.trim(), cleanedGeminiKey);
+    onSaveOriginAddress(address, tmapKey.trim(), cleanedGeminiKey, isTodayOnly);
     onClose();
   };
 
   return (
     <div
-      onClick={onClose}
+      {...backdropProps}
       className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        {...contentProps}
         className="relative w-full max-w-md max-h-[88dvh] sm:max-h-[90vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
       >
         {/* 헤더 (상단 고정) */}
@@ -104,86 +237,171 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             className="p-5 sm:p-6 space-y-4 overflow-y-auto overscroll-contain touch-pan-y flex-1 min-h-0"
             style={{ WebkitOverflowScrolling: "touch" }}
           >
-          {/* 폴더 내 JSON 파일 자동 백업 및 수동 불러오기 안내 배너 */}
-          <div className="p-3 bg-blue-50/80 border border-blue-200/80 rounded-xl flex items-center justify-between gap-2">
-            <div className="text-xs text-slate-700 leading-snug">
-              <p className="font-bold text-blue-900">📂 폴더 내 JSON 파일 영구 보관 연동됨</p>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                <code className="text-blue-700 font-mono">data/user_settings.json</code>에 자동 저장되어 쿠키/캐시 삭제 시에도 자동 복원됩니다.
+          {/* 📂 상단 안내 영역 (경계선 및 배경색 없는 오픈형 배치) */}
+          <div className="flex flex-col gap-2 pt-0.5 pb-1 text-center">
+            <div className="leading-snug">
+              <p className="text-sm font-bold text-slate-800 tracking-tight">
+                입력한 사용자 기본정보는 내 PC에 저장됩니다.
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                브라우저 쿠키나 캐시가 삭제되어도 언제든 복원할 수 있습니다.
               </p>
             </div>
             <button
               type="button"
               onClick={handleLoadFromJsonFile}
-              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-100 text-blue-700 border border-blue-300 text-xs font-bold shadow-2xs active:scale-95 transition-all"
-              title="data/user_settings.json 파일에서 API 키 및 주소를 즉시 채워넣기"
+              className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm shadow-blue-500/20 active:scale-[0.99] transition-all cursor-pointer overflow-hidden"
+              title="내 PC 저장소에서 기본정보 및 API 키 불러오기"
             >
-              <FolderDown className="w-3.5 h-3.5" />
-              <span>JSON에서 채우기</span>
+              <span
+                className={`inline-flex items-center justify-center gap-1.5 transition-opacity duration-200 ease-in-out ${
+                  isBtnTextFading ? "opacity-0" : "opacity-100"
+                }`}
+              >
+                {btnNotice ? (
+                  <>
+                    {btnNotice.type === "info" && <Info className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
+                    {btnNotice.type === "success" && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
+                    {btnNotice.type === "error" && <AlertCircle className="w-3.5 h-3.5 text-rose-300 shrink-0" />}
+                    <span className={`truncate ${btnNotice.type === "error" ? "text-rose-300" : "text-emerald-300 font-bold"}`}>
+                      {btnNotice.text}
+                    </span>
+                  </>
+                ) : (
+                  <span>내 PC에 저장된 정보로 채우기</span>
+                )}
+              </span>
             </button>
           </div>
-          {jsonLoadMsg && (
-            <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-              <span>{jsonLoadMsg}</span>
-            </div>
-          )}
 
-          <div>
-            <label className="flex items-center space-x-1.5 font-bold text-slate-700 mb-1.5">
-              <MapPin className="w-4 h-4 text-blue-600" />
-              <span>내 기본 출발지 주소 (자택/연구실)</span>
-            </label>
+          {/* 📍 내 기본 출발지 주소 카드 (파란색 배경 박스) */}
+          <div className="p-3.5 rounded-2xl border border-blue-200 bg-blue-100/60 space-y-2">
+            <div className="flex items-center justify-between gap-1.5">
+              <label className="flex items-center space-x-1.5 font-bold text-slate-700 min-w-0">
+                <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="truncate text-xs sm:text-sm">내 기본 출발지 주소 (자택/연구실)</span>
+              </label>
+              <button
+                type="button"
+                onClick={handleRegisterCurrentLocation}
+                disabled={isLocating}
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold shadow-2xs active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                title="현재 위치(GPS)를 오늘 출발지로 등록"
+              >
+                <LocateFixed className={`w-3.5 h-3.5 text-blue-600 shrink-0 ${isLocating ? "animate-spin" : ""}`} />
+                <span>{isLocating ? "위치 확인 중..." : "현재위치로 등록"}</span>
+              </button>
+            </div>
             <input
               type="text"
               value={address}
-              onChange={(e) => setAddress(e.target.value)}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setIsTodayOnly(false);
+                setLocationError("");
+              }}
               placeholder="예: ***REDACTED_ORIGIN_ADDRESS***"
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white text-xs sm:text-sm"
             />
-            <p className="text-xs text-slate-500 mt-1">
-              이 주소를 기준으로 강의 장소까지의 실시간 소요시간과 권장 출발시간을 계산합니다.
+            {isTodayOnly && (
+              <p className="text-xs font-semibold text-rose-600 leading-snug pt-0.5 animate-fadeIn">
+                오늘 하루만 적용되고, 내일부터는 다시 기본 출발지로 변경됩니다.
+              </p>
+            )}
+            {locationError && (
+              <p className="text-xs font-semibold text-rose-500 leading-snug pt-0.5">
+                {locationError}
+              </p>
+            )}
+            <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
+              이 주소를 기준으로 강의장소까지의 이동경로를 검색합니다.
+              <span className="text-slate-400"> (미등록 시, &apos;서울시청&apos;이 기본 출발지점으로 설정됩니다.)</span>
             </p>
           </div>
 
-          <div>
-            <label className="flex items-center justify-between font-bold text-slate-700 mb-1.5">
-              <span className="flex items-center space-x-1.5">
-                <Key className="w-4 h-4 text-blue-600" />
-                <span>T맵 API 키 (SK Open API AppKey)</span>
+          {/* 🚗 1. T맵 설정 카드 */}
+          <div className="p-3.5 rounded-2xl border border-blue-200 bg-blue-100/60 space-y-2">
+            <label className="flex items-center justify-between gap-1.5 font-bold text-slate-700">
+              <span className="flex items-center space-x-1.5 min-w-0">
+                <Key className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="truncate text-xs sm:text-sm">T맵 API 키 (SK Open API AppKey)</span>
               </span>
               <a
                 href="https://openapi.sk.com/"
                 target="_blank"
                 rel="noreferrer"
-                className="text-[11px] font-semibold text-blue-600 hover:underline"
+                className="text-[11px] font-semibold text-blue-600 hover:underline shrink-0 whitespace-nowrap"
               >
                 무료 키 발급 ↗
               </a>
             </label>
-            <input
-              type="password"
-              value={tmapKey}
-              onChange={(e) => setTmapKey(e.target.value)}
-              placeholder="SK Open API에서 발급받은 AppKey 입력"
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono text-xs"
-            />
-            <p className="text-xs text-slate-500 mt-1">
-              T맵 실시간 교통상황 반영 소요시간 계산에 사용됩니다.
+            <div className="relative">
+              <input
+                type={showTmapKey ? "text" : "password"}
+                value={tmapKey}
+                onChange={(e) => setTmapKey(e.target.value)}
+                placeholder="SK Open API에서 발급받은 AppKey 입력"
+                className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono text-xs bg-white"
+              />
+              <div className="absolute inset-y-0 right-2 flex items-center gap-1">
+                {tmapKey && (
+                  <button
+                    type="button"
+                    onClick={() => setTmapKey("")}
+                    className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                    title="키 입력값 지우기"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowTmapKey((prev) => !prev)}
+                  className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                  title={showTmapKey ? "API 키 숨기기" : "API 키 표시하기"}
+                >
+                  {showTmapKey ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+            {tmapKey.trim() && (
+              <div>
+                {isValidTmapApiKey(tmapKey) ? (
+                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>유효한 형식의 T맵 API 키({tmapKey.trim().length}자)가 인식되었습니다.</span>
+                  </div>
+                ) : (
+                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>T맵 API 키 형식을 다시 확인해 주세요 (영문/숫자 조합, 현재 {tmapKey.trim().length}자).</span>
+                  </div>
+                )}
+              </div>
+            )}
+            
+            <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
+              위 API 키를 통해 T맵 실시간 교통상황을 반영하여 강의장소까지 권장 출발시간(🚗)을 계산합니다.
+              <span className="text-slate-400"> (미등록 시, 실시간 교통정보 및 권장 출발시간 자동 계산이 작동하지 않습니다.)</span>
             </p>
           </div>
 
-          <div>
-            <label className="flex items-center justify-between font-bold text-slate-700 mb-1.5">
-              <span className="flex items-center space-x-1.5">
-                <Sparkles className="w-4 h-4 text-indigo-600" />
-                <span>Gemini API Key (배정표 이미지 정밀 AI 분석용)</span>
+          {/* ✨ 2. Gemini AI 설정 카드 */}
+          <div className="p-3.5 rounded-2xl border border-blue-200 bg-blue-100/60 space-y-2">
+            <label className="flex items-center justify-between gap-1.5 font-bold text-slate-700">
+              <span className="flex items-center space-x-1.5 min-w-0">
+                <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span className="text-xs sm:text-sm">Gemini API Key (AI 분석 및 일괄 등록용)</span>
               </span>
               <a
                 href="https://aistudio.google.com/app/apikey"
                 target="_blank"
                 rel="noreferrer"
-                className="text-[11px] font-semibold text-blue-600 hover:underline"
+                className="text-[11px] font-semibold text-blue-600 hover:underline shrink-0 whitespace-nowrap"
               >
                 무료 키 발급 ↗
               </a>
@@ -193,8 +411,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type={showGeminiKey ? "text" : "password"}
                 value={geminiKey}
                 onChange={(e) => setGeminiKey(e.target.value)}
-                placeholder="AIzaSy... (미입력 시 로컬 OCR 엔진으로 자동 작동)"
-                className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono text-xs"
+                placeholder="AIzaSy... 또는 AQ... (미입력 시 로컬 OCR 엔진으로 작동)"
+                className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono text-xs bg-white"
               />
               <div className="absolute inset-y-0 right-2 flex items-center gap-1">
                 {geminiKey && (
@@ -222,22 +440,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
             {geminiKey.trim() && (
-              <div className="mt-1">
+              <div>
                 {isValidGeminiApiKey(geminiKey) ? (
-                  <p className="text-[11px] font-semibold text-emerald-600">
-                    ✓ 유효한 형식의 Gemini API 키({normalizeGeminiApiKey(geminiKey).length}자)가 인식되었습니다.
-                    {geminiKey.trim() !== normalizeGeminiApiKey(geminiKey) &&
-                      " (저장 시 앞뒤 불필요한 문자가 자동 정리됩니다)"}
-                  </p>
+                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span className="truncate">
+                      유효한 형식의 Gemini API 키({normalizeGeminiApiKey(geminiKey).length}자)가 인식되었습니다.
+                    </span>
+                    {geminiKey.trim() !== normalizeGeminiApiKey(geminiKey) && (
+                      <span className="text-[10px] text-emerald-600 font-normal shrink-0">
+                        (저장 시 자동 정리)
+                      </span>
+                    )}
+                  </div>
                 ) : (
-                  <p className="text-[11px] font-semibold text-amber-600">
-                    ⚠️ API 키 형식을 다시 확인해 주세요 (AIza... 또는 AQ... 시작, 현재 {geminiKey.trim().length}자).
-                  </p>
+                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>API 키 형식을 다시 확인해 주세요 (AIza... 또는 AQ... 시작, 현재 {geminiKey.trim().length}자).</span>
+                  </div>
                 )}
               </div>
             )}
-            <p className="text-xs text-slate-500 mt-1">
-              키를 등록하면 표 레이아웃·주소·교실까지 AI가 정밀 분리하며, 미등록 시에는 로컬 OCR이 작동합니다.
+            
+            <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
+              위 API 키를 통해 강의일정을 분석해서 캘린더에 등록합니다.
+              <span className="text-slate-400"> (미등록 시, 로컬 OCR 엔진으로 대체 작동하며 텍스트 AI 분석이 제한됩니다.)</span>
             </p>
           </div>
           </div>

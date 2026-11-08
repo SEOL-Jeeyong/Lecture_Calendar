@@ -8,6 +8,7 @@ import {
   pushModalHistoryStep,
   markModalClosedNow,
 } from "@/lib/useModalEscape";
+import { useBackdropClose } from "@/lib/useBackdropClose";
 import {
   calculateDepartureSchedule,
   format24HourTime,
@@ -171,7 +172,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const [tmapSuccessNotice, setTmapSuccessNotice] = useState<string>("");
   // 12가지 색상 팔레트별 사용자 지정 텍스트 라벨 (사용자가 수정하기 전까지 서버 파일 + 브라우저 2중 영구 보존)
   const [colorLabels, setColorLabels] = useState<Record<string, string>>(DEFAULT_COLOR_LABELS);
-  const [mouseDownTargetIsBackdrop, setMouseDownTargetIsBackdrop] = useState(false);
   // 이동시간 구간별 도착 여유시간 설정 모달 상태
   const [isBufferModalOpen, setIsBufferModalOpen] = useState(false);
   const [bufferRules, setBufferRules] = useState<ArrivalBufferRule[]>(DEFAULT_ARRIVAL_BUFFER_RULES);
@@ -179,6 +179,16 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const [isTravelDeleteModalOpen, setIsTravelDeleteModalOpen] = useState(false);
   const [autoDeleteTravel, setAutoDeleteTravel] = useState<boolean>(true);
   const [travelDeleteCriterion, setTravelDeleteCriterion] = useState<"start" | "end">("start");
+
+  const { backdropProps, contentProps } = useBackdropClose(onClose);
+  const {
+    backdropProps: travelDeleteBackdropProps,
+    contentProps: travelDeleteContentProps,
+  } = useBackdropClose(() => {
+    lastBufferClosedAtRef.current = Date.now();
+    markModalClosedNow();
+    setIsTravelDeleteModalOpen(false);
+  });
 
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1756,22 +1766,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   return (
     <div
-      onMouseDown={(e) => {
-        // 마우스 클릭(다운)이 배경 오버레이 자체에서 시작되었는지 확인
-        setMouseDownTargetIsBackdrop(e.target === e.currentTarget);
-      }}
-      onClick={(e) => {
-        // 마우스 다운과 클릭(업) 모두 배경 오버레이에서 일어난 경우에만 닫기 (내부 텍스트 드래그 후 외부 마우스업 시 닫힘 방지)
-        if (mouseDownTargetIsBackdrop && e.target === e.currentTarget) {
-          onClose();
-        }
-        setMouseDownTargetIsBackdrop(false);
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-[60] flex items-center sm:items-start justify-center p-2 sm:p-3 sm:pt-8 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
     >
       <div
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
+        {...contentProps}
         className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden sm:mb-6 max-h-[90dvh] sm:max-h-[92vh] flex flex-col cursor-default"
       >
         {/* 폼 본문 - 상단 중복 헤더를 제거하고 본문부터 바로 배치 */}
@@ -2410,18 +2409,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       {/* 출발·이동 일정 설정 모달 (도착 기준 설정 + 출발일정표 자동 삭제 통합) */}
       {isTravelDeleteModalOpen && (
         <div
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            lastBufferClosedAtRef.current = Date.now();
-            markModalClosedNow();
-            setIsTravelDeleteModalOpen(false);
-          }}
+          {...travelDeleteBackdropProps}
           className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer animate-in fade-in duration-200"
         >
           <div
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
+            {...travelDeleteContentProps}
             className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
           >
             {/* 헤더 */}

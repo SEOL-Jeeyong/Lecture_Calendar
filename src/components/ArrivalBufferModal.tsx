@@ -9,6 +9,7 @@ import {
   getSavedArrivalBufferRules,
 } from "@/lib/traffic";
 import { useModalEscape } from "@/lib/useModalEscape";
+import { useBackdropClose } from "@/lib/useBackdropClose";
 
 interface ArrivalBufferModalProps {
   isOpen: boolean;
@@ -31,6 +32,7 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
 
   // Esc 키를 누르면 최신(내부) 팝업창인 현재 모달만 닫기
   useModalEscape(isOpen, onClose, 40);
+  const { backdropProps, contentProps } = useBackdropClose(onClose);
 
   if (!isOpen) return null;
 
@@ -91,16 +93,11 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
 
   return (
     <div
-      onMouseDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation();
-        onClose();
-      }}
+      {...backdropProps}
       className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer animate-in fade-in duration-200"
     >
       <div
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
+        {...contentProps}
         className="relative w-full max-w-lg max-h-[88dvh] sm:max-h-[90vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
       >
         {/* 헤더 */}

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { X, Download, Share2, PlusSquare, Monitor, Smartphone, CheckCircle2 } from "lucide-react";
 import { useModalEscape } from "@/lib/useModalEscape";
+import { useBackdropClose } from "@/lib/useBackdropClose";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -75,12 +76,19 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
 
   // Esc 키 입력 시 앱 설치 안내 모달 닫기
   useModalEscape(isOpen, onClose, 10);
+  const { backdropProps, contentProps } = useBackdropClose(onClose);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden transform transition-all scale-100">
+    <div
+      {...backdropProps}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200 cursor-pointer"
+    >
+      <div
+        {...contentProps}
+        className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden transform transition-all scale-100 cursor-default"
+      >
         {/* 상단 헤더 */}
         <div className="px-6 pt-6 pb-4 flex items-center justify-between border-b border-slate-100">
           <div className="flex items-center space-x-3">

@@ -2,7 +2,7 @@
 
 import { LectureItem } from "@/types/lecture";
 
-export const DEFAULT_ORIGIN_ADDRESS = "***REDACTED_ORIGIN_ADDRESS***";
+export const DEFAULT_ORIGIN_ADDRESS = "서울시청";
 export const DEFAULT_TMAP_API_KEY = "***REDACTED_TMAP_API_KEY***";
 export const TMAP_API_KEY_STORAGE_KEY = "user_tmap_api_key";
 export const GEMINI_API_KEY_STORAGE_KEY = "user_gemini_api_key";
@@ -34,6 +34,16 @@ export function normalizeGeminiApiKey(rawKey?: string | null): string {
   }
 
   return cleaned.replace(/\s+/g, "");
+}
+
+/**
+ * T맵 (SK Open API) AppKey 유효성 검사
+ * - 영숫자 및 특수기호 20~60자
+ */
+export function isValidTmapApiKey(key?: string | null): boolean {
+  if (!key) return false;
+  const trimmed = key.trim();
+  return /^[A-Za-z0-9_-]{20,60}$/.test(trimmed);
 }
 
 /**

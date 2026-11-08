@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { LectureItem } from "@/types/lecture";
 import { useModalEscape } from "@/lib/useModalEscape";
+import { useBackdropClose } from "@/lib/useBackdropClose";
 import {
   CalendarVersionSnapshot,
   getVersionsByMonth,
@@ -88,6 +89,7 @@ export function VersionHistoryModal({
 
   // Esc 키 입력 시 버전 이력 모달 닫기
   useModalEscape(isOpen, onClose, 10);
+  const { backdropProps, contentProps } = useBackdropClose(onClose);
 
   if (!isOpen) return null;
 
@@ -175,8 +177,14 @@ export function VersionHistoryModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-2.5 sm:p-4 overflow-hidden overscroll-contain">
-      <div className="bg-white rounded-2xl shadow-2xl border border-gray-100 max-w-3xl w-full max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in duration-200">
+    <div
+      {...backdropProps}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-2.5 sm:p-4 overflow-hidden overscroll-contain cursor-pointer"
+    >
+      <div
+        {...contentProps}
+        className="bg-white rounded-2xl shadow-2xl border border-gray-100 max-w-3xl w-full max-h-[90dvh] sm:max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in duration-200 cursor-default"
+      >
         {/* 헤더 */}
         <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-gray-100 bg-gradient-to-r from-blue-50/80 to-indigo-50/50 shrink-0">
           <div className="flex items-center gap-3">

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { LectureItem } from "@/types/lecture";
 import { formatCurrency, formatDateTimeRange } from "@/lib/utils";
 import { useModalEscape } from "@/lib/useModalEscape";
+import { useBackdropClose } from "@/lib/useBackdropClose";
 import {
   mergeConsecutiveLectures,
   extractLectureCountFromSummary,
@@ -100,6 +101,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
 
   // Esc 키로 닫기 (중첩 모달 스택 지원)
   useModalEscape(isOpen && items.length > 0, onClose, 10);
+  const { backdropProps, contentProps } = useBackdropClose(onClose);
 
   if (!isOpen || items.length === 0) return null;
 
@@ -213,11 +215,11 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
 
   return (
     <div
-      onClick={onClose}
+      {...backdropProps}
       className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        {...contentProps}
         className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden sm:my-8 max-h-[90dvh] sm:max-h-[90vh] flex flex-col cursor-default"
       >
         {/* 헤더 */}
