@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { DEFAULT_TMAP_API_KEY } from "@/lib/traffic";
+import { getServerUserConfig } from "@/lib/serverUserConfig";
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,11 +15,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const serverConfig = await getServerUserConfig();
     const appKey =
       clientApiKey ||
+      serverConfig.tmapApiKey ||
       (process.env.TMAP_API_KEY || "").trim() ||
-      (process.env.NEXT_PUBLIC_TMAP_API_KEY || "").trim() ||
-      DEFAULT_TMAP_API_KEY;
+      (process.env.NEXT_PUBLIC_TMAP_API_KEY || "").trim();
 
     const url = `https://apis.openapi.sk.com/tmap/geo/reversegeocoding?version=1&lat=${lat}&lon=${lon}&coordType=WGS84GEO&addressType=A04`;
 

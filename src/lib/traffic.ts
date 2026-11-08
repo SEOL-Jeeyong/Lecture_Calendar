@@ -3,7 +3,7 @@
 import { LectureItem } from "@/types/lecture";
 
 export const DEFAULT_ORIGIN_ADDRESS = "서울시청";
-export const DEFAULT_TMAP_API_KEY = "***REDACTED_TMAP_API_KEY***";
+export const DEFAULT_TMAP_API_KEY = "";
 export const TMAP_API_KEY_STORAGE_KEY = "user_tmap_api_key";
 export const GEMINI_API_KEY_STORAGE_KEY = "user_gemini_api_key";
 

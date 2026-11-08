@@ -64,7 +64,6 @@ import {
   getEffectiveOriginForLecture,
   resolveShortLocationName,
   DEFAULT_ORIGIN_ADDRESS,
-  DEFAULT_TMAP_API_KEY,
   TMAP_API_KEY_STORAGE_KEY,
   GEMINI_API_KEY_STORAGE_KEY,
   normalizeGeminiApiKey,
@@ -427,7 +426,7 @@ export default function HomePage() {
 
   // 사용자 기본 출발지 주소 (자택/연구실) 및 T맵/Gemini API 키
   const [originAddress, setOriginAddress] = useState<string>(DEFAULT_ORIGIN_ADDRESS);
-  const [tmapApiKey, setTmapApiKey] = useState<string>(DEFAULT_TMAP_API_KEY);
+  const [tmapApiKey, setTmapApiKey] = useState<string>("");
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
 
   // T맵 출발시간 일괄 계산 상태
@@ -510,11 +509,10 @@ export default function HomePage() {
       localStorage.setItem("user_origin_address_base", DEFAULT_ORIGIN_ADDRESS);
     }
 
-    const savedKey = localStorage.getItem(TMAP_API_KEY_STORAGE_KEY);
-    const initialTmapKey = savedKey || DEFAULT_TMAP_API_KEY;
-    setTmapApiKey(initialTmapKey);
-    if (!savedKey) {
-      localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, DEFAULT_TMAP_API_KEY);
+    const savedKey = localStorage.getItem(TMAP_API_KEY_STORAGE_KEY) || "";
+    let initialTmapKey = savedKey.trim();
+    if (initialTmapKey) {
+      setTmapApiKey(initialTmapKey);
     }
 
     const savedGeminiKey = localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY);
@@ -552,12 +550,12 @@ export default function HomePage() {
           localStorage.setItem("user_origin_address_base", fileOrigin);
         }
 
-        // 2. T맵 API 키 동기화
+        // 2. T맵 API 키 동기화 (캐시 삭제 시 JSON에서 즉시 자동 채움 / 기존 키가 있으면 JSON에 자동 백업)
         const fileTmap = (fileCfg.tmapApiKey || "").trim();
-        if ((!savedKey || savedKey === DEFAULT_TMAP_API_KEY) && fileTmap && fileTmap !== DEFAULT_TMAP_API_KEY) {
+        if (fileTmap) {
           setTmapApiKey(fileTmap);
           localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, fileTmap);
-        } else if (initialTmapKey && initialTmapKey !== fileTmap) {
+        } else if (initialTmapKey) {
           needPushToFile = true;
         }
 
@@ -719,7 +717,7 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           originAddress: finalAddr,
-          tmapApiKey: finalTmapKey || DEFAULT_TMAP_API_KEY,
+          tmapApiKey: finalTmapKey,
           geminiApiKey: finalGeminiKey,
           explicitDeleteGemini: Boolean(explicitDeleteGemini),
           arrivalBufferRules: getSavedArrivalBufferRules(),

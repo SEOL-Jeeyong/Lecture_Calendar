@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   DEFAULT_ORIGIN_ADDRESS,
-  DEFAULT_TMAP_API_KEY,
   extractRegionHint,
   extractEduOfficeJurisdiction,
   GYEONGGI_SOUTH_CITIES,
@@ -15,6 +14,7 @@ import {
   parseKstDate,
   formatKstIsoString,
 } from "@/lib/traffic";
+import { getServerUserConfig } from "@/lib/serverUserConfig";
 
 interface ResolvedPoint {
   name: string;
@@ -561,7 +561,8 @@ async function fetchTmapPredictionRoute(
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const originQuery = (body.origin || DEFAULT_ORIGIN_ADDRESS).trim();
+    const serverConfig = await getServerUserConfig();
+    const originQuery = (body.origin || serverConfig.originAddress || DEFAULT_ORIGIN_ADDRESS).trim();
     const originOrg = (body.originOrganization || "").trim();
     const originAddr = (body.originOrgAddress || "").trim();
     const destQuery = (body.destination || "").trim();
@@ -570,13 +571,13 @@ export async function POST(req: NextRequest) {
     const lectureStartDateTime = (body.lectureStartDateTime || "").trim();
     const departureDateTime = (body.departureDateTime || "").trim();
     const clientApiKey = (body.tmapApiKey || "").trim();
-    const bufferRules: ArrivalBufferRule[] | undefined = body.bufferRules;
+    const bufferRules: ArrivalBufferRule[] | undefined = body.bufferRules || serverConfig.arrivalBufferRules;
 
     const appKey =
       clientApiKey ||
+      serverConfig.tmapApiKey ||
       (process.env.TMAP_API_KEY || "").trim() ||
-      (process.env.NEXT_PUBLIC_TMAP_API_KEY || "").trim() ||
-      DEFAULT_TMAP_API_KEY;
+      (process.env.NEXT_PUBLIC_TMAP_API_KEY || "").trim();
 
     if (!appKey || appKey === "your_tmap_api_key_here") {
       return NextResponse.json(
