@@ -459,6 +459,18 @@ export default function HomePage() {
       if (latestStr !== lastKstDateStrRef.current) {
         lastKstDateStrRef.current = latestStr;
         setCurrentDate(getKstNow());
+
+        // 오늘 하루만 적용되는 임시 출발지가 있었다면 다음 날 기본 출발지로 자동 복귀
+        const tempDate = localStorage.getItem("user_origin_address_temp_date");
+        if (tempDate && tempDate !== latestStr) {
+          localStorage.removeItem("user_origin_address_temp");
+          localStorage.removeItem("user_origin_address_temp_date");
+          const baseOrigin =
+            localStorage.getItem("user_origin_address_base") ||
+            localStorage.getItem("user_origin_address") ||
+            DEFAULT_ORIGIN_ADDRESS;
+          setOriginAddress(baseOrigin);
+        }
       }
     };
     const dateRolloverTimer = setInterval(syncTodayIfDateRolledOver, 30000);
@@ -470,14 +482,31 @@ export default function HomePage() {
     window.addEventListener("focus", syncTodayIfDateRolledOver);
     document.addEventListener("visibilitychange", handleVis);
 
-    const savedOrigin = localStorage.getItem("user_origin_address");
-    const initialOrigin =
-      savedOrigin && savedOrigin !== "경기 수원시 팔달구 매산로 1"
-        ? savedOrigin
-        : DEFAULT_ORIGIN_ADDRESS;
+    const todayKst = getKstDateString();
+    const savedTempDate = localStorage.getItem("user_origin_address_temp_date");
+    const savedTempOrigin = localStorage.getItem("user_origin_address_temp");
+    const savedBaseOrigin =
+      localStorage.getItem("user_origin_address_base") ||
+      localStorage.getItem("user_origin_address");
+
+    let initialOrigin = DEFAULT_ORIGIN_ADDRESS;
+    if (savedTempDate === todayKst && savedTempOrigin) {
+      // 오늘 하루만 적용되는 현재위치 임시 출발지 활성화
+      initialOrigin = savedTempOrigin;
+    } else {
+      if (savedTempDate && savedTempDate !== todayKst) {
+        localStorage.removeItem("user_origin_address_temp");
+        localStorage.removeItem("user_origin_address_temp_date");
+      }
+      initialOrigin =
+        savedBaseOrigin && savedBaseOrigin !== "경기 수원시 팔달구 매산로 1"
+          ? savedBaseOrigin
+          : DEFAULT_ORIGIN_ADDRESS;
+    }
     setOriginAddress(initialOrigin);
-    if (!savedOrigin || savedOrigin === "경기 수원시 팔달구 매산로 1") {
+    if (!savedBaseOrigin || savedBaseOrigin === "경기 수원시 팔달구 매산로 1") {
       localStorage.setItem("user_origin_address", DEFAULT_ORIGIN_ADDRESS);
+      localStorage.setItem("user_origin_address_base", DEFAULT_ORIGIN_ADDRESS);
     }
 
     const savedKey = localStorage.getItem(TMAP_API_KEY_STORAGE_KEY);
@@ -509,11 +538,17 @@ export default function HomePage() {
 
         // 1. 출발지 주소 동기화
         const fileOrigin = (fileCfg.originAddress || "").trim();
-        if ((!savedOrigin || savedOrigin === DEFAULT_ORIGIN_ADDRESS) && fileOrigin && fileOrigin !== DEFAULT_ORIGIN_ADDRESS) {
-          setOriginAddress(fileOrigin);
-          localStorage.setItem("user_origin_address", fileOrigin);
-        } else if (initialOrigin && initialOrigin !== fileOrigin) {
-          needPushToFile = true;
+        const isCurrentlyTemp = Boolean(savedTempDate === todayKst && savedTempOrigin);
+        if (!isCurrentlyTemp) {
+          if ((!savedBaseOrigin || savedBaseOrigin === DEFAULT_ORIGIN_ADDRESS) && fileOrigin && fileOrigin !== DEFAULT_ORIGIN_ADDRESS) {
+            setOriginAddress(fileOrigin);
+            localStorage.setItem("user_origin_address", fileOrigin);
+            localStorage.setItem("user_origin_address_base", fileOrigin);
+          } else if (initialOrigin && initialOrigin !== fileOrigin) {
+            needPushToFile = true;
+          }
+        } else if (fileOrigin) {
+          localStorage.setItem("user_origin_address_base", fileOrigin);
         }
 
         // 2. T맵 API 키 동기화
@@ -620,10 +655,14 @@ export default function HomePage() {
     localStorage.setItem("monthly_lecture_only", String(checked));
   };
 
-  const handleSaveOriginAddress = (newAddr: string, newTmapKey?: string, newGeminiKey?: string) => {
+  const handleSaveOriginAddress = (
+    newAddr: string,
+    newTmapKey?: string,
+    newGeminiKey?: string,
+    isTodayOnly?: boolean
+  ) => {
     const finalAddr = newAddr.trim() || DEFAULT_ORIGIN_ADDRESS;
-    setOriginAddress(finalAddr);
-    localStorage.setItem("user_origin_address", finalAddr);
+    const todayStr = getKstDateString();
 
     const finalTmapKey = newTmapKey !== undefined ? newTmapKey.trim() : tmapApiKey;
     if (newTmapKey !== undefined) {
@@ -646,18 +685,37 @@ export default function HomePage() {
       }
     }
 
-    // 프로젝트 폴더 내 data/user_settings.json 파일에도 즉시 영구 저장
-    fetch("/api/settings/user-config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        originAddress: finalAddr,
-        tmapApiKey: finalTmapKey || DEFAULT_TMAP_API_KEY,
-        geminiApiKey: finalGeminiKey,
-        allowEmptyGemini: newGeminiKey !== undefined && finalGeminiKey === "",
-        arrivalBufferRules: getSavedArrivalBufferRules(),
-      }),
-    }).catch((err) => console.warn("data/user_settings.json 저장 실패:", err));
+    if (isTodayOnly) {
+      // 📍 오늘 하루만 적용되는 임시 출발지: 기본 주소(base)는 보존하고 오늘만 임시 출발지로 설정
+      const currentBase =
+        localStorage.getItem("user_origin_address_base") ||
+        localStorage.getItem("user_origin_address") ||
+        DEFAULT_ORIGIN_ADDRESS;
+      localStorage.setItem("user_origin_address_base", currentBase);
+      localStorage.setItem("user_origin_address_temp", finalAddr);
+      localStorage.setItem("user_origin_address_temp_date", todayStr);
+      setOriginAddress(finalAddr);
+    } else {
+      // 영구 기본 출발지 설정: 임시 설정 해제 및 기본 주소 업데이트
+      localStorage.removeItem("user_origin_address_temp");
+      localStorage.removeItem("user_origin_address_temp_date");
+      localStorage.setItem("user_origin_address_base", finalAddr);
+      localStorage.setItem("user_origin_address", finalAddr);
+      setOriginAddress(finalAddr);
+
+      // 프로젝트 폴더 내 data/user_settings.json 파일에도 즉시 영구 저장
+      fetch("/api/settings/user-config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          originAddress: finalAddr,
+          tmapApiKey: finalTmapKey || DEFAULT_TMAP_API_KEY,
+          geminiApiKey: finalGeminiKey,
+          allowEmptyGemini: newGeminiKey !== undefined && finalGeminiKey === "",
+          arrivalBufferRules: getSavedArrivalBufferRules(),
+        }),
+      }).catch((err) => console.warn("data/user_settings.json 저장 실패:", err));
+    }
 
     // 설정 변경 시 최신 자동 삭제 규칙을 즉시 반영하여 일정 목록 갱신
     if (lecturesRef.current && lecturesRef.current.length > 0) {

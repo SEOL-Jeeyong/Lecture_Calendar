@@ -173,16 +173,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           targetGemini === curGemini;
 
         if (isSame) {
+          if (isTodayOnly) {
+            // 입력값은 동일하지만 '오늘 하루만 적용' 모드였던 경우: 영구 기본 정보로 복원
+            setIsTodayOnly(false);
+            setLocationError("");
+            triggerBtnNotice("내 PC에 저장된 정보로 채웠습니다!", "success");
+            return;
+          }
           triggerBtnNotice("이미 내 PC에 저장된 정보와 동일합니다", "info");
           return;
         }
 
-        // 값이 다르면 채워넣기
+        // 값이 다르면 채워넣기 (기본 정보로 복원하므로 오늘 하루만 적용 상태 해제)
         if (cfg.originAddress !== undefined) setAddress(cfg.originAddress);
         if (cfg.tmapApiKey !== undefined) setTmapKey(cfg.tmapApiKey);
         if (cfg.geminiApiKey !== undefined) {
           setGeminiKey(normalizeGeminiApiKey(cfg.geminiApiKey));
         }
+        setIsTodayOnly(false);
+        setLocationError("");
 
         triggerBtnNotice("내 PC에 저장된 정보로 채웠습니다!", "success");
       } else {
@@ -279,17 +288,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-between gap-1.5">
               <label className="flex items-center space-x-1.5 font-bold text-slate-700 min-w-0">
                 <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="truncate text-xs sm:text-sm">내 기본 출발지 주소 (자택/연구실)</span>
+                <span className="truncate text-xs sm:text-sm">내 기본 출발지 주소</span>
               </label>
               <button
                 type="button"
                 onClick={handleRegisterCurrentLocation}
                 disabled={isLocating}
-                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold shadow-2xs active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                className="text-[11px] font-semibold text-blue-600 hover:underline shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
                 title="현재 위치(GPS)를 오늘 출발지로 등록"
               >
-                <LocateFixed className={`w-3.5 h-3.5 text-blue-600 shrink-0 ${isLocating ? "animate-spin" : ""}`} />
-                <span>{isLocating ? "위치 확인 중..." : "현재위치로 등록"}</span>
+                {isLocating ? "위치 확인 중..." : "현재위치로 등록"}
               </button>
             </div>
             <input

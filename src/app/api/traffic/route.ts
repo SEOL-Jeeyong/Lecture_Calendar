@@ -172,8 +172,8 @@ function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): 
   return R * c;
 }
 
-// 기본 우리집(출발지: 화성시 병점동 성호1차아파트) 좌표
-const DEFAULT_HOME_COORDS = { lat: 37.2068, lon: 127.0371 };
+// 기본 출발지(미등록 시 기본: 서울시청) 좌표
+const DEFAULT_HOME_COORDS = { lat: 37.5665, lon: 126.9780 };
 
 /**
  * T맵 POI 통합검색 API (/tmap/pois)를 통해 장소 좌표 조회
