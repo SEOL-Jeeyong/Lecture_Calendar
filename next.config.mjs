@@ -39,6 +39,9 @@ const nextConfig = {
     ignoreDuringBuilds: true,
   },
   webpack: (config, { isServer }) => {
+    // 윈도우 환경 파일 잠금 충돌(PackFileCacheStrategy 0.pack.gz ENOENT) 원천 방지
+    config.cache = false;
+
     if (isServer) {
       config.plugins.push(new SyncServerChunksPlugin());
     }

@@ -430,33 +430,68 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
           </div>
 
-          {/* 📍 출발지 주소 설정 카드 (기본 출발지 + 오늘 하루 임시 출발지) */}
-          <div className="p-3.5 sm:p-4 rounded-2xl border border-blue-200 bg-blue-100/60 space-y-3">
-            {/* 1. 기본 출발지 */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-1.5">
-                <label className="flex items-center space-x-1.5 font-bold text-slate-700 min-w-0">
-                  <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span className="truncate text-xs sm:text-sm">
-                    출발지 <span className="text-blue-600 font-extrabold">주소</span>
+          {/* 📍 출발지 주소 설정 카드 (기본 출발지 vs 임시 출발지 상호 배타적 대칭 구조) */}
+          <div className="p-3 sm:p-3.5 rounded-2xl border border-blue-200 bg-blue-100/60 space-y-2.5">
+            {/* 1. 기본 출발지 (위쪽 박스) */}
+            <div
+              className={`p-3 rounded-xl transition-all duration-200 space-y-2 ${
+                !isTodayOnly
+                  ? "bg-white/95 shadow-xs border border-blue-300 ring-1 ring-blue-500/15"
+                  : "bg-blue-50/30 border border-transparent opacity-50"
+              }`}
+            >
+              <label className="flex items-center justify-between gap-1.5 cursor-pointer select-none">
+                <div className="flex items-center space-x-1.5 min-w-0">
+                  <MapPin
+                    className={`w-4 h-4 shrink-0 transition-colors ${
+                      !isTodayOnly ? "text-blue-600" : "text-slate-400"
+                    }`}
+                  />
+                  <span
+                    className={`truncate text-xs sm:text-sm font-bold transition-colors ${
+                      !isTodayOnly ? "text-slate-900" : "text-slate-500"
+                    }`}
+                  >
+                    출발지 <span className={!isTodayOnly ? "text-blue-600 font-extrabold" : ""}>주소</span>
                   </span>
-                </label>
-              </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={!isTodayOnly}
+                  onChange={() => {
+                    setIsTodayOnly(false);
+                    setLocationError("");
+                  }}
+                  className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer shrink-0"
+                />
+              </label>
+
               <div className="relative">
                 <input
                   type="text"
                   value={baseAddress}
                   onChange={(e) => setBaseAddress(e.target.value)}
+                  disabled={isTodayOnly}
                   placeholder="예: ***REDACTED_ORIGIN_ADDRESS***"
-                  className="w-full pl-3 pr-20 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white text-xs sm:text-sm"
+                  className={`w-full pl-3 pr-20 py-2 border rounded-xl text-xs sm:text-sm transition-all ${
+                    !isTodayOnly
+                      ? "border-slate-300 bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      : "border-slate-200/80 bg-slate-100/80 text-slate-400 cursor-not-allowed select-none"
+                  }`}
                 />
-                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-bold select-none pointer-events-none shadow-2xs">
+                <span
+                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg border text-[11px] font-bold select-none pointer-events-none shadow-2xs transition-colors ${
+                    !isTodayOnly
+                      ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                      : "bg-slate-100 text-slate-400 border-slate-200"
+                  }`}
+                >
                   기본주소
                 </span>
               </div>
 
-              {/* 기본주소 유효성 검사 문구 (항상 사라지지 않고 유지) */}
-              {baseAddress.trim() && (
+              {/* 기본주소 유효성 검사 문구 (활성화 시 표시) */}
+              {!isTodayOnly && baseAddress.trim() && (
                 <div>
                   {isValidatingBaseAddress ? (
                     <div className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-500 flex items-center gap-1.5 animate-pulse">
@@ -478,106 +513,129 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
 
-            {/* 구분선 */}
-            <div className="border-t border-blue-200/90 pt-1" />
-
-            {/* 2. 오늘 하루만 적용되는 임시 출발지 */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-1.5">
-                <label className="flex items-center gap-2 cursor-pointer select-none min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={isTodayOnly}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setIsTodayOnly(checked);
-                      if (checked && !tempAddress.trim()) {
-                        setTempAddress(baseAddress || "");
-                      } else if (!checked) {
-                        setTempAddress("");
-                      }
-                      setLocationError("");
-                    }}
-                    className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer shrink-0"
+            {/* 2. 임시 출발지 (아래쪽 박스) */}
+            <div
+              className={`p-3 rounded-xl transition-all duration-200 space-y-2 ${
+                isTodayOnly
+                  ? "bg-white/95 shadow-xs border border-blue-300 ring-1 ring-blue-500/15"
+                  : "bg-blue-50/30 border border-transparent opacity-50"
+              }`}
+            >
+              <label className="flex items-center justify-between gap-1.5 cursor-pointer select-none">
+                <div className="flex items-center space-x-1.5 min-w-0">
+                  <MapPin
+                    className={`w-4 h-4 shrink-0 transition-colors ${
+                      isTodayOnly ? "text-blue-600" : "text-slate-400"
+                    }`}
                   />
-                  <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">
-                    내일 강의까지만 다른 장소에서 출발하기
+                  <span
+                    className={`truncate text-xs sm:text-sm font-bold transition-colors ${
+                      isTodayOnly ? "text-slate-900" : "text-slate-500"
+                    }`}
+                  >
+                    임시 출발지 <span className={isTodayOnly ? "text-blue-600 font-extrabold" : ""}>주소</span>
                   </span>
-                </label>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={isTodayOnly}
+                  onChange={() => {
+                    const next = !isTodayOnly;
+                    setIsTodayOnly(next);
+                    if (next && !tempAddress.trim()) {
+                      setTempAddress(baseAddress || "");
+                    }
+                    setLocationError("");
+                  }}
+                  className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer shrink-0"
+                />
+              </label>
+
+              <div className="relative flex items-center">
+                <input
+                  type="text"
+                  value={tempAddress}
+                  onChange={(e) => {
+                    setTempAddress(e.target.value);
+                    setLocationError("");
+                  }}
+                  disabled={!isTodayOnly}
+                  placeholder="임시 출발지 주소 입력 (예: 대전역)"
+                  className={`w-full pl-3 ${isMobileDevice ? "pr-36 sm:pr-40" : "pr-20"} py-2 border rounded-xl text-xs sm:text-sm font-medium transition-all ${
+                    isTodayOnly
+                      ? "border-blue-300 bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      : "border-slate-200/80 bg-slate-100/80 text-slate-400 cursor-not-allowed select-none"
+                  }`}
+                />
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                  {isMobileDevice && isTodayOnly && (
+                    <button
+                      type="button"
+                      onClick={handleRegisterCurrentLocation}
+                      disabled={isLocating}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[11px] font-bold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition-all"
+                      title="현재 스마트폰 GPS 위치를 임시 출발지로 입력"
+                    >
+                      {isLocating ? (
+                        <>
+                          <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                          <span>확인 중...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Navigation className="w-3 h-3 shrink-0" />
+                          <span>현재위치 입력</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <span
+                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold select-none pointer-events-none shadow-2xs whitespace-nowrap transition-colors ${
+                      isTodayOnly
+                        ? "bg-rose-50 text-rose-600 border-rose-200"
+                        : "bg-slate-100 text-slate-400 border-slate-200"
+                    }`}
+                  >
+                    임시주소
+                  </span>
+                </div>
               </div>
 
-              {isTodayOnly && (
-                <div className="space-y-1.5 pt-0.5 animate-fadeIn">
-                  <div className="relative flex items-center">
-                    <input
-                      type="text"
-                      value={tempAddress}
-                      onChange={(e) => {
-                        setTempAddress(e.target.value);
-                        setLocationError("");
-                      }}
-                      placeholder="임시 출발지 주소 입력 (예: 대전역)"
-                      className={`w-full pl-3 ${isMobileDevice ? "pr-36 sm:pr-40" : "pr-20"} py-2 border border-blue-300 bg-white rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-xs sm:text-sm font-medium`}
-                    />
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                      {isMobileDevice && (
-                        <button
-                          type="button"
-                          onClick={handleRegisterCurrentLocation}
-                          disabled={isLocating}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[11px] font-bold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition-all"
-                          title="현재 스마트폰 GPS 위치를 임시 출발지로 입력"
-                        >
-                          {isLocating ? (
-                            <>
-                              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                              <span>확인 중...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Navigation className="w-3 h-3 shrink-0" />
-                              <span>현재위치 입력</span>
-                            </>
-                          )}
-                        </button>
-                      )}
-                      <span className="px-2 py-0.5 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold select-none pointer-events-none shadow-2xs whitespace-nowrap">
-                        임시주소
-                      </span>
+              {/* 임시주소 유효성 검사 문구 (활성화 시 표시) */}
+              {isTodayOnly && tempAddress.trim() && (
+                <div>
+                  {isValidatingTempAddress ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-500 flex items-center gap-1.5 animate-pulse">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" />
+                      <span>임시 주소 유효성을 확인하는 중...</span>
                     </div>
-                  </div>
-
-                  {tempAddress.trim() && (
-                    <div>
-                      {isValidatingTempAddress ? (
-                        <div className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-500 flex items-center gap-1.5 animate-pulse">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" />
-                          <span>임시 주소 유효성을 확인하는 중...</span>
-                        </div>
-                      ) : isTempAddressValid === true ? (
-                        <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>유효한 형식의 임시 주소가 인식되었습니다.</span>
-                        </div>
-                      ) : isTempAddressValid === false ? (
-                        <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
-                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                          <span>T맵에서 검색되지 않는 주소입니다. 정확한 주소 또는 건물명을 입력해 주세요.</span>
-                        </div>
-                      ) : null}
+                  ) : isTempAddressValid === true ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>유효한 형식의 임시 주소가 인식되었습니다.</span>
                     </div>
-                  )}
-
-                  <p className="text-[11px] font-semibold text-rose-600 leading-snug pt-0.5">
-                    ⏱️ 내일 강의까지만 적용되며, 이후 기본 출발지로 자동 복구됩니다.
-                  </p>
-
-                  {locationError && (
-                    <p className="text-xs font-semibold text-rose-500 leading-snug pt-0.5">
-                      {locationError}
-                    </p>
-                  )}
+                  ) : isTempAddressValid === false ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>T맵에서 검색되지 않는 주소입니다. 정확한 주소 또는 건물명을 입력해 주세요.</span>
+                    </div>
+                  ) : null}
                 </div>
+              )}
+
+              {/* 안내 문구 */}
+              <p
+                className={`text-[11px] font-semibold leading-snug pt-0.5 transition-colors ${
+                  isTodayOnly ? "text-rose-600" : "text-slate-400"
+                }`}
+              >
+                ⏱️ 내일 강의까지만 적용되며, 이후 기본 출발지로 자동 복구됩니다.
+              </p>
+
+              {isTodayOnly && locationError && (
+                <p className="text-xs font-semibold text-rose-500 leading-snug pt-0.5">
+                  {locationError}
+                </p>
               )}
             </div>
           </div>
