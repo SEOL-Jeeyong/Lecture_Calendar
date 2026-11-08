@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed } from "lucide-react";
+import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2 } from "lucide-react";
 import {
   normalizeGeminiApiKey,
   isValidGeminiApiKey,
@@ -35,6 +35,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveOriginAddress,
 }) => {
   const [address, setAddress] = useState(originAddress);
+  const [isAddressValid, setIsAddressValid] = useState<boolean | null>(null);
+  const [isValidatingAddress, setIsValidatingAddress] = useState(false);
+  const addressValidateTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
   const [isTodayOnly, setIsTodayOnly] = useState(false);
@@ -91,6 +94,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (btnResetTimerRef.current) clearTimeout(btnResetTimerRef.current);
   }, [originAddress, tmapApiKey, geminiApiKey, isOpen]);
 
+  // 입력된 주소가 실제로 검색 가능한 유효한 주소인지 T맵 API를 통해 검증
+  const validateAddressAsync = async (addrToValidate: string) => {
+    const trimmed = addrToValidate.trim();
+    if (!trimmed) {
+      setIsAddressValid(null);
+      setIsValidatingAddress(false);
+      return;
+    }
+
+    setIsValidatingAddress(true);
+    try {
+      const res = await fetch("/api/traffic/validate-address", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          address: trimmed,
+          tmapApiKey: tmapKey.trim(),
+        }),
+      });
+      const data = await res.json();
+      setIsAddressValid(Boolean(data?.valid));
+    } catch {
+      setIsAddressValid(null);
+    } finally {
+      setIsValidatingAddress(false);
+    }
+  };
+
+  useEffect(() => {
+    if (addressValidateTimerRef.current) clearTimeout(addressValidateTimerRef.current);
+
+    if (!isOpen) return;
+
+    const trimmed = address.trim();
+    if (!trimmed) {
+      setIsAddressValid(null);
+      setIsValidatingAddress(false);
+      return;
+    }
+
+    // 모달이 열려있거나 주소가 바뀔 때 350ms 디바운스로 유효성 검증
+    addressValidateTimerRef.current = setTimeout(() => {
+      validateAddressAsync(trimmed);
+    }, 300);
+
+    return () => {
+      if (addressValidateTimerRef.current) clearTimeout(addressValidateTimerRef.current);
+    };
+  }, [address, tmapKey, isOpen]);
+
   // 현재 브라우저 GPS 위치를 가져와 오늘 하루 출발지로 등록
   const handleRegisterCurrentLocation = () => {
     if (typeof window === "undefined" || !navigator.geolocation) {
@@ -116,6 +169,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               tmapApiKey: tmapKey.trim(),
             }),
           });
+
+          if (!res.ok) {
+            let errorMsg = `서버 응답 오류 (HTTP ${res.status})`;
+            try {
+              const errData = await res.json();
+              if (errData?.message) errorMsg = errData.message;
+            } catch {}
+            setLocationError(errorMsg);
+            return;
+          }
 
           const data = await res.json();
           if (data?.success && data.fullAddress) {
@@ -154,6 +217,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // 내 PC 저장소에서 설정값 읽어와 입력칸에 즉시 채워넣기
   const handleLoadFromJsonFile = async () => {
     try {
+      setLocationError("");
       const res = await fetch("/api/settings/user-config", { cache: "no-store" });
       const data = await res.json();
       if (data?.success && data?.config) {
@@ -173,10 +237,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           targetGemini === curGemini;
 
         if (isSame) {
+          setLocationError("");
           if (isTodayOnly) {
             // 입력값은 동일하지만 '오늘 하루만 적용' 모드였던 경우: 영구 기본 정보로 복원
             setIsTodayOnly(false);
-            setLocationError("");
             triggerBtnNotice("내 PC에 저장된 정보로 채웠습니다!", "success");
             return;
           }
@@ -288,17 +352,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-between gap-1.5">
               <label className="flex items-center space-x-1.5 font-bold text-slate-700 min-w-0">
                 <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="truncate text-xs sm:text-sm">내 기본 출발지 주소 (자택/연구실)</span>
+                <span className="truncate text-xs sm:text-sm">내 기본 출발지 주소</span>
               </label>
               <button
                 type="button"
                 onClick={handleRegisterCurrentLocation}
                 disabled={isLocating}
-                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold shadow-2xs active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                className="text-[11px] font-semibold text-blue-600 hover:underline shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
                 title="현재 위치(GPS)를 오늘 출발지로 등록"
               >
-                <LocateFixed className={`w-3.5 h-3.5 text-blue-600 shrink-0 ${isLocating ? "animate-spin" : ""}`} />
-                <span>{isLocating ? "위치 확인 중..." : "현재위치로 등록"}</span>
+                {isLocating ? "위치 확인 중..." : "현재위치로 등록"}
               </button>
             </div>
             <input
@@ -312,6 +375,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               placeholder="예: ***REDACTED_ORIGIN_ADDRESS***"
               className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white text-xs sm:text-sm"
             />
+            {address.trim() && (
+              <div>
+                {isValidatingAddress ? (
+                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-500 flex items-center gap-1.5 animate-pulse">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" />
+                    <span>주소 유효성을 확인하는 중...</span>
+                  </div>
+                ) : isAddressValid === true ? (
+                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>유효한 형식의 주소가 인식되었습니다.</span>
+                  </div>
+                ) : isAddressValid === false ? (
+                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>T맵에서 검색되지 않는 주소입니다. 정확한 주소 또는 건물명을 입력해 주세요.</span>
+                  </div>
+                ) : null}
+              </div>
+            )}
             {isTodayOnly && (
               <p className="text-xs font-semibold text-rose-600 leading-snug pt-0.5 animate-fadeIn">
                 오늘 하루만 적용되고, 내일부터는 다시 기본 출발지로 변경됩니다.
@@ -333,7 +416,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <label className="flex items-center justify-between gap-1.5 font-bold text-slate-700">
               <span className="flex items-center space-x-1.5 min-w-0">
                 <Key className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="truncate text-xs sm:text-sm">T맵 API 키 (SK Open API AppKey)</span>
+                <span className="truncate text-xs sm:text-sm">T맵 API 키</span>
               </span>
               <a
                 href="https://openapi.sk.com/"
@@ -394,7 +477,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
             
             <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
-              위 API 키를 통해 T맵 실시간 교통상황을 반영하여 강의장소까지 권장 출발시간(🚗)을 계산합니다.
+              위 API 키로 실시간 교통상황을 반영하여 강의 장소까지의 권장 출발시간(🚗)을 계산합니다.
               <span className="text-slate-400"> (미등록 시, 실시간 교통정보 및 권장 출발시간 자동 계산이 작동하지 않습니다.)</span>
             </p>
           </div>
@@ -404,7 +487,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <label className="flex items-center justify-between gap-1.5 font-bold text-slate-700">
               <span className="flex items-center space-x-1.5 min-w-0">
                 <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
-                <span className="text-xs sm:text-sm">Gemini API Key (AI 분석 및 일괄 등록용)</span>
+                <span className="text-xs sm:text-sm">Gemini API 키</span>
               </span>
               <a
                 href="https://aistudio.google.com/app/apikey"
@@ -472,7 +555,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
             
             <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
-              위 API 키를 통해 강의일정을 분석해서 캘린더에 등록합니다.
+              위 API 키로 강의일정(text,이미지 등)을 분석하여 캘린더에 항목별로 자동 등록합니다.
               <span className="text-slate-400"> (미등록 시, 로컬 OCR 엔진으로 대체 작동하며 텍스트 AI 분석이 제한됩니다.)</span>
             </p>
           </div>
