@@ -19,10 +19,11 @@ interface SettingsModalProps {
   tmapApiKey?: string;
   geminiApiKey?: string;
   onSaveOriginAddress: (
-    address: string,
+    baseAddress: string,
+    tempAddress: string,
+    isTodayOnly: boolean,
     tmapKey?: string,
     geminiKey?: string,
-    isTodayOnly?: boolean,
     explicitDeleteGemini?: boolean
   ) => void;
 }
@@ -35,13 +36,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   geminiApiKey = "",
   onSaveOriginAddress,
 }) => {
-  const [address, setAddress] = useState(originAddress);
-  const [isAddressValid, setIsAddressValid] = useState<boolean | null>(null);
-  const [isValidatingAddress, setIsValidatingAddress] = useState(false);
-  const addressValidateTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // 🏠 기본 출발지 & 📍 오늘 하루 임시 출발지 분리 관리
+  const [baseAddress, setBaseAddress] = useState(originAddress);
+  const [tempAddress, setTempAddress] = useState("");
+  const [isTodayOnly, setIsTodayOnly] = useState(false);
+  const [isBaseAddressValid, setIsBaseAddressValid] = useState<boolean | null>(true);
+  const [isValidatingBaseAddress, setIsValidatingBaseAddress] = useState(false);
+  const [isTempAddressValid, setIsTempAddressValid] = useState<boolean | null>(true);
+  const [isValidatingTempAddress, setIsValidatingTempAddress] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
-  const [isTodayOnly, setIsTodayOnly] = useState(false);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
 
   // 모바일/스마트폰 디바이스 감지 (GPS가 탑재된 모바일 기기에서만 '현재위치로 등록' 제공)
@@ -88,7 +92,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   useEffect(() => {
-    setAddress(originAddress);
     setTmapKey(tmapApiKey);
     setShowTmapKey(false);
     setGeminiKey(geminiApiKey);
@@ -97,16 +100,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setBtnNotice(null);
     setIsBtnTextFading(false);
     setLocationError("");
+
     if (typeof window !== "undefined") {
+      const savedBase = localStorage.getItem("user_origin_address_base") || localStorage.getItem("user_origin_address") || originAddress;
+      setBaseAddress(savedBase || "서울시청");
       const tempDate = localStorage.getItem("user_origin_address_temp_date");
       const tempOrigin = localStorage.getItem("user_origin_address_temp");
       const todayStr = new Date().toLocaleDateString("en-CA");
-      setIsTodayOnly(Boolean(tempDate === todayStr && tempOrigin && tempOrigin === originAddress));
+      if (tempDate === todayStr && tempOrigin) {
+        setTempAddress(tempOrigin);
+        setIsTodayOnly(true);
+      } else {
+        setTempAddress("");
+        setIsTodayOnly(false);
+      }
     }
     if (btnFadeTimerRef.current) clearTimeout(btnFadeTimerRef.current);
     if (btnResetTimerRef.current) clearTimeout(btnResetTimerRef.current);
 
-    // 💡 모달이 열렸을 때 만약 geminiApiKey가 비어있다면, 내 PC 저장소(/api/settings/user-config)에서 실시간으로 자동 복원
+    // 💡 모달이 열렸을 때 만약 설정값이 비어있다면, 내 PC/Vercel 저장소(/api/settings/user-config)에서 실시간으로 자동 복원
     if (isOpen) {
       fetch("/api/settings/user-config", { cache: "no-store" })
         .then((res) => res.json())
@@ -117,10 +129,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               setGeminiKey((prev) => prev || normalizeGeminiApiKey(cfg.geminiApiKey));
             }
             if (cfg.originAddress) {
-              setAddress((prev) => (!prev || prev === "서울시청" ? cfg.originAddress : prev));
+              setBaseAddress((prev) => (!prev || prev === "서울시청" ? cfg.originAddress : prev));
             }
             if (cfg.tmapApiKey) {
               setTmapKey((prev) => prev || cfg.tmapApiKey);
+            }
+            const todayStr = new Date().toLocaleDateString("en-CA");
+            if (cfg.tempOriginDate === todayStr && cfg.tempOriginAddress) {
+              setTempAddress(cfg.tempOriginAddress);
+              setIsTodayOnly(true);
             }
           }
         })
@@ -128,16 +145,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   }, [originAddress, tmapApiKey, geminiApiKey, isOpen]);
 
-  // 입력된 주소가 실제로 검색 가능한 유효한 주소인지 T맵 API를 통해 검증
-  const validateAddressAsync = async (addrToValidate: string) => {
+  // 1. 기본주소 유효성 T맵 API 검증
+  const validateBaseAddressAsync = async (addrToValidate: string) => {
     const trimmed = addrToValidate.trim();
     if (!trimmed) {
-      setIsAddressValid(null);
-      setIsValidatingAddress(false);
+      setIsBaseAddressValid(null);
+      setIsValidatingBaseAddress(false);
       return;
     }
 
-    setIsValidatingAddress(true);
+    setIsValidatingBaseAddress(true);
     try {
       const res = await fetch("/api/traffic/validate-address", {
         method: "POST",
@@ -148,35 +165,73 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         }),
       });
       const data = await res.json();
-      setIsAddressValid(Boolean(data?.valid));
+      setIsBaseAddressValid(Boolean(data?.valid));
     } catch {
-      setIsAddressValid(null);
+      setIsBaseAddressValid(true); // 통신 에러 시에도 기본 유효 상태 유지
     } finally {
-      setIsValidatingAddress(false);
+      setIsValidatingBaseAddress(false);
+    }
+  };
+
+  // 2. 임시주소 유효성 T맵 API 검증
+  const validateTempAddressAsync = async (addrToValidate: string) => {
+    const trimmed = addrToValidate.trim();
+    if (!trimmed) {
+      setIsTempAddressValid(null);
+      setIsValidatingTempAddress(false);
+      return;
+    }
+
+    setIsValidatingTempAddress(true);
+    try {
+      const res = await fetch("/api/traffic/validate-address", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          address: trimmed,
+          tmapApiKey: tmapKey.trim(),
+        }),
+      });
+      const data = await res.json();
+      setIsTempAddressValid(Boolean(data?.valid));
+    } catch {
+      setIsTempAddressValid(null);
+    } finally {
+      setIsValidatingTempAddress(false);
     }
   };
 
   useEffect(() => {
-    if (addressValidateTimerRef.current) clearTimeout(addressValidateTimerRef.current);
-
     if (!isOpen) return;
 
-    const trimmed = address.trim();
+    const trimmed = baseAddress.trim();
     if (!trimmed) {
-      setIsAddressValid(null);
-      setIsValidatingAddress(false);
+      setIsBaseAddressValid(null);
       return;
     }
 
-    // 모달이 열려있거나 주소가 바뀔 때 350ms 디바운스로 유효성 검증
-    addressValidateTimerRef.current = setTimeout(() => {
-      validateAddressAsync(trimmed);
+    const timer = setTimeout(() => {
+      validateBaseAddressAsync(trimmed);
     }, 300);
 
-    return () => {
-      if (addressValidateTimerRef.current) clearTimeout(addressValidateTimerRef.current);
-    };
-  }, [address, tmapKey, isOpen]);
+    return () => clearTimeout(timer);
+  }, [baseAddress, tmapKey, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !isTodayOnly) return;
+
+    const trimmed = tempAddress.trim();
+    if (!trimmed) {
+      setIsTempAddressValid(null);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      validateTempAddressAsync(trimmed);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [tempAddress, isTodayOnly, tmapKey, isOpen]);
 
   // 현재 브라우저 GPS 위치를 가져와 오늘 하루 출발지로 등록
   const handleRegisterCurrentLocation = () => {
@@ -216,7 +271,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           const data = await res.json();
           if (data?.success && data.fullAddress) {
-            setAddress(data.fullAddress);
+            setTempAddress(data.fullAddress);
             setIsTodayOnly(true);
             setLocationError("");
           } else {
@@ -248,7 +303,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     );
   };
 
-  // 내 PC 저장소에서 설정값 읽어와 입력칸에 즉시 채워넣기
+  // 내 PC/Vercel 저장소에서 설정값 읽어와 입력칸에 즉시 채워넣기
   const handleLoadFromJsonFile = async () => {
     try {
       setLocationError("");
@@ -259,45 +314,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const targetOrigin = (cfg.originAddress || "").trim();
         const targetTmap = (cfg.tmapApiKey || "").trim();
         const targetGemini = normalizeGeminiApiKey(cfg.geminiApiKey || "");
+        const targetTempOrigin = (cfg.tempOriginAddress || "").trim();
+        const targetTempDate = (cfg.tempOriginDate || "").trim();
+        const todayStr = new Date().toLocaleDateString("en-CA");
+        const hasValidTempOrigin = Boolean(targetTempDate === todayStr && targetTempOrigin);
 
-        const curOrigin = (address || "").trim();
-        const curTmap = (tmapKey || "").trim();
-        const curGemini = normalizeGeminiApiKey(geminiKey || "");
-
-        // 이미 폼의 입력값과 내 PC 저장소의 내용이 동일한지 비교
-        const isSame =
-          targetOrigin === curOrigin &&
-          targetTmap === curTmap &&
-          targetGemini === curGemini;
-
-        if (isSame) {
-          setLocationError("");
-          if (isTodayOnly) {
-            // 입력값은 동일하지만 '오늘 하루만 적용' 모드였던 경우: 영구 기본 정보로 복원
-            setIsTodayOnly(false);
-            triggerBtnNotice("Vercel 서버 정보로 채웠습니다!", "success");
-            return;
-          }
-          triggerBtnNotice("이미 Vercel 서버 정보와 동일합니다", "info");
-          return;
+        if (cfg.originAddress) setBaseAddress(cfg.originAddress);
+        if (hasValidTempOrigin) {
+          setTempAddress(targetTempOrigin);
+          setIsTodayOnly(true);
+        } else {
+          setTempAddress("");
+          setIsTodayOnly(false);
         }
-
-        // 값이 다르면 채워넣기 (기본 정보로 복원하므로 오늘 하루만 적용 상태 해제)
-        if (cfg.originAddress) setAddress(cfg.originAddress);
         if (cfg.tmapApiKey) setTmapKey(cfg.tmapApiKey);
         if (cfg.geminiApiKey) {
           setGeminiKey(normalizeGeminiApiKey(cfg.geminiApiKey));
           setExplicitDeleteGemini(false);
         }
-        setIsTodayOnly(false);
         setLocationError("");
 
-        triggerBtnNotice("Vercel 서버 정보로 채웠습니다!", "success");
+        triggerBtnNotice("서버 정보로 채웠습니다!", "success");
       } else {
         throw new Error("No config");
       }
     } catch {
-      triggerBtnNotice("Vercel 서버 정보를 불러오지 못했습니다", "error");
+      triggerBtnNotice("서버 정보를 불러오지 못했습니다", "error");
     }
   };
 
@@ -311,23 +353,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const cleanedGeminiKey = normalizeGeminiApiKey(geminiKey);
     setGeminiKey(cleanedGeminiKey);
     onSaveOriginAddress(
-      address,
+      baseAddress.trim(),
+      tempAddress.trim(),
+      isTodayOnly,
       tmapKey.trim(),
       cleanedGeminiKey,
-      isTodayOnly,
       explicitDeleteGemini
     );
-    onClose();
   };
 
   return (
     <div
       {...backdropProps}
-      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
+      className="fixed inset-0 z-[70] flex items-start justify-center p-3 sm:p-4 pt-6 sm:pt-10 md:pt-12 bg-black/25 overflow-y-auto overscroll-contain cursor-pointer"
     >
       <div
         {...contentProps}
-        className="relative w-full max-w-md max-h-[88dvh] sm:max-h-[90vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
+        className="relative w-full max-w-md max-h-[86dvh] sm:max-h-[88vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
       >
         {/* 헤더 (상단 고정) */}
         <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
@@ -355,7 +397,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex flex-col gap-2 pt-0.5 pb-1 text-center">
             <div className="leading-snug">
               <p className="text-sm font-bold text-slate-800 tracking-tight">
-                입력하신 사용자 기본정보는 Vercel 서버에 저장됩니다.
+                입력하신 기본정보는 Vercel 서버에 안전하게 저장됩니다.
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
                 브라우저 쿠키나 캐시가 삭제되어도 언제든 복원할 수 있습니다.
@@ -365,7 +407,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="button"
               onClick={handleLoadFromJsonFile}
               className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm shadow-blue-500/20 active:scale-[0.99] transition-all cursor-pointer overflow-hidden"
-              title="Vercel 서버에서 기본정보 및 API 키 불러오기"
+              title="서버에서 기본정보 및 API 키 불러오기"
             >
               <span
                 className={`inline-flex items-center justify-center gap-1.5 transition-opacity duration-200 ease-in-out ${
@@ -382,85 +424,162 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </span>
                   </>
                 ) : (
-                  <span>Vercel 서버에 저장된 정보로 채우기</span>
+                  <span>서버에 저장된 정보로 채우기</span>
                 )}
               </span>
             </button>
           </div>
 
-          {/* 📍 내 기본 출발지 주소 카드 (파란색 배경 박스) */}
-          <div className="p-3.5 rounded-2xl border border-blue-200 bg-blue-100/60 space-y-2">
-            <div className="flex items-center justify-between gap-1.5">
-              <label className="flex items-center space-x-1.5 font-bold text-slate-700 min-w-0">
-                <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="truncate text-xs sm:text-sm">
-                  내 기본 출발지 <span className="text-blue-600 font-extrabold">주소</span>
+          {/* 📍 출발지 주소 설정 카드 (기본 출발지 + 오늘 하루 임시 출발지) */}
+          <div className="p-3.5 sm:p-4 rounded-2xl border border-blue-200 bg-blue-100/60 space-y-3">
+            {/* 1. 기본 출발지 */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <label className="flex items-center space-x-1.5 font-bold text-slate-700 min-w-0">
+                  <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span className="truncate text-xs sm:text-sm">
+                    출발지 <span className="text-blue-600 font-extrabold">주소</span>
+                  </span>
+                </label>
+              </div>
+              <div className="relative">
+                <input
+                  type="text"
+                  value={baseAddress}
+                  onChange={(e) => setBaseAddress(e.target.value)}
+                  placeholder="예: ***REDACTED_ORIGIN_ADDRESS***"
+                  className="w-full pl-3 pr-20 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white text-xs sm:text-sm"
+                />
+                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-bold select-none pointer-events-none shadow-2xs">
+                  기본주소
                 </span>
-              </label>
-              {isMobileDevice ? (
-                <button
-                  type="button"
-                  onClick={handleRegisterCurrentLocation}
-                  disabled={isLocating}
-                  className="text-[11px] font-semibold text-blue-600 hover:underline shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                  title="현재 위치(GPS)를 오늘 출발지로 등록"
-                >
-                  {isLocating ? "위치 확인 중..." : "현재위치로 등록"}
-                </button>
-              ) : (
-                <span
-                  className="text-[11px] font-normal text-slate-400 shrink-0 whitespace-nowrap select-none"
-                  title="데스크톱 PC는 GPS 수신기가 없어 스마트폰에서만 정확한 현재위치 등록이 지원됩니다."
-                >
-                  스마트폰에서 현재위치로 등록 가능
-                </span>
+              </div>
+
+              {/* 기본주소 유효성 검사 문구 (항상 사라지지 않고 유지) */}
+              {baseAddress.trim() && (
+                <div>
+                  {isValidatingBaseAddress ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-500 flex items-center gap-1.5 animate-pulse">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" />
+                      <span>주소 유효성을 확인하는 중...</span>
+                    </div>
+                  ) : isBaseAddressValid === false ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>T맵에서 검색되지 않는 주소입니다. 정확한 주소 또는 건물명을 입력해 주세요.</span>
+                    </div>
+                  ) : (
+                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>유효한 형식의 주소가 인식되었습니다.</span>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
-            <input
-              type="text"
-              value={address}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setIsTodayOnly(false);
-                setLocationError("");
-              }}
-              placeholder="예: ***REDACTED_ORIGIN_ADDRESS***"
-              className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white text-xs sm:text-sm"
-            />
-            {address.trim() && (
-              <div>
-                {isValidatingAddress ? (
-                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-500 flex items-center gap-1.5 animate-pulse">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" />
-                    <span>주소 유효성을 확인하는 중...</span>
-                  </div>
-                ) : isAddressValid === true ? (
-                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>유효한 형식의 주소가 인식되었습니다.</span>
-                  </div>
-                ) : isAddressValid === false ? (
-                  <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span>T맵에서 검색되지 않는 주소입니다. 정확한 주소 또는 건물명을 입력해 주세요.</span>
-                  </div>
-                ) : null}
+
+            {/* 구분선 */}
+            <div className="border-t border-blue-200/90 pt-1" />
+
+            {/* 2. 오늘 하루만 적용되는 임시 출발지 */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-1.5">
+                <label className="flex items-center gap-2 cursor-pointer select-none min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={isTodayOnly}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setIsTodayOnly(checked);
+                      if (checked && !tempAddress.trim()) {
+                        setTempAddress(baseAddress || "");
+                      } else if (!checked) {
+                        setTempAddress("");
+                      }
+                      setLocationError("");
+                    }}
+                    className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer shrink-0"
+                  />
+                  <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                    내일 강의까지만 다른 장소에서 출발하기
+                  </span>
+                </label>
               </div>
-            )}
-            {isTodayOnly && (
-              <p className="text-xs font-semibold text-rose-600 leading-snug pt-0.5 animate-fadeIn">
-                오늘 하루만 적용되고, 내일부터는 다시 기본 출발지로 변경됩니다.
-              </p>
-            )}
-            {locationError && (
-              <p className="text-xs font-semibold text-rose-500 leading-snug pt-0.5">
-                {locationError}
-              </p>
-            )}
-            <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
-              이 주소를 기준으로 강의장소까지의 이동경로를 검색합니다.
-              <span className="text-slate-400"> (미등록 시, &apos;서울시청&apos;이 기본 출발지점으로 설정됩니다.)</span>
-            </p>
+
+              {isTodayOnly && (
+                <div className="space-y-1.5 pt-0.5 animate-fadeIn">
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      value={tempAddress}
+                      onChange={(e) => {
+                        setTempAddress(e.target.value);
+                        setLocationError("");
+                      }}
+                      placeholder="내일 강의까지만 적용할 임시 주소 입력 (예: 대전역, 출장지)"
+                      className={`w-full pl-3 ${isMobileDevice ? "pr-36 sm:pr-40" : "pr-20"} py-2 border border-blue-300 bg-white rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-xs sm:text-sm font-medium`}
+                    />
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                      {isMobileDevice && (
+                        <button
+                          type="button"
+                          onClick={handleRegisterCurrentLocation}
+                          disabled={isLocating}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[11px] font-bold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition-all"
+                          title="현재 스마트폰 GPS 위치를 임시 출발지로 입력"
+                        >
+                          {isLocating ? (
+                            <>
+                              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                              <span>확인 중...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Navigation className="w-3 h-3 shrink-0" />
+                              <span>현재위치 입력</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <span className="px-2 py-0.5 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-bold select-none pointer-events-none shadow-2xs whitespace-nowrap">
+                        임시주소
+                      </span>
+                    </div>
+                  </div>
+
+                  {tempAddress.trim() && (
+                    <div>
+                      {isValidatingTempAddress ? (
+                        <div className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-medium text-slate-500 flex items-center gap-1.5 animate-pulse">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" />
+                          <span>임시 주소 유효성을 확인하는 중...</span>
+                        </div>
+                      ) : isTempAddressValid === true ? (
+                        <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>유효한 형식의 임시 주소가 인식되었습니다.</span>
+                        </div>
+                      ) : isTempAddressValid === false ? (
+                        <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>T맵에서 검색되지 않는 주소입니다. 정확한 주소 또는 건물명을 입력해 주세요.</span>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+
+                  <p className="text-[11px] font-semibold text-rose-600 leading-snug pt-0.5">
+                    ⏱️ 내일 강의까지만 적용되며, 이후 기본 출발지로 자동 복구됩니다.
+                  </p>
+
+                  {locationError && (
+                    <p className="text-xs font-semibold text-rose-500 leading-snug pt-0.5">
+                      {locationError}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* 🚗 1. T맵 설정 카드 */}

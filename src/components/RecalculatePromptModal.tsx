@@ -111,7 +111,7 @@ export const RecalculatePromptModal: React.FC<RecalculatePromptModalProps> = ({
               <ArrowRight className="w-4 h-4 text-blue-500 shrink-0 ml-2 group-hover:translate-x-0.5 transition-transform" />
             </button>
 
-            {/* 옵션 2: 내일 강의만 다시 계산 */}
+            {/* 옵션 2: 내일까지의 강의만 다시 계산 */}
             <button
               type="button"
               onClick={() => {
@@ -126,13 +126,13 @@ export const RecalculatePromptModal: React.FC<RecalculatePromptModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
-                    <span>내일 강의만 다시 계산</span>
+                    <span>내일까지의 강의만 다시 계산</span>
                     <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-600 text-white">
                       빠른 갱신
                     </span>
                   </div>
                   <div className="text-xs text-indigo-700/80 truncate mt-0.5">
-                    내일 예정된 강의 일정의 출발시간만 빠르게 다시 계산합니다
+                    오늘 및 내일 예정된 강의 일정의 출발시간만 빠르게 다시 계산합니다
                   </div>
                 </div>
               </div>

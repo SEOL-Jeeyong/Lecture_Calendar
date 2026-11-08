@@ -549,19 +549,36 @@ export default function HomePage() {
         const fileCfg = data.config;
         let needPushToFile = false;
 
-        // 1. 출발지 주소 동기화
+        // 1. 출발지 주소 동기화 (기본 주소 + Vercel 서버의 오늘 임시 출발지 동기화)
         const fileOrigin = (fileCfg.originAddress || "").trim();
-        const isCurrentlyTemp = Boolean(savedTempDate === todayKst && savedTempOrigin);
-        if (!isCurrentlyTemp) {
-          if ((!savedBaseOrigin || savedBaseOrigin === DEFAULT_ORIGIN_ADDRESS) && fileOrigin && fileOrigin !== DEFAULT_ORIGIN_ADDRESS) {
-            setOriginAddress(fileOrigin);
-            localStorage.setItem("user_origin_address", fileOrigin);
+        const fileTempOrigin = (fileCfg.tempOriginAddress || "").trim();
+        const fileTempDate = (fileCfg.tempOriginDate || "").trim();
+        const serverHasTodayTemp = Boolean(fileTempDate === todayKst && fileTempOrigin);
+
+        if (serverHasTodayTemp) {
+          // Vercel 서버에 오늘 날짜의 임시 출발지가 저장되어 있는 경우
+          setOriginAddress(fileTempOrigin);
+          originAddressRef.current = fileTempOrigin;
+          localStorage.setItem("user_origin_address_temp", fileTempOrigin);
+          localStorage.setItem("user_origin_address_temp_date", todayKst);
+          if (fileOrigin) {
             localStorage.setItem("user_origin_address_base", fileOrigin);
-          } else if (initialOrigin && initialOrigin !== fileOrigin) {
-            needPushToFile = true;
           }
-        } else if (fileOrigin) {
-          localStorage.setItem("user_origin_address_base", fileOrigin);
+        } else {
+          // Vercel 서버에 임시 출발지가 없거나 날짜가 지난 경우
+          const isCurrentlyTemp = Boolean(savedTempDate === todayKst && savedTempOrigin);
+          if (!isCurrentlyTemp) {
+            if ((!savedBaseOrigin || savedBaseOrigin === DEFAULT_ORIGIN_ADDRESS) && fileOrigin && fileOrigin !== DEFAULT_ORIGIN_ADDRESS) {
+              setOriginAddress(fileOrigin);
+              originAddressRef.current = fileOrigin;
+              localStorage.setItem("user_origin_address", fileOrigin);
+              localStorage.setItem("user_origin_address_base", fileOrigin);
+            } else if (initialOrigin && initialOrigin !== fileOrigin) {
+              needPushToFile = true;
+            }
+          } else if (fileOrigin) {
+            localStorage.setItem("user_origin_address_base", fileOrigin);
+          }
         }
 
         // 2. T맵 API 키 동기화 (캐시 삭제 시 JSON에서 즉시 자동 채움 / 기존 키가 있으면 JSON에 자동 백업)
@@ -671,17 +688,38 @@ export default function HomePage() {
   };
 
   const handleSaveOriginAddress = (
-    newAddr: string,
+    baseAddr: string,
+    tempAddr: string = "",
+    isTodayOnly: boolean = false,
     newTmapKey?: string,
     newGeminiKey?: string,
-    isTodayOnly?: boolean,
     explicitDeleteGemini?: boolean
   ) => {
-    const finalAddr = newAddr.trim() || DEFAULT_ORIGIN_ADDRESS;
-    const oldAddr = (originAddress || "").trim() || DEFAULT_ORIGIN_ADDRESS;
-    const isAddressChanged = finalAddr !== oldAddr;
-    originAddressRef.current = finalAddr;
+    const finalBaseAddr = baseAddr.trim() || DEFAULT_ORIGIN_ADDRESS;
+    const finalTempAddr = tempAddr.trim();
+    // 활성 출발지 결정: 오늘 하루 적용이 켜져 있고 임시 주소가 있으면 임시 주소, 아니면 기본 주소
+    const effectiveActiveOrigin = isTodayOnly && finalTempAddr ? finalTempAddr : finalBaseAddr;
+    const oldActiveOrigin = (originAddress || "").trim() || DEFAULT_ORIGIN_ADDRESS;
+    originAddressRef.current = effectiveActiveOrigin;
+    setOriginAddress(effectiveActiveOrigin);
     const todayStr = getKstDateString();
+
+    // 이전 로컬스토리지의 임시주소 상태 및 기본주소 비교
+    const oldTempOrigin = (localStorage.getItem("user_origin_address_temp") || "").trim();
+    const oldTempDate = (localStorage.getItem("user_origin_address_temp_date") || "").trim();
+    const wasTempActive = Boolean(oldTempDate === todayStr && oldTempOrigin);
+    const oldBaseOrigin = (localStorage.getItem("user_origin_address_base") || localStorage.getItem("user_origin_address") || "").trim() || DEFAULT_ORIGIN_ADDRESS;
+
+    // 변경 감지 조건:
+    // 1) 활성 출발지가 이전과 달라졌거나
+    // 2) 오늘 하루 임시 모드가 켜져 있는 상태로 저장했거나 (사용자가 임시 출발지를 적용했으므로 재계산 의도 명확)
+    // 3) 오늘 하루 임시 모드가 해제되었거나
+    // 4) 기본 출발지가 변경되었거나
+    const isAddressChanged =
+      effectiveActiveOrigin !== oldActiveOrigin ||
+      Boolean(isTodayOnly && finalTempAddr) ||
+      (wasTempActive && (!isTodayOnly || !finalTempAddr)) ||
+      finalBaseAddr !== oldBaseOrigin;
 
     const finalTmapKey = newTmapKey !== undefined ? newTmapKey.trim() : tmapApiKey;
     if (newTmapKey !== undefined) {
@@ -710,50 +748,47 @@ export default function HomePage() {
       }
     }
 
-    if (isTodayOnly) {
-      // 📍 오늘 하루만 적용되는 임시 출발지: 기본 주소(base)는 보존하고 오늘만 임시 출발지로 설정
-      const currentBase =
-        localStorage.getItem("user_origin_address_base") ||
-        localStorage.getItem("user_origin_address") ||
-        DEFAULT_ORIGIN_ADDRESS;
-      localStorage.setItem("user_origin_address_base", currentBase);
-      localStorage.setItem("user_origin_address_temp", finalAddr);
+    // 1. 로컬 스토리지에 기본 주소 영구 기록
+    localStorage.setItem("user_origin_address_base", finalBaseAddr);
+    localStorage.setItem("user_origin_address", finalBaseAddr);
+
+    if (isTodayOnly && finalTempAddr) {
+      // 📍 오늘 하루만 적용되는 임시 출발지 활성화: 로컬스토리지에 임시 주소 및 날짜 저장
+      localStorage.setItem("user_origin_address_temp", finalTempAddr);
       localStorage.setItem("user_origin_address_temp_date", todayStr);
-      setOriginAddress(finalAddr);
     } else {
-      // 영구 기본 출발지 설정: 임시 설정 해제 및 기본 주소 업데이트
+      // 임시 출발지 해제: 로컬스토리지 정리
       localStorage.removeItem("user_origin_address_temp");
       localStorage.removeItem("user_origin_address_temp_date");
-      localStorage.setItem("user_origin_address_base", finalAddr);
-      localStorage.setItem("user_origin_address", finalAddr);
-      setOriginAddress(finalAddr);
-
-      // 프로젝트 폴더 내 data/user_settings.json 파일에도 즉시 영구 저장
-      fetch("/api/settings/user-config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          originAddress: finalAddr,
-          tmapApiKey: finalTmapKey,
-          geminiApiKey: finalGeminiKey,
-          explicitDeleteGemini: Boolean(explicitDeleteGemini),
-          arrivalBufferRules: getSavedArrivalBufferRules(),
-        }),
-      }).catch((err) => console.warn("data/user_settings.json 저장 실패:", err));
     }
+
+    // 2. Vercel 서버에도 기본 출발지와 함께 임시 출발지(있는 경우)를 함께 영구 저장!
+    fetch("/api/settings/user-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        originAddress: finalBaseAddr,
+        tempOriginAddress: isTodayOnly && finalTempAddr ? finalTempAddr : "",
+        tempOriginDate: isTodayOnly && finalTempAddr ? todayStr : "",
+        tmapApiKey: finalTmapKey,
+        geminiApiKey: finalGeminiKey,
+        explicitDeleteGemini: Boolean(explicitDeleteGemini),
+        arrivalBufferRules: getSavedArrivalBufferRules(),
+      }),
+    }).catch((err) => console.warn("data/user_settings.json 저장 실패:", err));
 
     // 설정 변경 시 최신 자동 삭제 규칙을 즉시 반영하여 일정 목록 갱신
     if (lecturesRef.current && lecturesRef.current.length > 0) {
       saveToLocal(lecturesRef.current);
     }
 
-    // 기본 주소가 변경된 채로 '저장'됐다면 '사용자 기본정보 설정' 팝업창이 닫히는 순간 재계산 팝업 모달 표시
+    // 설정 모달을 닫음과 동시에 재계산 모달로 바통 터치 (openModalCount가 유지되어 브라우저 popstate 충돌 원천 방지)
+    setIsSettingsOpen(false);
+
+    // 출발지 주소가 변경(또는 임시출발지 지정)된 채로 '저장'됐다면 재계산 팝업 모달 즉시 표시
     if (isAddressChanged) {
-      setNewOriginForRecalc(finalAddr);
-      setTimeout(() => {
-        pushModalHistoryStep();
-        setIsRecalculatePromptOpen(true);
-      }, 150);
+      setNewOriginForRecalc(effectiveActiveOrigin);
+      setIsRecalculatePromptOpen(true);
     }
   };
 
@@ -2348,17 +2383,20 @@ export default function HomePage() {
     }
 
     const now = new Date();
+    const todayStr = getKstDateString(now);
     const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     const tomorrowStr = getKstDateString(tomorrow);
 
     let lectureList = allLectures;
     if (mode === "tomorrow") {
-      lectureList = allLectures.filter(
-        (it) => getKstDateString(new Date(it.startDateTime)) === tomorrowStr
-      );
+      // 오늘 및 내일 강의(강의ON) 일정 추출 (오늘 강의 포함)
+      lectureList = allLectures.filter((it) => {
+        const d = getKstDateString(new Date(it.startDateTime));
+        return d === todayStr || d === tomorrowStr;
+      });
 
       if (lectureList.length === 0) {
-        alert(`내일(${tomorrowStr}) 예정된 강의 일정(강의ON)이 없습니다.`);
+        alert(`오늘(${todayStr}) 및 내일(${tomorrowStr}) 예정된 강의 일정(강의ON)이 없습니다.`);
         return;
       }
     }
@@ -2366,7 +2404,7 @@ export default function HomePage() {
     if (!skipConfirm) {
       const confirmMsg =
         mode === "tomorrow"
-          ? `내일(${tomorrowStr}) 예정된 총 ${lectureList.length}건의 강의 일정에 대해 '출발시간 다시계산'을 실행하시겠습니까?\n\n각 강의의 목적지와 시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`
+          ? `오늘 및 내일(${todayStr} ~ ${tomorrowStr}) 예정된 총 ${lectureList.length}건의 강의 일정에 대해 '출발시간 다시계산'을 실행하시겠습니까?\n\n각 강의의 목적지와 시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`
           : `일정표에 있는 총 ${lectureList.length}건의 모든 강의 일정에 대해 '출발시간 전체 다시계산'을 실행하시겠습니까?\n\n각 강의의 목적지와 날짜·시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`;
       const confirmed = window.confirm(confirmMsg);
       if (!confirmed) return;
@@ -2375,7 +2413,7 @@ export default function HomePage() {
     // 변경 전 현재 상태를 버전 스냅샷으로 자동 백업
     const snapshotLabel =
       mode === "tomorrow"
-        ? "내일 강의 T맵 출발시간 계산 전 백업"
+        ? "내일까지 강의 T맵 출발시간 계산 전 백업"
         : "T맵 출발시간 일괄 계산 전 백업";
     saveVersionSnapshot(snapshotLabel, "batch_tmap", currentList, currentYM);
     pushUndoState(snapshotLabel, currentList);
@@ -2395,7 +2433,7 @@ export default function HomePage() {
     setBatchTmapProgress({
       current: 0,
       total: lectureList.length,
-      statusText: `T맵 경로 계산을 준비 중입니다... (${mode === "tomorrow" ? "내일 일정" : "전체 일정"})`,
+      statusText: `T맵 경로 계산을 준비 중입니다... (${mode === "tomorrow" ? "오늘~내일 일정" : "전체 일정"})`,
     });
 
     const bufferRules = getSavedArrivalBufferRules();
@@ -2614,7 +2652,7 @@ export default function HomePage() {
       } else {
         const successMsg =
           mode === "tomorrow"
-            ? `✅ 내일(${tomorrowStr}) 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`
+            ? `✅ 오늘 및 내일(${todayStr} ~ ${tomorrowStr}) 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`
             : `✅ 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n모든 출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`;
         alert(successMsg);
       }
