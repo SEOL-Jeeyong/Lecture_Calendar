@@ -75,7 +75,7 @@ import {
   isRelatedTravelEventCommon,
 } from "@/lib/traffic";
 import { addWeeks, subWeeks, addMonths, subMonths, isSameMonth } from "date-fns";
-import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp, PenLine, FileUp } from "lucide-react";
+import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp, PenLine, FileUp, Car } from "lucide-react";
 
 export default function HomePage() {
   const { data: session, status } = useSession();
@@ -432,6 +432,7 @@ export default function HomePage() {
 
   // T맵 출발시간 일괄 계산 상태
   const [isBatchCalculatingTmap, setIsBatchCalculatingTmap] = useState(false);
+  const cancelBatchTmapRef = useRef<boolean>(false);
   const [batchTmapProgress, setBatchTmapProgress] = useState<{
     current: number;
     total: number;
@@ -562,10 +563,11 @@ export default function HomePage() {
 
         // 3. Gemini API 키 동기화 (캐시 삭제 시 JSON에서 즉시 자동 채움 / 기존 키가 있으면 JSON에 자동 백업)
         const fileGemini = normalizeGeminiApiKey(fileCfg.geminiApiKey || "");
-        if (!initialGeminiKey && fileGemini) {
+        if (fileGemini) {
+          // 내 PC 저장소에 유효한 키가 있으면 브라우저 상태 및 로컬 스토리지에 무조건 최신 반영
           setGeminiApiKey(fileGemini);
           localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, fileGemini);
-        } else if (initialGeminiKey && initialGeminiKey !== fileGemini) {
+        } else if (initialGeminiKey) {
           needPushToFile = true;
         }
 
@@ -577,13 +579,14 @@ export default function HomePage() {
 
         // 브라우저의 기존 설정값이 JSON 파일에 아직 반영되지 않은 경우 자동으로 data/user_settings.json에 기록
         if (needPushToFile) {
+          const syncGemini = fileGemini || initialGeminiKey;
           fetch("/api/settings/user-config", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              originAddress: initialOrigin,
-              tmapApiKey: initialTmapKey,
-              geminiApiKey: initialGeminiKey,
+              originAddress: initialOrigin || fileOrigin,
+              tmapApiKey: initialTmapKey || fileTmap,
+              geminiApiKey: syncGemini,
               arrivalBufferRules: getSavedArrivalBufferRules(),
             }),
           }).catch(() => {});
@@ -659,7 +662,8 @@ export default function HomePage() {
     newAddr: string,
     newTmapKey?: string,
     newGeminiKey?: string,
-    isTodayOnly?: boolean
+    isTodayOnly?: boolean,
+    explicitDeleteGemini?: boolean
   ) => {
     const finalAddr = newAddr.trim() || DEFAULT_ORIGIN_ADDRESS;
     const todayStr = getKstDateString();
@@ -674,13 +678,19 @@ export default function HomePage() {
       }
     }
 
-    const finalGeminiKey =
-      newGeminiKey !== undefined ? normalizeGeminiApiKey(newGeminiKey) : geminiApiKey;
+    // 만약 사용자가 명시적으로 삭제한 것이 아니고, 입력값이 비어있다면 기존 geminiApiKey 보존
+    let finalGeminiKey = geminiApiKey;
     if (newGeminiKey !== undefined) {
+      const normalized = normalizeGeminiApiKey(newGeminiKey);
+      if (normalized) {
+        finalGeminiKey = normalized;
+      } else if (explicitDeleteGemini) {
+        finalGeminiKey = "";
+      }
       setGeminiApiKey(finalGeminiKey);
       if (finalGeminiKey) {
         localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, finalGeminiKey);
-      } else {
+      } else if (explicitDeleteGemini) {
         localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
       }
     }
@@ -711,7 +721,7 @@ export default function HomePage() {
           originAddress: finalAddr,
           tmapApiKey: finalTmapKey || DEFAULT_TMAP_API_KEY,
           geminiApiKey: finalGeminiKey,
-          allowEmptyGemini: newGeminiKey !== undefined && finalGeminiKey === "",
+          explicitDeleteGemini: Boolean(explicitDeleteGemini),
           arrivalBufferRules: getSavedArrivalBufferRules(),
         }),
       }).catch((err) => console.warn("data/user_settings.json 저장 실패:", err));
@@ -2315,6 +2325,16 @@ export default function HomePage() {
     saveVersionSnapshot("T맵 출발시간 일괄 계산 전 백업", "batch_tmap", currentList, currentYM);
     pushUndoState("T맵 출발시간 일괄 계산", currentList);
 
+    // 열려있는 모달 및 드롭다운 정리 (계산 도중 충돌 방지)
+    setIsDetailModalOpen(false);
+    setSelectedLecture(null);
+    setIsAddMenuOpen(false);
+    setIsMobileToolsOpen(false);
+    setIsStatsModalOpen(false);
+    setIsVersionModalOpen(false);
+    setIsSettingsOpen(false);
+    cancelBatchTmapRef.current = false;
+
     setIsBatchCalculatingTmap(true);
     setBatchTmapProgress({
       current: 0,
@@ -2330,9 +2350,15 @@ export default function HomePage() {
     let failCount = 0;
     let updatedLecturesList = [...currentList];
 
-    for (let i = 0; i < lectureList.length; i++) {
-      const lec = lectureList[i];
-      const lectureTitle = lec.summary || lec.organization || "강의";
+    try {
+      for (let i = 0; i < lectureList.length; i++) {
+        // 사용자가 중단 요청을 한 경우 루프 탈출
+        if (cancelBatchTmapRef.current) {
+          break;
+        }
+
+        const lec = lectureList[i];
+        const lectureTitle = lec.summary || lec.organization || "강의";
 
       // 💡 강의시간이 이미 지난 강의는 출발일정 재계산을 건너뛰고 기존 출발일정 정리
       if (autoDeletePassedTravel && isLectureTimePassed(lec, now, travelDeleteCriterion)) {
@@ -2523,14 +2549,21 @@ export default function HomePage() {
 
       // T맵 API Rate Limit 및 브라우저 이벤트 루프를 위한 짧은 딜레이
       await new Promise((r) => setTimeout(r, 150));
+      }
+
+      if (cancelBatchTmapRef.current) {
+        alert(
+          `출발시간 일괄 계산이 중단되었습니다.\n(현재까지 완료: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})`
+        );
+      } else {
+        alert(
+          `✅ 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n모든 출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`
+        );
+      }
+    } finally {
+      setIsBatchCalculatingTmap(false);
+      setBatchTmapProgress({ current: 0, total: 0, statusText: "" });
     }
-
-    setIsBatchCalculatingTmap(false);
-    setBatchTmapProgress({ current: 0, total: 0, statusText: "" });
-
-    alert(
-      `✅ 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n모든 출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`
-    );
   };
 
   /**
@@ -2663,6 +2696,11 @@ export default function HomePage() {
    * 단일 일정 업데이트 및 강의ON/OFF에 따른 출발시간 일정표 자동 기록/삭제
    */
   const handleUpdateLecture = async (updated: LectureItem, syncTravel: boolean = true) => {
+    if (isBatchCalculatingTmap) {
+      alert("출발시간을 계산중입니다. 잠시만 기다려주세요.");
+      return;
+    }
+
     // 변경 전 현재 상태를 버전 스냅샷으로 자동 백업
     if (lecturesRef.current && lecturesRef.current.length > 0) {
       const isNew =
@@ -2781,6 +2819,11 @@ export default function HomePage() {
    * 단일 일정 삭제 (0ms 로컬 즉각 반영 + 백그라운드 비차단 즉시 구글 캘린더 삭제 + 영구 삭제 큐로 부활 원천 차단)
    */
   const handleDeleteLecture = async (item: LectureItem) => {
+    if (isBatchCalculatingTmap) {
+      alert("출발시간을 계산중입니다. 잠시만 기다려주세요.");
+      return;
+    }
+
     const currentList = lecturesRef.current && lecturesRef.current.length > 0 ? lecturesRef.current : lectures;
 
     // 삭제 전 현재 상태를 버전 스냅샷으로 자동 백업
@@ -3952,6 +3995,96 @@ export default function HomePage() {
           setIsDetailModalOpen(true);
         }}
       />
+
+      {/* 🚗 T맵 출발시간 일괄 계산 진행 중 전체 화면 차단 오버레이 (일정 변경에 의한 롤백 원천 방지) */}
+      {isBatchCalculatingTmap && (
+        <div
+          className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex flex-col items-center justify-center p-4 select-none cursor-wait animate-in fade-in duration-200"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onTouchStart={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-label="출발시간 계산 중"
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-100 p-6 sm:p-8 max-w-sm sm:max-w-md w-full mx-4 text-center animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* 회전 로딩 애니메이션 & 자동차 아이콘 */}
+            <div className="relative w-16 h-16 mx-auto mb-4 flex items-center justify-center">
+              <div className="absolute inset-0 rounded-full border-4 border-blue-100 border-t-blue-600 animate-spin" />
+              <Car className="w-7 h-7 text-blue-600 animate-pulse" />
+            </div>
+
+            {/* 사용자 요청 안내 문구 */}
+            <h3 className="text-base sm:text-lg font-bold text-slate-800 mb-1.5 tracking-tight">
+              출발시간을 계산중입니다. 잠시만 기다려주세요
+            </h3>
+
+            {/* 상세 설명 */}
+            <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+              전체 강의 일정의 실시간 교통정보와 권장 출발시간(🚗)을 정정하고 있습니다.
+              <br className="hidden sm:inline" />
+              데이터 정합성을 위해 계산이 완료될 때까지 잠시만 기다려주세요.
+            </p>
+
+            {/* 프로그레스 바 */}
+            <div className="w-full bg-slate-100 rounded-full h-2.5 mb-2.5 overflow-hidden">
+              <div
+                className="bg-gradient-to-r from-blue-500 to-indigo-600 h-2.5 rounded-full transition-all duration-300 ease-out"
+                style={{
+                  width: `${Math.max(
+                    5,
+                    Math.round(
+                      (batchTmapProgress.current /
+                        Math.max(1, batchTmapProgress.total)) *
+                        100
+                    )
+                  )}%`,
+                }}
+              />
+            </div>
+
+            {/* 진행 건수 및 상세 상태 */}
+            <div className="flex items-center justify-between text-xs text-slate-500 font-medium mb-2">
+              <span className="truncate max-w-[200px] text-left text-slate-600">
+                {batchTmapProgress.statusText || "계산 중..."}
+              </span>
+              <span className="font-bold text-blue-600 shrink-0 ml-2">
+                {batchTmapProgress.current} / {batchTmapProgress.total} (
+                {Math.round(
+                  (batchTmapProgress.current /
+                    Math.max(1, batchTmapProgress.total)) *
+                    100
+                )}
+                %)
+              </span>
+            </div>
+
+            {/* 안전 중단 버튼 */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (
+                  window.confirm(
+                    "출발시간 계산을 중단하시겠습니까?\n(이미 계산 완료된 일정은 유지됩니다)"
+                  )
+                ) {
+                  cancelBatchTmapRef.current = true;
+                }
+              }}
+              className="mt-2 text-[11px] font-medium text-slate-400 hover:text-slate-600 underline cursor-pointer transition-colors"
+            >
+              계산 중단
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

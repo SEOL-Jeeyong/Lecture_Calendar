@@ -22,7 +22,8 @@ interface SettingsModalProps {
     address: string,
     tmapKey?: string,
     geminiKey?: string,
-    isTodayOnly?: boolean
+    isTodayOnly?: boolean,
+    explicitDeleteGemini?: boolean
   ) => void;
 }
 
@@ -41,10 +42,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isLocating, setIsLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
   const [isTodayOnly, setIsTodayOnly] = useState(false);
+  const [isMobileDevice, setIsMobileDevice] = useState(false);
+
+  // 모바일/스마트폰 디바이스 감지 (GPS가 탑재된 모바일 기기에서만 '현재위치로 등록' 제공)
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const userAgent = navigator.userAgent || navigator.vendor || (window as any).opera || "";
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(userAgent);
+      setIsMobileDevice(isMobile);
+    }
+  }, []);
   const [tmapKey, setTmapKey] = useState(tmapApiKey);
   const [showTmapKey, setShowTmapKey] = useState(false);
   const [geminiKey, setGeminiKey] = useState(geminiApiKey);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [explicitDeleteGemini, setExplicitDeleteGemini] = useState(false);
   const [btnNotice, setBtnNotice] = useState<{
     text: string;
     type: "info" | "success" | "error";
@@ -81,6 +93,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setShowTmapKey(false);
     setGeminiKey(geminiApiKey);
     setShowGeminiKey(false);
+    setExplicitDeleteGemini(false);
     setBtnNotice(null);
     setIsBtnTextFading(false);
     setLocationError("");
@@ -92,6 +105,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
     if (btnFadeTimerRef.current) clearTimeout(btnFadeTimerRef.current);
     if (btnResetTimerRef.current) clearTimeout(btnResetTimerRef.current);
+
+    // 💡 모달이 열렸을 때 만약 geminiApiKey가 비어있다면, 내 PC 저장소(/api/settings/user-config)에서 실시간으로 자동 복원
+    if (isOpen) {
+      fetch("/api/settings/user-config", { cache: "no-store" })
+        .then((res) => res.json())
+        .then((data) => {
+          if (data?.success && data?.config) {
+            const cfg = data.config;
+            if (cfg.geminiApiKey) {
+              setGeminiKey((prev) => prev || normalizeGeminiApiKey(cfg.geminiApiKey));
+            }
+            if (cfg.originAddress) {
+              setAddress((prev) => prev || cfg.originAddress);
+            }
+            if (cfg.tmapApiKey) {
+              setTmapKey((prev) => prev || cfg.tmapApiKey);
+            }
+          }
+        })
+        .catch(() => {});
+    }
   }, [originAddress, tmapApiKey, geminiApiKey, isOpen]);
 
   // 입력된 주소가 실제로 검색 가능한 유효한 주소인지 T맵 API를 통해 검증
@@ -253,6 +287,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         if (cfg.tmapApiKey !== undefined) setTmapKey(cfg.tmapApiKey);
         if (cfg.geminiApiKey !== undefined) {
           setGeminiKey(normalizeGeminiApiKey(cfg.geminiApiKey));
+          setExplicitDeleteGemini(false);
         }
         setIsTodayOnly(false);
         setLocationError("");
@@ -275,7 +310,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     e.preventDefault();
     const cleanedGeminiKey = normalizeGeminiApiKey(geminiKey);
     setGeminiKey(cleanedGeminiKey);
-    onSaveOriginAddress(address, tmapKey.trim(), cleanedGeminiKey, isTodayOnly);
+    onSaveOriginAddress(
+      address,
+      tmapKey.trim(),
+      cleanedGeminiKey,
+      isTodayOnly,
+      explicitDeleteGemini
+    );
     onClose();
   };
 
@@ -354,15 +395,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
                 <span className="truncate text-xs sm:text-sm">내 기본 출발지 주소</span>
               </label>
-              <button
-                type="button"
-                onClick={handleRegisterCurrentLocation}
-                disabled={isLocating}
-                className="text-[11px] font-semibold text-blue-600 hover:underline shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                title="현재 위치(GPS)를 오늘 출발지로 등록"
-              >
-                {isLocating ? "위치 확인 중..." : "현재위치로 등록"}
-              </button>
+              {isMobileDevice ? (
+                <button
+                  type="button"
+                  onClick={handleRegisterCurrentLocation}
+                  disabled={isLocating}
+                  className="text-[11px] font-semibold text-blue-600 hover:underline shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  title="현재 위치(GPS)를 오늘 출발지로 등록"
+                >
+                  {isLocating ? "위치 확인 중..." : "현재위치로 등록"}
+                </button>
+              ) : (
+                <span
+                  className="text-[11px] font-normal text-slate-400 shrink-0 whitespace-nowrap select-none"
+                  title="데스크톱 PC는 GPS 수신기가 없어 스마트폰에서만 정확한 현재위치 등록이 지원됩니다."
+                >
+                  현재위치 등록(스마트폰에서 등록)
+                </span>
+              )}
             </div>
             <input
               type="text"
@@ -502,7 +552,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <input
                 type={showGeminiKey ? "text" : "password"}
                 value={geminiKey}
-                onChange={(e) => setGeminiKey(e.target.value)}
+                onChange={(e) => {
+                  setGeminiKey(e.target.value);
+                  setExplicitDeleteGemini(false);
+                }}
                 placeholder="AIzaSy... 또는 AQ... (미입력 시 로컬 OCR 엔진으로 작동)"
                 className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono text-xs bg-white"
               />
@@ -510,7 +563,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {geminiKey && (
                   <button
                     type="button"
-                    onClick={() => setGeminiKey("")}
+                    onClick={() => {
+                      setGeminiKey("");
+                      setExplicitDeleteGemini(true);
+                    }}
                     className="p-1 text-slate-400 hover:text-slate-600 rounded"
                     title="키 입력값 지우기"
                   >
