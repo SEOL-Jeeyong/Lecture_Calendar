@@ -13,6 +13,7 @@ import { LectureDetailModal } from "@/components/LectureDetailModal";
 import { BatchImportModal } from "@/components/BatchImportModal";
 import { ImageParserDropzone, ImageParserDropzoneHandle, ParseImageMeta } from "@/components/ImageParserDropzone";
 import { SettingsModal } from "@/components/SettingsModal";
+import { RecalculatePromptModal } from "@/components/RecalculatePromptModal";
 import { WeeklyCalendarView } from "@/components/WeeklyCalendarView";
 import { MonthlyCalendarView } from "@/components/MonthlyCalendarView";
 import { ScheduleSearchBar, matchLectureSearch } from "@/components/ScheduleSearchBar";
@@ -175,6 +176,8 @@ export default function HomePage() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false);
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
+  const [isRecalculatePromptOpen, setIsRecalculatePromptOpen] = useState(false);
+  const [newOriginForRecalc, setNewOriginForRecalc] = useState("");
 
   // 스마트폰/브라우저 뒤로가기 버튼 터치 시 앱이 종료되지 않고 열려있는 팝업창(수납확인 등) 및 검색 상태만 해제되도록 History API 연동
   const hasActiveSearch = Boolean(searchQuery.trim());
@@ -230,6 +233,7 @@ export default function HomePage() {
     isBatchModalOpen,
     isVersionModalOpen,
     isStatsModalOpen,
+    isRecalculatePromptOpen,
     hasActiveSearch,
   });
   modalStateRef.current = {
@@ -238,6 +242,7 @@ export default function HomePage() {
     isBatchModalOpen,
     isVersionModalOpen,
     isStatsModalOpen,
+    isRecalculatePromptOpen,
     hasActiveSearch,
   };
 
@@ -323,7 +328,10 @@ export default function HomePage() {
 
       const current = modalStateRef.current;
       // 가장 위에 열려 있는 팝업창부터 순서대로 닫고, 검색어가 입력된 상태면 검색어를 삭제하여 원래 일정표로 복원 (앱 종료 방지)
-      if (current.isSettingsOpen) {
+      if (current.isRecalculatePromptOpen) {
+        setPushedHistoryDepth(getPushedHistoryDepth() - 1);
+        setIsRecalculatePromptOpen(false);
+      } else if (current.isSettingsOpen) {
         setPushedHistoryDepth(getPushedHistoryDepth() - 1);
         setIsSettingsOpen(false);
       } else if (current.isDetailModalOpen) {
@@ -381,7 +389,8 @@ export default function HomePage() {
     isBatchModalOpen ||
     isSettingsOpen ||
     isVersionModalOpen ||
-    isStatsModalOpen;
+    isStatsModalOpen ||
+    isRecalculatePromptOpen;
 
   useEffect(() => {
     if (typeof window === "undefined" || !isAnyPopupModalOpen) return;
@@ -426,8 +435,13 @@ export default function HomePage() {
 
   // 사용자 기본 출발지 주소 (자택/연구실) 및 T맵/Gemini API 키
   const [originAddress, setOriginAddress] = useState<string>(DEFAULT_ORIGIN_ADDRESS);
+  const originAddressRef = useRef<string>(originAddress);
   const [tmapApiKey, setTmapApiKey] = useState<string>("");
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
+
+  useEffect(() => {
+    originAddressRef.current = originAddress;
+  }, [originAddress]);
 
   // T맵 출발시간 일괄 계산 상태
   const [isBatchCalculatingTmap, setIsBatchCalculatingTmap] = useState(false);
@@ -664,6 +678,9 @@ export default function HomePage() {
     explicitDeleteGemini?: boolean
   ) => {
     const finalAddr = newAddr.trim() || DEFAULT_ORIGIN_ADDRESS;
+    const oldAddr = (originAddress || "").trim() || DEFAULT_ORIGIN_ADDRESS;
+    const isAddressChanged = finalAddr !== oldAddr;
+    originAddressRef.current = finalAddr;
     const todayStr = getKstDateString();
 
     const finalTmapKey = newTmapKey !== undefined ? newTmapKey.trim() : tmapApiKey;
@@ -728,6 +745,15 @@ export default function HomePage() {
     // 설정 변경 시 최신 자동 삭제 규칙을 즉시 반영하여 일정 목록 갱신
     if (lecturesRef.current && lecturesRef.current.length > 0) {
       saveToLocal(lecturesRef.current);
+    }
+
+    // 기본 주소가 변경된 채로 '저장'됐다면 '사용자 기본정보 설정' 팝업창이 닫히는 순간 재계산 팝업 모달 표시
+    if (isAddressChanged) {
+      setNewOriginForRecalc(finalAddr);
+      setTimeout(() => {
+        pushModalHistoryStep();
+        setIsRecalculatePromptOpen(true);
+      }, 150);
     }
   };
 
@@ -2298,30 +2324,61 @@ export default function HomePage() {
   }, [currentYM]);
 
   /**
-   * 일정표에 있는 모든 강의 일정(강의ON)에 대해 'T맵 출발시간 기준 계산' 일괄 실행 및 출발시간 일정표 정정
+   * 일정표에 있는 강의 일정(강의ON)에 대해 'T맵 출발시간 기준 계산' 실행 및 출발시간 일정표 정정
+   * @param mode 'all' (전체 강의) | 'tomorrow' (내일 강의만)
+   * @param skipConfirm 사용자 confirm 팝업을 건너뛸지 여부 (모달에서 이미 선택한 경우 true)
+   * @param overrideOriginAddress 새로 변경된 기본 주소 직접 반영 (React 상태 비동기 커밋 지연 방지)
    */
-  const handleBatchRecalculateTmap = async () => {
+  const handleBatchRecalculateTmap = async (
+    mode: "all" | "tomorrow" = "all",
+    skipConfirm = false,
+    overrideOriginAddress?: string
+  ) => {
     if (isBatchCalculatingTmap) return;
 
     // 현재 등록된 일정 중 강의ON(강의 일정)만 추출 (출발 일정 제외)
     const currentList = lecturesRef.current;
-    const lectureList = currentList
+    const allLectures = currentList
       .filter((it) => it.isLecture && !it.isTravelItem)
       .sort((a, b) => new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime());
 
-    if (lectureList.length === 0) {
+    if (allLectures.length === 0) {
       alert("일정표에 등록된 강의 일정(강의ON)이 없습니다.");
       return;
     }
 
-    const confirmed = window.confirm(
-      `일정표에 있는 총 ${lectureList.length}건의 모든 강의 일정에 대해 '출발시간 전체 다시계산'을 실행하시겠습니까?\n\n각 강의의 목적지와 날짜·시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`
-    );
-    if (!confirmed) return;
+    const now = new Date();
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const tomorrowStr = getKstDateString(tomorrow);
+
+    let lectureList = allLectures;
+    if (mode === "tomorrow") {
+      lectureList = allLectures.filter(
+        (it) => getKstDateString(new Date(it.startDateTime)) === tomorrowStr
+      );
+
+      if (lectureList.length === 0) {
+        alert(`내일(${tomorrowStr}) 예정된 강의 일정(강의ON)이 없습니다.`);
+        return;
+      }
+    }
+
+    if (!skipConfirm) {
+      const confirmMsg =
+        mode === "tomorrow"
+          ? `내일(${tomorrowStr}) 예정된 총 ${lectureList.length}건의 강의 일정에 대해 '출발시간 다시계산'을 실행하시겠습니까?\n\n각 강의의 목적지와 시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`
+          : `일정표에 있는 총 ${lectureList.length}건의 모든 강의 일정에 대해 '출발시간 전체 다시계산'을 실행하시겠습니까?\n\n각 강의의 목적지와 날짜·시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`;
+      const confirmed = window.confirm(confirmMsg);
+      if (!confirmed) return;
+    }
 
     // 변경 전 현재 상태를 버전 스냅샷으로 자동 백업
-    saveVersionSnapshot("T맵 출발시간 일괄 계산 전 백업", "batch_tmap", currentList, currentYM);
-    pushUndoState("T맵 출발시간 일괄 계산", currentList);
+    const snapshotLabel =
+      mode === "tomorrow"
+        ? "내일 강의 T맵 출발시간 계산 전 백업"
+        : "T맵 출발시간 일괄 계산 전 백업";
+    saveVersionSnapshot(snapshotLabel, "batch_tmap", currentList, currentYM);
+    pushUndoState(snapshotLabel, currentList);
 
     // 열려있는 모달 및 드롭다운 정리 (계산 도중 충돌 방지)
     setIsDetailModalOpen(false);
@@ -2331,22 +2388,23 @@ export default function HomePage() {
     setIsStatsModalOpen(false);
     setIsVersionModalOpen(false);
     setIsSettingsOpen(false);
+    setIsRecalculatePromptOpen(false);
     cancelBatchTmapRef.current = false;
 
     setIsBatchCalculatingTmap(true);
     setBatchTmapProgress({
       current: 0,
       total: lectureList.length,
-      statusText: "T맵 경로 계산을 준비 중입니다...",
+      statusText: `T맵 경로 계산을 준비 중입니다... (${mode === "tomorrow" ? "내일 일정" : "전체 일정"})`,
     });
 
     const bufferRules = getSavedArrivalBufferRules();
     const autoDeletePassedTravel = getSavedAutoDeletePassedTravel();
     const travelDeleteCriterion = getSavedTravelDeleteCriterion();
-    const now = new Date();
     let successCount = 0;
     let failCount = 0;
     let updatedLecturesList = [...currentList];
+    const effectiveBaseOrigin = overrideOriginAddress || originAddressRef.current || originAddress;
 
     try {
       for (let i = 0; i < lectureList.length; i++) {
@@ -2389,7 +2447,7 @@ export default function HomePage() {
       } = getEffectiveOriginForLecture(
         lec,
         updatedLecturesList,
-        originAddress
+        effectiveBaseOrigin
       );
 
       const destQuery = extractDestinationQuery(lec);
@@ -2554,9 +2612,11 @@ export default function HomePage() {
           `출발시간 일괄 계산이 중단되었습니다.\n(현재까지 완료: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})`
         );
       } else {
-        alert(
-          `✅ 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n모든 출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`
-        );
+        const successMsg =
+          mode === "tomorrow"
+            ? `✅ 내일(${tomorrowStr}) 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`
+            : `✅ 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n모든 출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`;
+        alert(successMsg);
       }
     } finally {
       setIsBatchCalculatingTmap(false);
@@ -3605,7 +3665,7 @@ export default function HomePage() {
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
-                  onClick={handleBatchRecalculateTmap}
+                  onClick={() => handleBatchRecalculateTmap("all", false)}
                   disabled={isBatchCalculatingTmap}
                   className="flex items-center justify-center space-x-1 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-400 bg-white border border-slate-200 active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
                 >
@@ -3634,7 +3694,7 @@ export default function HomePage() {
             {/* 🔄 출발시간 전체 다시계산 일괄 실행 버튼 */}
             <button
               type="button"
-              onClick={handleBatchRecalculateTmap}
+              onClick={() => handleBatchRecalculateTmap("all", false)}
               disabled={isBatchCalculatingTmap}
               className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-medium text-slate-300 hover:text-slate-400 bg-white hover:bg-slate-50 border border-slate-200/70 hover:border-slate-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
               title="일정표에 있는 모든 강의 일정(강의ON)의 출발시간을 다시 계산하여 출발시간 일정표를 정정합니다"
@@ -3966,6 +4026,17 @@ export default function HomePage() {
         tmapApiKey={tmapApiKey}
         geminiApiKey={geminiApiKey}
         onSaveOriginAddress={handleSaveOriginAddress}
+      />
+
+      {/* 🚗 기본 주소 변경 시 강의 출발시간 재계산 선택 모달 */}
+      <RecalculatePromptModal
+        isOpen={isRecalculatePromptOpen}
+        onClose={() => setIsRecalculatePromptOpen(false)}
+        newAddress={newOriginForRecalc}
+        onSelectOption={(option) => {
+          setIsRecalculatePromptOpen(false);
+          handleBatchRecalculateTmap(option, true, newOriginForRecalc);
+        }}
       />
 
       {/* 🕒 일정 수정 버전 이력 및 되돌리기 모달 */}

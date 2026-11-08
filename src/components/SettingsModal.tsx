@@ -275,10 +275,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           if (isTodayOnly) {
             // 입력값은 동일하지만 '오늘 하루만 적용' 모드였던 경우: 영구 기본 정보로 복원
             setIsTodayOnly(false);
-            triggerBtnNotice("등록된 기본정보로 채웠습니다!", "success");
+            triggerBtnNotice("Vercel 서버 정보로 채웠습니다!", "success");
             return;
           }
-          triggerBtnNotice("이미 등록된 기본정보와 동일합니다", "info");
+          triggerBtnNotice("이미 Vercel 서버 정보와 동일합니다", "info");
           return;
         }
 
@@ -292,12 +292,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setIsTodayOnly(false);
         setLocationError("");
 
-        triggerBtnNotice("등록된 기본정보로 채웠습니다!", "success");
+        triggerBtnNotice("Vercel 서버 정보로 채웠습니다!", "success");
       } else {
         throw new Error("No config");
       }
     } catch {
-      triggerBtnNotice("기본정보를 불러오지 못했습니다", "error");
+      triggerBtnNotice("Vercel 서버 정보를 불러오지 못했습니다", "error");
     }
   };
 
@@ -355,7 +355,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex flex-col gap-2 pt-0.5 pb-1 text-center">
             <div className="leading-snug">
               <p className="text-sm font-bold text-slate-800 tracking-tight">
-                입력한 사용자 기본정보는 영구 저장됩니다.
+                입력하신 사용자 기본정보는 Vercel 서버에 저장됩니다.
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
                 브라우저 쿠키나 캐시가 삭제되어도 언제든 복원할 수 있습니다.
@@ -365,7 +365,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="button"
               onClick={handleLoadFromJsonFile}
               className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm shadow-blue-500/20 active:scale-[0.99] transition-all cursor-pointer overflow-hidden"
-              title="등록된 기본정보 및 API 키 불러오기"
+              title="Vercel 서버에서 기본정보 및 API 키 불러오기"
             >
               <span
                 className={`inline-flex items-center justify-center gap-1.5 transition-opacity duration-200 ease-in-out ${
@@ -382,7 +382,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </span>
                   </>
                 ) : (
-                  <span>등록된 기본정보로 채우기</span>
+                  <span>Vercel 서버에 저장된 정보로 채우기</span>
                 )}
               </span>
             </button>
