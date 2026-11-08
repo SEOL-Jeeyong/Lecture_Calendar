@@ -26,7 +26,6 @@ yarn-error.log*
 .env*.local
 .env
 client_secret_*.json
-data/user_settings.json
 
 # vercel
 .vercel

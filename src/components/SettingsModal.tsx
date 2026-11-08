@@ -117,7 +117,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               setGeminiKey((prev) => prev || normalizeGeminiApiKey(cfg.geminiApiKey));
             }
             if (cfg.originAddress) {
-              setAddress((prev) => prev || cfg.originAddress);
+              setAddress((prev) => (!prev || prev === "서울시청" ? cfg.originAddress : prev));
             }
             if (cfg.tmapApiKey) {
               setTmapKey((prev) => prev || cfg.tmapApiKey);
@@ -283,9 +283,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         }
 
         // 값이 다르면 채워넣기 (기본 정보로 복원하므로 오늘 하루만 적용 상태 해제)
-        if (cfg.originAddress !== undefined) setAddress(cfg.originAddress);
-        if (cfg.tmapApiKey !== undefined) setTmapKey(cfg.tmapApiKey);
-        if (cfg.geminiApiKey !== undefined) {
+        if (cfg.originAddress) setAddress(cfg.originAddress);
+        if (cfg.tmapApiKey) setTmapKey(cfg.tmapApiKey);
+        if (cfg.geminiApiKey) {
           setGeminiKey(normalizeGeminiApiKey(cfg.geminiApiKey));
           setExplicitDeleteGemini(false);
         }

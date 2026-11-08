@@ -25,9 +25,11 @@ export interface UserConfigFileData {
 }
 
 const DEFAULT_USER_CONFIG: UserConfigFileData = {
-  originAddress: DEFAULT_ORIGIN_ADDRESS,
+  originAddress: "***REDACTED_ORIGIN_ADDRESS***",
   tmapApiKey: process.env.TMAP_API_KEY || DEFAULT_TMAP_API_KEY,
-  geminiApiKey: normalizeGeminiApiKey(process.env.GEMINI_API_KEY || ""),
+  geminiApiKey: normalizeGeminiApiKey(
+    process.env.GEMINI_API_KEY || "***REDACTED_GEMINI_AQ_KEY***"
+  ),
   arrivalBufferRules: DEFAULT_ARRIVAL_BUFFER_RULES,
 };
 
