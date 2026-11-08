@@ -393,7 +393,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-between gap-1.5">
               <label className="flex items-center space-x-1.5 font-bold text-slate-700 min-w-0">
                 <MapPin className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="truncate text-xs sm:text-sm">내 기본 출발지 주소</span>
+                <span className="truncate text-xs sm:text-sm">
+                  내 기본 출발지 <span className="text-blue-600 font-extrabold">주소</span>
+                </span>
               </label>
               {isMobileDevice ? (
                 <button
@@ -466,7 +468,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <label className="flex items-center justify-between gap-1.5 font-bold text-slate-700">
               <span className="flex items-center space-x-1.5 min-w-0">
                 <Key className="w-4 h-4 text-blue-600 shrink-0" />
-                <span className="truncate text-xs sm:text-sm">T맵 API 키</span>
+                <span className="truncate text-xs sm:text-sm">
+                  T맵 <span className="text-blue-600 font-extrabold">API 키</span>
+                </span>
               </span>
               <a
                 href="https://openapi.sk.com/"
@@ -537,7 +541,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <label className="flex items-center justify-between gap-1.5 font-bold text-slate-700">
               <span className="flex items-center space-x-1.5 min-w-0">
                 <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
-                <span className="text-xs sm:text-sm">Gemini API 키</span>
+                <span className="text-xs sm:text-sm">
+                  Gemini <span className="text-blue-600 font-extrabold">API 키</span>
+                </span>
               </span>
               <a
                 href="https://aistudio.google.com/app/apikey"
