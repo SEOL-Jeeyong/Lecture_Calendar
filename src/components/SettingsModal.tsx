@@ -432,15 +432,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* 📍 출발지 주소 설정 카드 (기본 출발지 vs 임시 출발지 상호 배타적 대칭 구조) */}
           <div className="p-3 sm:p-3.5 rounded-2xl border border-blue-200 bg-blue-100/60 space-y-2.5">
-            {/* 1. 기본 출발지 (위쪽 박스) */}
+            {/* 1. 기본 출발지 (위쪽 박스: 비활성 시 박스 내 어디를 클릭해도 활성화) */}
             <div
+              onClick={() => {
+                if (isTodayOnly) {
+                  setIsTodayOnly(false);
+                  setLocationError("");
+                }
+              }}
               className={`p-3 rounded-xl transition-all duration-200 space-y-2 ${
                 !isTodayOnly
                   ? "bg-white/95 shadow-xs border border-blue-300 ring-1 ring-blue-500/15"
-                  : "bg-blue-50/30 border border-transparent opacity-50"
+                  : "bg-blue-50/30 border border-transparent opacity-50 cursor-pointer hover:bg-blue-100/60 hover:opacity-75"
               }`}
             >
-              <label className="flex items-center justify-between gap-1.5 cursor-pointer select-none">
+              <label
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsTodayOnly(false);
+                  setLocationError("");
+                }}
+                className="flex items-center justify-between gap-1.5 cursor-pointer select-none"
+              >
                 <div className="flex items-center space-x-1.5 min-w-0">
                   <MapPin
                     className={`w-4 h-4 shrink-0 transition-colors ${
@@ -458,10 +471,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <input
                   type="checkbox"
                   checked={!isTodayOnly}
-                  onChange={() => {
-                    setIsTodayOnly(false);
-                    setLocationError("");
-                  }}
+                  onChange={() => {}}
                   className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer shrink-0"
                 />
               </label>
@@ -471,12 +481,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="text"
                   value={baseAddress}
                   onChange={(e) => setBaseAddress(e.target.value)}
-                  disabled={isTodayOnly}
+                  readOnly={isTodayOnly}
+                  tabIndex={isTodayOnly ? -1 : 0}
                   placeholder="예: ***REDACTED_ORIGIN_ADDRESS***"
                   className={`w-full pl-3 pr-20 py-2 border rounded-xl text-xs sm:text-sm transition-all ${
                     !isTodayOnly
                       ? "border-slate-300 bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      : "border-slate-200/80 bg-slate-100/80 text-slate-400 cursor-not-allowed select-none"
+                      : "border-slate-200/80 bg-slate-100/80 text-slate-400 pointer-events-none select-none"
                   }`}
                 />
                 <span
@@ -513,15 +524,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
 
-            {/* 2. 임시 출발지 (아래쪽 박스) */}
+            {/* 2. 임시 출발지 (아래쪽 박스: 비활성 시 박스 내 어디를 클릭해도 활성화) */}
             <div
+              onClick={() => {
+                if (!isTodayOnly) {
+                  setIsTodayOnly(true);
+                  if (!tempAddress.trim()) {
+                    setTempAddress(baseAddress || "");
+                  }
+                  setLocationError("");
+                }
+              }}
               className={`p-3 rounded-xl transition-all duration-200 space-y-2 ${
                 isTodayOnly
                   ? "bg-white/95 shadow-xs border border-blue-300 ring-1 ring-blue-500/15"
-                  : "bg-blue-50/30 border border-transparent opacity-50"
+                  : "bg-blue-50/30 border border-transparent opacity-50 cursor-pointer hover:bg-blue-100/60 hover:opacity-75"
               }`}
             >
-              <label className="flex items-center justify-between gap-1.5 cursor-pointer select-none">
+              <label
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const next = !isTodayOnly;
+                  setIsTodayOnly(next);
+                  if (next && !tempAddress.trim()) {
+                    setTempAddress(baseAddress || "");
+                  }
+                  setLocationError("");
+                }}
+                className="flex items-center justify-between gap-1.5 cursor-pointer select-none"
+              >
                 <div className="flex items-center space-x-1.5 min-w-0">
                   <MapPin
                     className={`w-4 h-4 shrink-0 transition-colors ${
@@ -539,14 +570,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <input
                   type="checkbox"
                   checked={isTodayOnly}
-                  onChange={() => {
-                    const next = !isTodayOnly;
-                    setIsTodayOnly(next);
-                    if (next && !tempAddress.trim()) {
-                      setTempAddress(baseAddress || "");
-                    }
-                    setLocationError("");
-                  }}
+                  onChange={() => {}}
                   className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500 cursor-pointer shrink-0"
                 />
               </label>
@@ -559,19 +583,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     setTempAddress(e.target.value);
                     setLocationError("");
                   }}
-                  disabled={!isTodayOnly}
+                  readOnly={!isTodayOnly}
+                  tabIndex={!isTodayOnly ? -1 : 0}
                   placeholder="임시 출발지 주소 입력 (예: 대전역)"
                   className={`w-full pl-3 ${isMobileDevice ? "pr-36 sm:pr-40" : "pr-20"} py-2 border rounded-xl text-xs sm:text-sm font-medium transition-all ${
                     isTodayOnly
                       ? "border-blue-300 bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      : "border-slate-200/80 bg-slate-100/80 text-slate-400 cursor-not-allowed select-none"
+                      : "border-slate-200/80 bg-slate-100/80 text-slate-400 pointer-events-none select-none"
                   }`}
                 />
                 <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                   {isMobileDevice && isTodayOnly && (
                     <button
                       type="button"
-                      onClick={handleRegisterCurrentLocation}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRegisterCurrentLocation();
+                      }}
                       disabled={isLocating}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-[11px] font-bold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap transition-all"
                       title="현재 스마트폰 GPS 위치를 임시 출발지로 입력"
