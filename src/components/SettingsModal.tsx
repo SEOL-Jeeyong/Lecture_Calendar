@@ -167,7 +167,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const data = await res.json();
       setIsBaseAddressValid(Boolean(data?.valid));
     } catch {
-      setIsBaseAddressValid(true); // 통신 에러 시에도 기본 유효 상태 유지
+      setIsBaseAddressValid(null);
     } finally {
       setIsValidatingBaseAddress(false);
     }
@@ -509,17 +509,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400 shrink-0" />
                       <span>주소 유효성을 확인하는 중...</span>
                     </div>
+                  ) : isBaseAddressValid === true ? (
+                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>유효한 형식의 주소가 인식되었습니다.</span>
+                    </div>
                   ) : isBaseAddressValid === false ? (
                     <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                       <span>T맵에서 검색되지 않는 주소입니다. 정확한 주소 또는 건물명을 입력해 주세요.</span>
                     </div>
-                  ) : (
-                    <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>유효한 형식의 주소가 인식되었습니다.</span>
-                    </div>
-                  )}
+                  ) : null}
                 </div>
               )}
             </div>

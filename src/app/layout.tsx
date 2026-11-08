@@ -43,6 +43,11 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="강의 캘린더" />
         <link rel="apple-touch-icon" href="/icons/icon-192.png?v=4" />
+
+        {/* 스마트폰 PWA / 모바일 브라우저 배포 즉시 최신 버전 반영 (캐시 방지) */}
+        <meta httpEquiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+        <meta httpEquiv="Pragma" content="no-cache" />
+        <meta httpEquiv="Expires" content="0" />
       </head>
       <body className="antialiased selection:bg-blue-100 selection:text-blue-900">
         <Providers>{children}</Providers>
