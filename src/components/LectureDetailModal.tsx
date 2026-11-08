@@ -2001,17 +2001,105 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 : destBase;
 
             return (
-              <div className="px-2.5 sm:px-3.5 py-2 rounded-xl bg-blue-50/80 border border-blue-200/90 shadow-2xs">
-                <div className="flex items-center justify-between gap-1 sm:gap-2 flex-nowrap min-w-0">
+              <div className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-blue-50/80 border border-blue-200/90 shadow-2xs">
+                {/* 📱 모바일 (sm 미만): 2줄 레이아웃 (1행: 경로 가운데 정렬, 2행: 시간 및 버튼) */}
+                <div className="sm:hidden flex flex-col space-y-1">
+                  {/* 1행: 🚗 출발지 → 목적지 (가운데 정렬) */}
+                  <div className="flex items-center justify-center gap-1.5 min-w-0 text-center">
+                    <div className="p-1 bg-slate-800 text-white rounded-md flex items-center justify-center shrink-0">
+                      <Car className="w-3 h-3 text-blue-300" />
+                    </div>
+                    <span
+                      className="text-xs font-bold text-slate-800 truncate min-w-0"
+                      title={
+                        tmapError
+                          ? `⚠️ ${tmapError}`
+                          : `${originShort} → ${destShort}`
+                      }
+                    >
+                      {originShort} → {destShort}
+                    </span>
+                  </div>
+
+                  {/* 2행: 출발시각/소요시간 [🔄] | 우측: [티맵] [⚙️] */}
+                  <div className="flex items-center justify-between gap-1 flex-nowrap min-w-0 pt-0.5">
+                    <div className="flex items-center gap-1 min-w-0 shrink-0">
+                      <span className="text-xs font-black text-rose-600 whitespace-nowrap shrink-0">
+                        {departureTimeString} 출발
+                      </span>
+                      <span className="text-[11px] text-slate-600 font-bold whitespace-nowrap shrink-0">
+                        ({formData.travelMinutes || 45}분 소요)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => fetchTmapTravelTime(formData, true)}
+                        disabled={isCalculatingTmap}
+                        className={`p-1 rounded-md border text-[11px] font-bold transition-colors disabled:opacity-50 shrink-0 flex items-center justify-center ${
+                          tmapSuccessNotice
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                            : tmapError
+                              ? "bg-amber-50 text-amber-700 border-amber-300"
+                              : "bg-white hover:bg-blue-100 text-blue-700 border-blue-300"
+                        }`}
+                        title={
+                          tmapError
+                            ? `⚠️ ${tmapError} (클릭하여 다시 계산)`
+                            : tmapSuccessNotice
+                              ? tmapSuccessNotice
+                              : "T맵 예측 소요시간 다시 계산"
+                        }
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isCalculatingTmap ? "animate-spin" : ""}`} />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {tmapNeedsKey && onOpenSettings ? (
+                        <button
+                          type="button"
+                          onClick={onOpenSettings}
+                          className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md font-bold text-[11px] flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors"
+                        >
+                          <Key className="w-3 h-3 shrink-0" />
+                          <span>키등록</span>
+                        </button>
+                      ) : (
+                        extractDestinationQuery(formData) && (
+                          <a
+                            href={`tmap://search?name=${encodeURIComponent(extractDestinationQuery(formData))}`}
+                            className="px-1.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap"
+                          >
+                            <Navigation className="w-3 h-3 shrink-0" />
+                            <span>티맵</span>
+                          </a>
+                        )
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          pushModalHistoryStep();
+                          setIsBufferModalOpen(true);
+                        }}
+                        className="p-1 bg-white hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-300 hover:border-blue-300 rounded-md shadow-2xs transition-all active:scale-95 shrink-0"
+                        title="이동시간별 강의 도착 여유시간 설정 변경"
+                      >
+                        <Settings className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 💻 PC (sm 이상): 공간이 충분하므로 기존처럼 깔끔한 1줄 레이아웃 유지 */}
+                <div className="hidden sm:flex items-center justify-between gap-2 flex-nowrap min-w-0">
                   {/* 좌측: 🚗 출발지 → 목적지 | HH:mm 출발 (N분 소요) [🔄] */}
-                  <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
                     <div className="p-1 bg-slate-800 text-white rounded-md flex items-center justify-center shrink-0">
                       <Car className="w-3 h-3 text-blue-300" />
                     </div>
 
-                    {/* 출발지 → 목적지 (모바일 좁은 폭에서도 줄바꿈 없이 말줄임 처리) */}
+                    {/* 출발지 → 목적지 */}
                     <span
-                      className="text-[11px] sm:text-xs font-bold text-slate-700 truncate min-w-0 shrink"
+                      className="text-xs font-bold text-slate-700 truncate min-w-0 shrink"
                       title={
                         tmapError
                           ? `⚠️ ${tmapError}`
@@ -2023,11 +2111,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
                     <span className="text-slate-300 text-xs shrink-0 select-none">|</span>
 
-                    {/* 출발 시각 및 소요시간 (PC/모바일 모두 줄바꿈 금지) */}
-                    <span className="text-xs sm:text-[13px] font-black text-rose-600 whitespace-nowrap shrink-0">
+                    {/* 출발 시각 및 소요시간 */}
+                    <span className="text-[13px] font-black text-rose-600 whitespace-nowrap shrink-0">
                       {departureTimeString} 출발
                     </span>
-                    <span className="text-[11px] sm:text-xs text-slate-600 font-bold whitespace-nowrap shrink-0">
+                    <span className="text-xs text-slate-600 font-bold whitespace-nowrap shrink-0">
                       ({formData.travelMinutes || 45}분 소요)
                     </span>
 
@@ -2064,18 +2152,16 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                         className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md font-bold text-[11px] flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors"
                       >
                         <Key className="w-3 h-3 shrink-0" />
-                        <span className="hidden sm:inline">T맵 키 등록</span>
-                        <span className="sm:hidden">키등록</span>
+                        <span>T맵 키 등록</span>
                       </button>
                     ) : (
                       extractDestinationQuery(formData) && (
                         <a
                           href={`tmap://search?name=${encodeURIComponent(extractDestinationQuery(formData))}`}
-                          className="px-1.5 sm:px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap"
+                          className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap"
                         >
                           <Navigation className="w-3 h-3 shrink-0" />
-                          <span className="hidden sm:inline">티맵 길안내</span>
-                          <span className="sm:hidden">티맵</span>
+                          <span>티맵 길안내</span>
                         </a>
                       )
                     )}
