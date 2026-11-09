@@ -26,6 +26,15 @@ export function cleanLectureRoomField(raw?: string): string {
   if (!raw) return "";
   let text = raw.trim();
 
+  // 과거 7·8번 항목 순서 변경 시 6번 강의장소에 "7. 강사료 ... 8. 참고사항 ..."이 합쳐진 오염 데이터 절단
+  text = text
+    .replace(
+      /(?:^|\s+)[1-8]\.\s*(?:기관명|기관\s*주소|담당자\s*연락처|담당자|방문\s*장소|강의\s*장소|강사료|강의료|수당|비용|금액|참고\s*사항)\b[\s\S]*$/i,
+      ""
+    )
+    .trim();
+  if (!text) return "";
+
   // 0. 개발 관련 프롬프트/마크다운/코드 줄/설정 줄은 실내 강의장소가 아니므로 즉시 제외
   if (
     /^(?:[-*•#>]|\d+\.)?\s*(?:Framework|React|Vite|Next\.js|Node|Python|Java|Spring|Git|DB|SQL|API|UI|UX|CSS|HTML|Javascript|Typescript|Frontend|Backend|풀스택|스택|개발|서버|배포|설정|라이브러리)/i.test(
@@ -51,8 +60,8 @@ export function cleanLectureRoomField(raw?: string): string {
     return "";
   }
 
-  // 2. 앞부분의 번호나 불릿 기호 제거 (예: ". 장소: 본교 3층 강당", "2. 장소: 본교 3층 강당", "○ 강의장소: 본교 3층 강당")
-  text = text.replace(/^(?:[○※■▶•\-\*\·\s]|\d+[\.)]|\.)+\s*/, "").trim();
+  // 2. 앞부분의 번호나 불릿 기호 제거 (예: ". 장소: 본교 3층 강당", "2. 장소: 본교 3층 강당", "○ 강의장소: 본교 3층 강당", "ㅇ 교육장소 : 강의실")
+  text = text.replace(/^(?:[○※■▶•\-\*\·\s]|ㅇ\s+|\d+[\.)]|\.)+\s*/, "").trim();
 
   // 접두어 노이즈 ('소 : ', '장소 : ', '강의장소 : ', '진행장소 : ', '교육장소 : ', '[장소]' 등) 제거
   text = text
@@ -718,9 +727,11 @@ export function extractTargetHeadcount(text?: string): string {
  */
 function splitLineIntoSegments(line: string): string[] {
   if (!line) return [];
-  // 날짜(예: 2026/11/04, 11/04)나 학년/인원 라벨("연령/학년")이 아닌 구분자 슬래시(/), 파이프(|), 특수기호 기준 분리
+  // 날짜(예: 2026/11/04, 11/04)나 학년/인원 라벨("연령/학년")이 아닌 구분자 슬래시(/), 파이프(|), 특수기호 및 한 줄 내 'ㅇ 항목 :' 불릿 기준 분리
   const parts = line
-    .split(/(?<!https?:|http:|\d|연령|학년|초|중|고)\s*(?:\/|\||｜|¦|■|▶|◆|●)\s*(?!\d|학년)/)
+    .split(
+      /(?<!https?:|http:|\d|연령|학년|초|중|고)\s*(?:\/|\||｜|¦|■|▶|◆|●)\s*(?!\d|학년)|\s+(?=(?:[○※]|ㅇ)\s+[가-힣A-Za-z0-9\s]{1,12}\s*[:=])/
+    )
     .map((s) => s.trim())
     .filter(Boolean);
   return parts.length > 0 ? parts : [line];
@@ -820,7 +831,38 @@ export function parseStructuredLectureSections(text?: string): {
 } | null {
   if (!text) return null;
   const clean = cleanHtmlToPlainText(text);
-  const rawLines = clean.split(/\r?\n/);
+
+  // 과거 7·8번 순서 전환 과정에서 6번 강의장소 줄에 "7. 강사료 ... 8. 참고사항 ..."이 공백으로 합쳐진 경우 줄바꿈 자동 복원
+  let hadCollapsedSections = false;
+  const rawLines: string[] = [];
+  for (const origLine of clean.split(/\r?\n/)) {
+    const t = origLine.trim();
+    if (!t) {
+      rawLines.push(origLine);
+      continue;
+    }
+    if (isNumberedLectureHeaderLine(t) !== null) {
+      rawLines.push(t);
+      continue;
+    }
+    const splitByHeaders = t
+      .replace(
+        /(?:^|\s+)([1-8]\.\s*(?:기관명|기관\s*주소|담당자\s*연락처|담당자|방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?|강의\s*장소|강사료|강의료|수당|비용|금액|참고\s*사항))(?:\s*[:=-]\s*|\s+)(?=\S)/gi,
+        "\n$1\n"
+      )
+      .replace(
+        /\s+([1-8]\.\s*(?:기관명|기관\s*주소|담당자\s*연락처|담당자|방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?|강의\s*장소|강사료|강의료|수당|비용|금액|참고\s*사항))\s*$/gi,
+        "\n$1"
+      );
+    if (splitByHeaders !== t) {
+      hadCollapsedSections = true;
+      for (const sub of splitByHeaders.split("\n")) {
+        if (sub.trim()) rawLines.push(sub.trim());
+      }
+    } else {
+      rawLines.push(origLine);
+    }
+  }
 
   let matchedHeaderCount = 0;
   const buckets: Record<number, string[]> = {
@@ -873,6 +915,24 @@ export function parseStructuredLectureSections(text?: string): {
     return null;
   }
 
+  // 참고사항(8번)에서 공백으로 한 줄에 합쳐진 'ㅇ 항목 : 값' 불릿 줄바꿈 복원 및 중복 줄 제거
+  const restoredNoteLines: string[] = [];
+  for (const rawNoteLine of buckets[8]) {
+    const expandedNote = hadCollapsedSections
+      ? rawNoteLine.replace(
+          /\s+(?=(?:[○※■▶◆●]|ㅇ)\s+[가-힣A-Za-z0-9\s]{1,12}\s*[:=])/g,
+          "\n"
+        )
+      : rawNoteLine;
+    for (const subLine of expandedNote.split(/\r?\n/)) {
+      const trimmedSub = subLine.trim();
+      if (trimmedSub && !restoredNoteLines.includes(trimmedSub)) {
+        restoredNoteLines.push(trimmedSub);
+      }
+    }
+  }
+  buckets[8] = restoredNoteLines;
+
   const getSectionText = (num: number) =>
     buckets[num]
       .map((l) => l.trim())
@@ -886,7 +946,10 @@ export function parseStructuredLectureSections(text?: string): {
     .filter(Boolean);
   const { contactPhone1, contactPhone2 } = sortContactPhones(phoneLines[0] || "", phoneLines[1] || "");
 
-  const rawFeeText = buckets[7] ? buckets[7].join(" ").trim() : "";
+  const uniqueFeeLines = Array.from(
+    new Set((buckets[7] || []).map((l) => l.trim()).filter(Boolean))
+  );
+  const rawFeeText = uniqueFeeLines.join(" ").trim();
   let extractedFee = 0;
   let parsedIsPaid: boolean | undefined = undefined;
   let parsedPaidDate = "";
@@ -905,15 +968,42 @@ export function parseStructuredLectureSections(text?: string): {
     if (manMatch) {
       extractedFee = Math.round(parseFloat(manMatch[1]) * 10000);
     } else {
-      // "수납완료" 등의 문자 및 입금 날짜를 제거하고 순수 금액 숫자만 추출
-      const cleanFeeDigits = rawFeeText
-        .replace(/\d{4}[-.]\d{1,2}[-.]\d{1,2}/g, "")
-        .replace(/[^0-9]/g, "");
+      // "수납완료" 등의 문자 및 입금 날짜를 제거하고 첫 번째 유효 금액 숫자만 추출 (중복 줄 병합 시 금액 부풀림 방지)
+      const withoutDate = rawFeeText.replace(/\d{4}[-.]\d{1,2}[-.]\d{1,2}/g, "");
+      const amountTokenMatch = withoutDate.match(/([1-9]\d{0,3}(?:,\d{3})+|[1-9]\d{3,7})/);
+      const cleanFeeDigits = amountTokenMatch
+        ? amountTokenMatch[1].replace(/[^0-9]/g, "")
+        : withoutDate.replace(/[^0-9]/g, "");
       const digits = parseInt(cleanFeeDigits, 10);
       if (!isNaN(digits)) {
         extractedFee = digits;
       }
     }
+  }
+
+  let resolvedSection6Loc = getSectionText(6);
+  // 참고사항(8번)에 명시적 교육장소(예: "○ 교육장소 : 강의실", "ㅇ 교육장소 : 강의실", "장소 : 본교 3층 강당")가 기재되어 있는지 확인
+  let explicitNoteRoom = "";
+  for (const nLine of buckets[8]) {
+    const m = nLine.match(
+      /^(?:[○※■▶•\-\*\·\s]|ㅇ\s+|\d+[\.)]|\.)*(?:\[?(?:강의|수업|진행|교육)?\s*장소\]?|장소)\s*[:=-]\s*(.+)/i
+    );
+    if (m && m[1]) {
+      const cleaned = cleanLectureRoomField(m[1].trim());
+      if (cleaned) {
+        explicitNoteRoom = cleaned;
+        break;
+      }
+    }
+  }
+  // 6번 강의장소가 비어있거나, 과거 '교육방식 : 학급' 등을 보고 잘못 추론된 단독 '교실'이거나, 병합 오염이 있었던 경우 명시적 교육장소(예: '강의실')로 즉시 보정
+  if (
+    explicitNoteRoom &&
+    (!resolvedSection6Loc || resolvedSection6Loc === "교실" || hadCollapsedSections)
+  ) {
+    resolvedSection6Loc = explicitNoteRoom;
+  } else if (resolvedSection6Loc) {
+    resolvedSection6Loc = cleanLectureRoomField(resolvedSection6Loc) || resolvedSection6Loc;
   }
 
   return {
@@ -924,7 +1014,7 @@ export function parseStructuredLectureSections(text?: string): {
     contactPhone1,
     contactPhone2,
     visitLocation: getSectionText(5),
-    lectureLocation: getSectionText(6),
+    lectureLocation: resolvedSection6Loc,
     notes: buckets[8].join("\n").trim(),
     fee: extractedFee,
     isPaid: parsedIsPaid,
@@ -1201,10 +1291,10 @@ export function parseLectureText(params: {
   }
 
   // 4-0. 명시적 강의장소 라인 최우선 탐색
-  // 예: ". 장소: 본교 3층 강당", "2. 장소: 본교 3층 강당", "○ 장소 : 본교 3층 강당", "강의장소 : 본교 3층 강당"
+  // 예: ". 장소: 본교 3층 강당", "2. 장소: 본교 3층 강당", "○ 장소 : 본교 3층 강당", "ㅇ 교육장소 : 강의실", "강의장소 : 본교 3층 강당"
   for (const line of lines) {
     const explicitLocMatch = line.match(
-      /^(?:[○※■▶•\-\*\·\s]|\d+[\.)]|\.)*(?:\[?(?:강의|수업|진행|교육)?\s*장소\]?|장소)\s*[:=-]\s*(.+)/i
+      /^(?:[○※■▶•\-\*\·\s]|ㅇ\s+|\d+[\.)]|\.)*(?:\[?(?:강의|수업|진행|교육)?\s*장소\]?|장소)\s*[:=-]\s*(.+)/i
     );
     if (explicitLocMatch && explicitLocMatch[1]) {
       const val = explicitLocMatch[1].trim();

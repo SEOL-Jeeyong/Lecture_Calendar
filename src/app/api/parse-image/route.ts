@@ -6,6 +6,7 @@ import { LectureItem } from "@/types/lecture";
 import { parseScheduleRowsFromText, isValidContactPerson, mergeConsecutiveLectures, extractLectureTopic } from "@/lib/parser";
 import { resolveShortLocationName, normalizeGeminiApiKey } from "@/lib/traffic";
 import { resolveAvailableGeminiModels } from "@/lib/geminiModelResolver";
+import { resolveEffectiveServerKey } from "@/lib/serverUserConfig";
 
 /**
  * Gemini API 호출 에러를 분석하여 사용자에게 안내할 원인과 재시도 중단 여부를 판별
@@ -166,11 +167,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 클라이언트 설정 모달에서 전달한 키 우선, 없으면 서버 환경변수(.env.local) 사용 (불필요 공백/따옴표/중복 정제)
-    const apiKey =
-      normalizeGeminiApiKey(clientApiKey) ||
-      normalizeGeminiApiKey(process.env.GEMINI_API_KEY);
+    // 클라이언트 설정 모달에서 전달한 키 우선, 없으면 3일 무료 체험 확인 후 서버 마스터 키 사용
+    const keyResolution = await resolveEffectiveServerKey("gemini", clientApiKey, req);
+    const apiKey = keyResolution.apiKey;
     const hasApiKey = Boolean(apiKey && apiKey.length > 5);
+    const isTrialExpired = Boolean(keyResolution.trialExpired);
 
     let geminiErrorReason = prevErrorReason || "";
     let geminiErrorDetail = prevErrorDetail || "";
@@ -318,9 +319,12 @@ export async function POST(req: NextRequest) {
           items: parsedItems,
           source: "local-ocr",
           hasApiKey,
-          errorReason: hasApiKey ? geminiErrorReason || "호출 실패" : undefined,
+          trialExpired: isTrialExpired,
+          errorReason: hasApiKey ? geminiErrorReason || "호출 실패" : isTrialExpired ? "기본 키 적용 만료" : undefined,
           message: hasApiKey
             ? geminiErrorDetail || "Gemini API 호출에 실패하여 로컬 OCR 엔진으로 추출했습니다."
+            : isTrialExpired
+            ? keyResolution.message || "기본 제공 제미나이 API 키 적용 기간(3일)이 만료되어 로컬 OCR로 추출했습니다. 상단 [사용자 기본정보]에서 본인의 API 키를 등록해 주세요."
             : "로컬 OCR 엔진으로 이미지에서 추출했습니다. (상단 '출발지/API 설정'에서 Gemini API 키를 등록하시면 훨씬 더 정밀하게 분석됩니다)",
           count: parsedItems.length,
         });
@@ -332,10 +336,13 @@ export async function POST(req: NextRequest) {
         success: false,
         needsOcr: !ocrText,
         hasApiKey,
-        errorReason: hasApiKey ? geminiErrorReason || "호출 실패" : undefined,
+        trialExpired: isTrialExpired,
+        errorReason: hasApiKey ? geminiErrorReason || "호출 실패" : isTrialExpired ? "3일 무료 체험 만료" : undefined,
         message: hasApiKey
           ? geminiErrorDetail ||
             "Gemini API 호출에 실패했습니다. 설정된 API 키 또는 호출 할당량을 확인해 주세요."
+          : isTrialExpired
+          ? keyResolution.message || "기본 제공 제미나이 API 키의 3일 무료 사용 기간이 만료되었습니다. 상단 [사용자 기본정보]에서 본인의 API 키를 등록해 주세요."
           : "이미지에서 일정을 추출하지 못했습니다. 상단 설정에서 Gemini API 키를 등록하시거나 더 선명한 이미지를 사용해 주세요.",
       },
       { status: 422 }

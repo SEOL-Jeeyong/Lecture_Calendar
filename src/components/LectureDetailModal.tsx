@@ -675,9 +675,25 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         ? (isValidContactPerson(autoReparsed.contactPerson) ? autoReparsed.contactPerson || "" : "")
         : rawContact;
 
-      // 강의장소 결정: 기존 값이 "4학년" 등 단순 학년/대상이면 cleanLectureRoomField에서 빈 문자열("")로 걸러지므로,
-      // autoReparsed에서 올바르게 추출한 강의장소("본교 3층 강당")로 자동 보정됨!
-      const resolvedLectureLocation = cleanedLectureLoc || autoReparsed.lectureLocation || "";
+      let initialRawDescription = cleanHtmlToPlainText(
+        item.rawDescription !== undefined && item.rawDescription !== ""
+          ? item.rawDescription
+          : item.notes || ""
+      );
+      if (isInvalidOrg && rawOrg && initialRawDescription) {
+        initialRawDescription = initialRawDescription
+          .split(/\r?\n/)
+          .filter((line) => line.trim() !== rawOrg)
+          .join("\n")
+          .trim();
+      }
+
+      const existingStructured = parseStructuredLectureSections(initialRawDescription);
+      const resolvedLectureLocation =
+        (existingStructured?.isStructured ? existingStructured.lectureLocation : "") ||
+        autoReparsed.lectureLocation ||
+        cleanedLectureLoc ||
+        "";
 
       // 기존 주차(parking), 준비물(supplies), 참고사항(notes) 및 원문(rawDescription)의 1~6번 외 모든 내용을 통합
       // 이때 강의장소(resolvedLectureLocation)로 배정된 줄(예: ". 장소: 본교 3층 강당")은 참고사항에서 중복 제거
@@ -704,18 +720,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         rawLocCandidate && !isLikelyAddress(rawLocCandidate) && !isValidOrganizationName(rawLocCandidate)
           ? ""
           : rawLocCandidate;
-      let initialRawDescription = cleanHtmlToPlainText(
-        item.rawDescription !== undefined && item.rawDescription !== ""
-          ? item.rawDescription
-          : item.notes || ""
-      );
-      if (isInvalidOrg && rawOrg && initialRawDescription) {
-        initialRawDescription = initialRawDescription
-          .split(/\r?\n/)
-          .filter((line) => line.trim() !== rawOrg)
-          .join("\n")
-          .trim();
-      }
 
       const candidateOrg = resolveShortLocationName(cleanedOrg || autoReparsed.organization || "");
       const validOrg = isValidOrganizationName(candidateOrg) ? candidateOrg : "";
@@ -739,7 +743,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             })
           : false;
 
-      const existingStructured = parseStructuredLectureSections(initialRawDescription);
       const wasMissingStructuredOrg =
         !rawOrg || (existingStructured?.isStructured && !existingStructured.organization);
       // 사용자가 수동으로 강의 여부를 직접 지정하지 않은 경우(!item.manualLectureOverride)에만 자동 복원 적용

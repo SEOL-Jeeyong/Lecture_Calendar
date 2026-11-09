@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
 [추출할 핵심 항목 (8대 핵심정보)]
 1. 기관이름 (institution_name): 학교, 복지관, 기업 등 기관명 (예: 현민초등학교, 초월중학교. 주의: '겪고', '끝난다고', '하고' 등 문장 서술어/어미는 절대 기관명이 아닙니다. 학교 약칭(예: '현민초'->'현민초등학교')은 정식 명칭으로 변환)
 2. 기관주소 (institution_address): 도로명 주소 또는 지번 주소 (예: 경기도 화성시 동탄구 동탄신리천로3길 11)
-3. 강의장소 (venue): 교내/사내 구체적 장소 (예: 후관 1층 시청각실, 2층 방송실, 강당, 각 반 교실)
+3. 강의장소 (venue): 교내/사내 구체적 장소 (예: 후관 1층 시청각실, 2층 방송실, 강당, 강의실 등. 안내문에 '교육장소 : 강의실', '장소 : 3층 강당' 등 명시적 장소가 있으면 반드시 그 값을 그대로 추출하고, '교육방식 : 학급'을 임의로 '교실'로 변환하지 마세요.)
 4. 담당자 이름 (contact_name): 교육 담당자 또는 담당 교사 성함 (예: 김정서, 박민혜 선생님, 도준호 경사님)
 5. 담당자 전화번호 (contact_phone): 010으로 시작하는 휴대전화 또는 지역번호 유선전화 (예: 010-4549-8885)
 6. 강의대상연령/학년 (target_age_or_grade): 대상 학년 또는 연령 (예: 초등 5학년, 전교생, 중등 1~3학년 등)
@@ -102,9 +102,15 @@ ${text || ""}`;
               institution_address:
                 normalizeNullStr(aiParsed.institution_address ?? aiParsed.orgAddress) ||
                 heuristicCoreInfo.institution_address,
-              venue:
-                normalizeNullStr(aiParsed.venue ?? aiParsed.lectureLocation) ||
-                heuristicCoreInfo.venue,
+              venue: (() => {
+                const aiVenue = normalizeNullStr(aiParsed.venue ?? aiParsed.lectureLocation);
+                const hVenue = heuristicCoreInfo.venue;
+                // 본문에 '교실'이라는 단어가 없는데 AI가 '교육방식: 학급' 등을 보고 '교실'로 임의 추론한 경우 정규식 추출값(예: '강의실') 우선
+                if (aiVenue && aiVenue.includes("교실") && !String(text || "").includes("교실") && hVenue) {
+                  return hVenue;
+                }
+                return aiVenue || hVenue;
+              })(),
               contact_name:
                 normalizeNullStr(aiParsed.contact_name ?? aiParsed.contactPerson) ||
                 heuristicCoreInfo.contact_name,

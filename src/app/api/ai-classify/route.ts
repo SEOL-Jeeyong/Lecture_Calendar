@@ -4,6 +4,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import { isValidOrganizationName } from "@/lib/parser";
 import { resolveShortLocationName, normalizeGeminiApiKey } from "@/lib/traffic";
 import { resolveAvailableGeminiModels } from "@/lib/geminiModelResolver";
+import { resolveEffectiveServerKey } from "@/lib/serverUserConfig";
 
 interface InputItem {
   id: string;
@@ -18,9 +19,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const items: InputItem[] = body.items || [];
-    const apiKey =
-      normalizeGeminiApiKey(body.apiKey) ||
-      normalizeGeminiApiKey(process.env.GEMINI_API_KEY);
+    const { apiKey } = await resolveEffectiveServerKey("gemini", body.apiKey, req);
 
     if (!items || items.length === 0) {
       return NextResponse.json({ success: true, results: {} });

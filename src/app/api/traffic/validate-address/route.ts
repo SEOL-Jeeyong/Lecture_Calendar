@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerUserConfig } from "@/lib/serverUserConfig";
+import { resolveEffectiveServerKey } from "@/lib/serverUserConfig";
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,12 +11,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ valid: false, message: "주소가 비어 있습니다." });
     }
 
-    const serverConfig = await getServerUserConfig();
-    const appKey =
-      clientApiKey ||
-      serverConfig.tmapApiKey ||
-      (process.env.TMAP_API_KEY || "").trim() ||
-      (process.env.NEXT_PUBLIC_TMAP_API_KEY || "").trim();
+    const { apiKey: appKey } = await resolveEffectiveServerKey("tmap", clientApiKey, req, {
+      allowWhenExpired: true,
+    });
 
     // 1차: T맵 공식 주소 지오코딩 API (/tmap/geo/fullAddrGeo) - 지명, 도로명주소, 지번주소 판별
     try {

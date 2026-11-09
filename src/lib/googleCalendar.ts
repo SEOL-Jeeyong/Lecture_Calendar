@@ -11,6 +11,7 @@ import {
   extractLectureTopic,
   formatStructuredLectureText,
   parseStructuredLectureSections,
+  cleanLectureRoomField,
 } from "@/lib/parser";
 import { sanitizeAddressField, isLikelyAddress, resolveShortLocationName, formatTravelSummary, format24HourTime, isLectureTimePassed } from "@/lib/traffic";
 import { cleanHtmlToPlainText } from "@/lib/utils";
@@ -232,8 +233,12 @@ export function mapEventToLectureItem(event: any): LectureItem {
       const rawP1 = (parsed.contactPhone1 || fallbackParsed.contactPhone1 || "").trim();
       const rawP2 = (parsed.contactPhone2 || fallbackParsed.contactPhone2 || "").trim();
       const { contactPhone1: finalContactPhone1, contactPhone2: finalContactPhone2 } = sortContactPhones(rawP1, rawP2);
+      const cleanedSavedLectureLoc = cleanLectureRoomField(parsed.lectureLocation || "");
       const finalVisitLoc = parsed.visitLocation || fallbackParsed.visitLocation || "";
-      const finalLectureLoc = parsed.lectureLocation || fallbackParsed.lectureLocation || "";
+      const finalLectureLoc =
+        cleanedSavedLectureLoc === "교실" && fallbackParsed.lectureLocation
+          ? fallbackParsed.lectureLocation
+          : cleanedSavedLectureLoc || fallbackParsed.lectureLocation || "";
       const finalTargetAgeOrGrade = parsed.targetAgeOrGrade || fallbackParsed.targetAgeOrGrade || "";
       const finalTargetHeadcount = parsed.targetHeadcount || fallbackParsed.targetHeadcount || "";
       const structuredFromSaved = parseStructuredLectureSections(parsed.rawDescription || "");

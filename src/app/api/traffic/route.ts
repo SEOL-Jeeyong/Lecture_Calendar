@@ -14,7 +14,7 @@ import {
   parseKstDate,
   formatKstIsoString,
 } from "@/lib/traffic";
-import { getServerUserConfig } from "@/lib/serverUserConfig";
+import { getServerUserConfig, resolveEffectiveServerKey } from "@/lib/serverUserConfig";
 
 interface ResolvedPoint {
   name: string;
@@ -573,18 +573,18 @@ export async function POST(req: NextRequest) {
     const clientApiKey = (body.tmapApiKey || "").trim();
     const bufferRules: ArrivalBufferRule[] | undefined = body.bufferRules || serverConfig.arrivalBufferRules;
 
-    const appKey =
-      clientApiKey ||
-      serverConfig.tmapApiKey ||
-      (process.env.TMAP_API_KEY || "").trim() ||
-      (process.env.NEXT_PUBLIC_TMAP_API_KEY || "").trim();
+    const keyResolution = await resolveEffectiveServerKey("tmap", clientApiKey, req);
+    const appKey = keyResolution.apiKey;
 
     if (!appKey || appKey === "your_tmap_api_key_here") {
       return NextResponse.json(
         {
           success: false,
           needsApiKey: true,
-          message: "T맵 API 키(AppKey)가 설정되지 않았습니다.",
+          trialExpired: Boolean(keyResolution.trialExpired),
+          message:
+            keyResolution.message ||
+            "T맵 API 키(AppKey)가 설정되지 않았습니다.",
         },
         { status: 200 }
       );

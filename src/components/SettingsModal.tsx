@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2 } from "lucide-react";
+import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock } from "lucide-react";
 import {
   normalizeGeminiApiKey,
   isValidGeminiApiKey,
@@ -12,12 +12,28 @@ import {
 } from "@/lib/useModalEscape";
 import { useBackdropClose } from "@/lib/useBackdropClose";
 
+export type SettingsAlertMode = "onboarding" | "expired" | null;
+
+export interface TrialStatusInfo {
+  firstLoginAt: string;
+  expiresAt: string;
+  isTrialActive: boolean;
+  isTrialExpired: boolean;
+  remainingDays: number;
+  remainingHours: number;
+  hasCustomTmapKey: boolean;
+  hasCustomGeminiKey: boolean;
+  trialToken?: string;
+}
+
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   originAddress: string;
   tmapApiKey?: string;
   geminiApiKey?: string;
+  alertMode?: SettingsAlertMode;
+  trialStatus?: TrialStatusInfo | null;
   onSaveOriginAddress: (
     baseAddress: string,
     tempAddress: string,
@@ -34,10 +50,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   originAddress,
   tmapApiKey = "",
   geminiApiKey = "",
+  alertMode = null,
+  trialStatus = null,
   onSaveOriginAddress,
 }) => {
   // 🏠 기본 출발지 & 📍 오늘 하루 임시 출발지 분리 관리
   const [baseAddress, setBaseAddress] = useState(originAddress);
+  const [localTrialStatus, setLocalTrialStatus] = useState<TrialStatusInfo | null>(trialStatus);
+  const baseAddressInputRef = useRef<HTMLInputElement>(null);
   const [tempAddress, setTempAddress] = useState("");
   const [isTodayOnly, setIsTodayOnly] = useState(false);
   const [isBaseAddressValid, setIsBaseAddressValid] = useState<boolean | null>(true);
@@ -97,13 +117,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setGeminiKey(geminiApiKey);
     setShowGeminiKey(false);
     setExplicitDeleteGemini(false);
+    setLocalTrialStatus(trialStatus);
     setBtnNotice(null);
     setIsBtnTextFading(false);
     setLocationError("");
 
     if (typeof window !== "undefined") {
       const savedBase = localStorage.getItem("user_origin_address_base") || localStorage.getItem("user_origin_address") || originAddress;
-      setBaseAddress(savedBase || "서울시청");
+      if (alertMode === "onboarding" && (!savedBase || savedBase === "서울시청")) {
+        setBaseAddress("");
+      } else {
+        setBaseAddress(savedBase || "서울시청");
+      }
       const tempDate = localStorage.getItem("user_origin_address_temp_date");
       const tempOrigin = localStorage.getItem("user_origin_address_temp");
       const todayStr = new Date().toLocaleDateString("en-CA");
@@ -118,11 +143,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (btnFadeTimerRef.current) clearTimeout(btnFadeTimerRef.current);
     if (btnResetTimerRef.current) clearTimeout(btnResetTimerRef.current);
 
-    // 💡 모달이 열렸을 때 만약 설정값이 비어있다면, 내 PC/Vercel 저장소(/api/settings/user-config)에서 실시간으로 자동 복원
+    // 💡 모달이 열렸을 때 내 PC/Vercel 저장소(/api/settings/user-config)에서 최신 설정 및 3일 체험 상태 동기화
     if (isOpen) {
+      if (alertMode === "onboarding") {
+        setTimeout(() => {
+          baseAddressInputRef.current?.focus();
+        }, 180);
+      }
       fetch("/api/settings/user-config", { cache: "no-store" })
         .then((res) => res.json())
         .then((data) => {
+          if (data?.trialStatus) {
+            setLocalTrialStatus(data.trialStatus);
+          }
           if (data?.success && data?.config) {
             const cfg = data.config;
             if (cfg.geminiApiKey) {
@@ -143,7 +176,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         })
         .catch(() => {});
     }
-  }, [originAddress, tmapApiKey, geminiApiKey, isOpen]);
+  }, [originAddress, tmapApiKey, geminiApiKey, isOpen, alertMode, trialStatus]);
 
   // 1. 기본주소 유효성 T맵 API 검증
   const validateBaseAddressAsync = async (addrToValidate: string) => {
@@ -348,8 +381,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const effectiveTrial = localTrialStatus || trialStatus;
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isTodayOnly && !baseAddress.trim()) {
+      triggerBtnNotice("출발지 주소를 먼저 입력해 주세요!", "error");
+      baseAddressInputRef.current?.focus();
+      return;
+    }
     const cleanedGeminiKey = normalizeGeminiApiKey(geminiKey);
     setGeminiKey(cleanedGeminiKey);
     onSaveOriginAddress(
@@ -378,6 +418,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <h2 className="text-base font-bold text-slate-900">
               사용자 기본정보 설정
             </h2>
+            {alertMode === "onboarding" && (
+              <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold">
+                초기 설정
+              </span>
+            )}
+            {alertMode === "expired" && (
+              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold">
+                기본 키 만료
+              </span>
+            )}
           </div>
           <button
             onClick={onClose}
@@ -393,6 +443,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             className="p-5 sm:p-6 space-y-4 overflow-y-auto overscroll-contain touch-pan-y flex-1 min-h-0"
             style={{ WebkitOverflowScrolling: "touch" }}
           >
+          {/* 🔔 1. 신규 로그인 온보딩 알림 배너 */}
+          {alertMode === "onboarding" && (
+            <div className="p-3.5 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/15 space-y-2">
+              <div className="flex items-start gap-2">
+                <Gift className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="text-xs sm:text-sm font-extrabold leading-snug">
+                    환영합니다! &apos;사용자 기본정보&apos;를 입력해 주세요.
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-blue-100 leading-relaxed">
+                    • <strong className="text-white">출발지 주소</strong>를 입력하시면 강의 장소까지의 실시간 출발시간을 자동 계산합니다.
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-blue-100 leading-relaxed">
+                    • <strong className="text-amber-200">티맵 API &amp; 제미나이 API</strong>는 <strong className="text-white underline underline-offset-2">처음 3일 동안 기본 제공 키가 자동 적용</strong>됩니다! 지금 입력하지 않으셔도 바로 이용 가능하며, 3일 후 만료 시 알림이 표시됩니다.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ⏰ 2. 3일 경과 후 API 키 만료 알림 배너 */}
+          {(alertMode === "expired" || (effectiveTrial?.isTrialExpired && (!tmapKey.trim() || !geminiKey.trim()))) && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-900 shadow-xs space-y-1.5">
+              <div className="flex items-start gap-2">
+                <Clock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="text-xs sm:text-sm font-extrabold text-rose-800 leading-snug">
+                    기본 제공 API 키 적용 기간(3일)이 만료되었습니다.
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-rose-700 leading-relaxed">
+                    처음 3일간 자동 적용되던 기본 티맵 API 및 제미나이 API 키의 사용 기간이 종료되었습니다. 실시간 길찾기와 AI 일정 자동 등록을 계속 사용하시려면 아래에서 <strong>본인의 API 키(무료 발급)</strong>를 입력해 주세요.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* 📂 상단 안내 영역 (경계선 및 배경색 없는 오픈형 배치) */}
           <div className="flex flex-col gap-2 pt-0.5 pb-1 text-center">
             <div className="leading-snug">
@@ -487,6 +574,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="relative min-w-0">
                 <input
+                  ref={baseAddressInputRef}
                   type="text"
                   value={baseAddress}
                   onChange={(e) => {
@@ -671,6 +759,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className="truncate text-xs sm:text-sm">
                   T맵 <span className="text-blue-600 font-extrabold">API 키</span>
                 </span>
+                {!tmapKey.trim() && effectiveTrial?.isTrialActive && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold shrink-0">
+                    3일 자동 적용중(D-{effectiveTrial.remainingDays})
+                  </span>
+                )}
+                {!tmapKey.trim() && effectiveTrial?.isTrialExpired && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-300 text-[10px] font-bold shrink-0">
+                    ⏰ 기본 키 만료
+                  </span>
+                )}
               </span>
               <a
                 href="https://openapi.sk.com/"
@@ -686,7 +784,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type={showTmapKey ? "text" : "password"}
                 value={tmapKey}
                 onChange={(e) => setTmapKey(e.target.value)}
-                placeholder="SK Open API에서 발급받은 AppKey 입력"
+                placeholder={
+                  effectiveTrial?.isTrialActive
+                    ? "처음 3일 동안 기본 제공 API 키가 자동 적용됩니다"
+                    : effectiveTrial?.isTrialExpired
+                    ? "기본 키 적용 기간(3일) 만료 — 본인의 T맵 AppKey 입력"
+                    : "SK Open API에서 발급받은 AppKey 입력"
+                }
                 className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono text-xs bg-white"
               />
               <div className="absolute inset-y-0 right-2 flex items-center gap-1">
@@ -714,7 +818,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
             </div>
-            {tmapKey.trim() && (
+            {tmapKey.trim() ? (
               <div>
                 {isValidTmapApiKey(tmapKey) ? (
                   <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
@@ -728,11 +832,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
               </div>
-            )}
+            ) : effectiveTrial?.isTrialActive ? (
+              <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/90 text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  처음 3일 동안 기본 T맵 API 키가 자동 적용 중입니다 (약 {effectiveTrial.remainingHours}시간 후 만료).
+                </span>
+              </div>
+            ) : effectiveTrial?.isTrialExpired ? (
+              <div className="w-full px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span>
+                  기본 API 키 적용 기간(3일)이 만료되었습니다. 본인의 T맵 API 키를 입력해 주세요.
+                </span>
+              </div>
+            ) : null}
             
             <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
               위 API 키로 실시간 교통상황을 반영하여 강의 장소까지의 권장 출발시간(🚗)을 계산합니다.
-              <span className="text-slate-400"> (미등록 시, 실시간 교통정보 및 권장 출발시간 자동 계산이 작동하지 않습니다.)</span>
+              <span className="text-slate-400"> (미등록 시, 초기 3일 자동 적용 후 출발시간 자동 계산이 제한됩니다.)</span>
             </p>
           </div>
 
@@ -744,6 +862,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className="text-xs sm:text-sm">
                   Gemini <span className="text-blue-600 font-extrabold">API 키</span>
                 </span>
+                {!geminiKey.trim() && effectiveTrial?.isTrialActive && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold shrink-0">
+                    3일 자동 적용중(D-{effectiveTrial.remainingDays})
+                  </span>
+                )}
+                {!geminiKey.trim() && effectiveTrial?.isTrialExpired && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-300 text-[10px] font-bold shrink-0">
+                    ⏰ 기본 키 만료
+                  </span>
+                )}
               </span>
               <a
                 href="https://aistudio.google.com/app/apikey"
@@ -762,7 +890,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   setGeminiKey(e.target.value);
                   setExplicitDeleteGemini(false);
                 }}
-                placeholder="AIzaSy... 또는 AQ... (미입력 시 로컬 OCR 엔진으로 작동)"
+                placeholder={
+                  effectiveTrial?.isTrialActive
+                    ? "처음 3일 동안 기본 제공 API 키가 자동 적용됩니다"
+                    : effectiveTrial?.isTrialExpired
+                    ? "기본 키 적용 기간(3일) 만료 — 본인의 Gemini API 키 입력"
+                    : "AIzaSy... 또는 AQ... (미입력 시 로컬 OCR 엔진으로 작동)"
+                }
                 className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono text-xs bg-white"
               />
               <div className="absolute inset-y-0 right-2 flex items-center gap-1">
@@ -793,7 +927,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
             </div>
-            {geminiKey.trim() && (
+            {geminiKey.trim() ? (
               <div>
                 {isValidGeminiApiKey(geminiKey) ? (
                   <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-[11px] font-semibold text-emerald-700 flex items-center gap-1.5">
@@ -814,11 +948,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
               </div>
-            )}
+            ) : effectiveTrial?.isTrialActive ? (
+              <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/90 text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  처음 3일 동안 기본 제미나이 API 키가 자동 적용 중입니다 (약 {effectiveTrial.remainingHours}시간 후 만료).
+                </span>
+              </div>
+            ) : effectiveTrial?.isTrialExpired ? (
+              <div className="w-full px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span>
+                  기본 API 키 적용 기간(3일)이 만료되었습니다. 본인의 제미나이 API 키를 입력해 주세요.
+                </span>
+              </div>
+            ) : null}
             
             <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
               위 API 키로 강의일정(text,이미지 등)을 분석하여 캘린더에 항목별로 자동 등록합니다.
-              <span className="text-slate-400"> (미등록 시, 로컬 OCR 엔진으로 대체 작동하며 텍스트 AI 분석이 제한됩니다.)</span>
+              <span className="text-slate-400"> (미등록 시, 초기 3일 자동 적용 후 로컬 OCR 엔진으로 대체 작동합니다.)</span>
             </p>
           </div>
           </div>

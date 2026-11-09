@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { useSession, signIn, signOut } from "next-auth/react";
 import { RefreshCw, LogIn, LogOut, Navigation, Loader2, Smartphone } from "lucide-react";
 import { InstallPromptModal } from "./InstallPromptModal";
+import { TrialStatusInfo } from "./SettingsModal";
 import { pushModalHistoryStep } from "@/lib/useModalEscape";
 
 interface HeaderProps {
@@ -12,6 +13,7 @@ interface HeaderProps {
   onOpenSettings: () => void;
   onOpenVersionHistory?: () => void;
   originAddress: string;
+  trialStatus?: TrialStatusInfo | null;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -19,6 +21,7 @@ export const Header: React.FC<HeaderProps> = ({
   isLoading,
   onOpenSettings,
   originAddress,
+  trialStatus = null,
 }) => {
   const { data: session, status } = useSession();
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -109,13 +112,27 @@ export const Header: React.FC<HeaderProps> = ({
               {/* 사용자 기본정보 설정 버튼 */}
               <button
                 onClick={onOpenSettings}
-                className="flex items-center justify-center space-x-1.5 w-12 min-[380px]:w-16 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all"
+                className="relative flex items-center justify-center space-x-1.5 w-12 min-[380px]:w-16 h-8 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all"
                 title={originAddress ? `출발지: ${originAddress} (클릭하여 기본정보 설정)` : "사용자 기본정보 설정"}
               >
                 <Navigation className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-blue-600 shrink-0" />
                 <span suppressHydrationWarning className="hidden sm:inline">
                   사용자 기본정보
                 </span>
+                {status === "authenticated" &&
+                  trialStatus?.isTrialActive &&
+                  (!trialStatus.hasCustomTmapKey || !trialStatus.hasCustomGeminiKey) && (
+                    <span className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold leading-none">
+                      D-{trialStatus.remainingDays}
+                    </span>
+                  )}
+                {status === "authenticated" &&
+                  trialStatus?.isTrialExpired &&
+                  (!trialStatus.hasCustomTmapKey || !trialStatus.hasCustomGeminiKey) && (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none animate-pulse">
+                      키 만료
+                    </span>
+                  )}
               </button>
             </div>
 

@@ -13,7 +13,7 @@ import { LectureDetailModal } from "@/components/LectureDetailModal";
 import { BatchImportModal } from "@/components/BatchImportModal";
 import { AiPromptModal } from "@/components/AiPromptModal";
 import { ImageParserDropzone, ImageParserDropzoneHandle, ParseImageMeta } from "@/components/ImageParserDropzone";
-import { SettingsModal } from "@/components/SettingsModal";
+import { SettingsModal, SettingsAlertMode, TrialStatusInfo } from "@/components/SettingsModal";
 import { RecalculatePromptModal } from "@/components/RecalculatePromptModal";
 import { WeeklyCalendarView } from "@/components/WeeklyCalendarView";
 import { MonthlyCalendarView } from "@/components/MonthlyCalendarView";
@@ -175,6 +175,9 @@ export default function HomePage() {
   const [batchParseMeta, setBatchParseMeta] = useState<ParseImageMeta | null>(null);
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsAlertMode, setSettingsAlertMode] = useState<SettingsAlertMode>(null);
+  const [trialStatus, setTrialStatus] = useState<TrialStatusInfo | null>(null);
+  const checkedAuthEmailRef = useRef<string>("");
   const [isVersionModalOpen, setIsVersionModalOpen] = useState(false);
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false);
   const [isAiPromptModalOpen, setIsAiPromptModalOpen] = useState(false);
@@ -546,92 +549,6 @@ export default function HomePage() {
       }
     }
 
-    // 📂 프로젝트 폴더 내 data/user_settings.json 과 양방향 자동 동기화
-    // - 브라우저 쿠키/사이트 데이터 삭제 시 JSON 파일에서 API 키 및 기본정보 자동 복원
-    // - 브라우저에만 저장되어 있던 기존 API 키가 있으면 JSON 파일로 자동 백업
-    fetch("/api/settings/user-config", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
-        if (!data?.success || !data?.config) return;
-        const fileCfg = data.config;
-        let needPushToFile = false;
-
-        // 1. 출발지 주소 동기화 (기본 주소 + Vercel 서버의 오늘 임시 출발지 동기화)
-        const fileOrigin = (fileCfg.originAddress || "").trim();
-        const fileTempOrigin = (fileCfg.tempOriginAddress || "").trim();
-        const fileTempDate = (fileCfg.tempOriginDate || "").trim();
-        const serverHasTodayTemp = Boolean(fileTempDate === todayKst && fileTempOrigin);
-
-        if (serverHasTodayTemp) {
-          // Vercel 서버에 오늘 날짜의 임시 출발지가 저장되어 있는 경우
-          setOriginAddress(fileTempOrigin);
-          originAddressRef.current = fileTempOrigin;
-          localStorage.setItem("user_origin_address_temp", fileTempOrigin);
-          localStorage.setItem("user_origin_address_temp_date", todayKst);
-          if (fileOrigin) {
-            localStorage.setItem("user_origin_address_base", fileOrigin);
-          }
-        } else {
-          // Vercel 서버에 임시 출발지가 없거나 날짜가 지난 경우
-          const isCurrentlyTemp = Boolean(savedTempDate === todayKst && savedTempOrigin);
-          if (!isCurrentlyTemp) {
-            if ((!savedBaseOrigin || savedBaseOrigin === DEFAULT_ORIGIN_ADDRESS) && fileOrigin && fileOrigin !== DEFAULT_ORIGIN_ADDRESS) {
-              setOriginAddress(fileOrigin);
-              originAddressRef.current = fileOrigin;
-              localStorage.setItem("user_origin_address", fileOrigin);
-              localStorage.setItem("user_origin_address_base", fileOrigin);
-            } else if (initialOrigin && initialOrigin !== fileOrigin) {
-              needPushToFile = true;
-            }
-          } else if (fileOrigin) {
-            localStorage.setItem("user_origin_address_base", fileOrigin);
-          }
-        }
-
-        // 2. T맵 API 키 동기화 (캐시 삭제 시 JSON에서 즉시 자동 채움 / 기존 키가 있으면 JSON에 자동 백업)
-        const fileTmap = (fileCfg.tmapApiKey || "").trim();
-        if (fileTmap) {
-          setTmapApiKey(fileTmap);
-          localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, fileTmap);
-        } else if (initialTmapKey) {
-          needPushToFile = true;
-        }
-
-        // 3. Gemini API 키 동기화 (캐시 삭제 시 JSON에서 즉시 자동 채움 / 기존 키가 있으면 JSON에 자동 백업)
-        const fileGemini = normalizeGeminiApiKey(fileCfg.geminiApiKey || "");
-        if (fileGemini) {
-          // 내 PC 저장소에 유효한 키가 있으면 브라우저 상태 및 로컬 스토리지에 무조건 최신 반영
-          setGeminiApiKey(fileGemini);
-          localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, fileGemini);
-        } else if (initialGeminiKey) {
-          needPushToFile = true;
-        }
-
-        // 4. 도착 여유시간 규칙 복원
-        const savedBufferRaw = localStorage.getItem("user_arrival_buffer_rules");
-        if (!savedBufferRaw && Array.isArray(fileCfg.arrivalBufferRules) && fileCfg.arrivalBufferRules.length > 0) {
-          localStorage.setItem("user_arrival_buffer_rules", JSON.stringify(fileCfg.arrivalBufferRules));
-        }
-
-        // 브라우저의 기존 설정값이 JSON 파일에 아직 반영되지 않은 경우 자동으로 data/user_settings.json에 기록
-        if (needPushToFile) {
-          const syncGemini = fileGemini || initialGeminiKey;
-          fetch("/api/settings/user-config", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              originAddress: initialOrigin || fileOrigin,
-              tmapApiKey: initialTmapKey || fileTmap,
-              geminiApiKey: syncGemini,
-              arrivalBufferRules: getSavedArrivalBufferRules(),
-            }),
-          }).catch(() => {});
-        }
-      })
-      .catch((err) => {
-        console.warn("data/user_settings.json 자동 동기화 생략:", err);
-      });
-
     const savedMonthlyLectureOnly = localStorage.getItem("monthly_lecture_only");
     if (savedMonthlyLectureOnly === "true") {
       setMonthlyLectureOnly(true);
@@ -688,6 +605,122 @@ export default function HomePage() {
       document.removeEventListener("visibilitychange", handleVis);
     };
   }, []);
+
+  // 🔐 구글 로그인 완료 시 사용자별 기본정보 및 3일 API 무료 체험 상태 동기화
+  // - 처음 로그인한 사용자: '사용자 기본정보'(출발지 주소, 티맵API, 제미나이API 3일 무료 사용 안내) 알림 모달 자동 표시
+  // - 3일 경과 후 API 키 만료 사용자: 3일 무료 사용 기간 만료 알림 모달 자동 표시
+  useEffect(() => {
+    if (status !== "authenticated" || !session?.user?.email) {
+      if (status === "unauthenticated") {
+        checkedAuthEmailRef.current = "";
+        setTrialStatus(null);
+      }
+      return;
+    }
+
+    const currentEmail = session.user.email.toLowerCase().trim();
+    if (checkedAuthEmailRef.current === currentEmail) return;
+    checkedAuthEmailRef.current = currentEmail;
+
+    const todayKst = getKstDateString();
+    const prevSavedEmail = (localStorage.getItem("lc_active_user_email") || "").toLowerCase().trim();
+    const isAccountSwitched = Boolean(prevSavedEmail && prevSavedEmail !== currentEmail);
+
+    if (isAccountSwitched) {
+      localStorage.removeItem("user_origin_address");
+      localStorage.removeItem("user_origin_address_base");
+      localStorage.removeItem("user_origin_address_temp");
+      localStorage.removeItem("user_origin_address_temp_date");
+      localStorage.removeItem(TMAP_API_KEY_STORAGE_KEY);
+      localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+    }
+    localStorage.setItem("lc_active_user_email", currentEmail);
+
+    fetch("/api/settings/user-config", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data?.success || !data?.authenticated) return;
+
+        if (data.trialStatus) {
+          setTrialStatus(data.trialStatus);
+        }
+
+        const fileCfg = data.config || {};
+        const fileOrigin = (fileCfg.originAddress || "").trim();
+        const fileTempOrigin = (fileCfg.tempOriginAddress || "").trim();
+        const fileTempDate = (fileCfg.tempOriginDate || "").trim();
+        const fileTmap = (fileCfg.tmapApiKey || "").trim();
+        const fileGemini = normalizeGeminiApiKey(fileCfg.geminiApiKey || "");
+
+        // 1. 처음 구글로 로그인한 사용자(또는 출발지 주소 미등록 사용자) 처리
+        if (data.needsOnboarding) {
+          setOriginAddress("");
+          originAddressRef.current = DEFAULT_ORIGIN_ADDRESS;
+          setTmapApiKey("");
+          setGeminiApiKey("");
+          localStorage.removeItem("user_origin_address");
+          localStorage.removeItem("user_origin_address_base");
+          localStorage.removeItem(TMAP_API_KEY_STORAGE_KEY);
+          localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+
+          setSettingsAlertMode("onboarding");
+          pushModalHistoryStep();
+          setIsSettingsOpen(true);
+          return;
+        }
+
+        // 2. 기존 등록된 출발지 주소 및 본인 API 키 상태 반영
+        const serverHasTodayTemp = Boolean(fileTempDate === todayKst && fileTempOrigin);
+        if (serverHasTodayTemp) {
+          setOriginAddress(fileTempOrigin);
+          originAddressRef.current = fileTempOrigin;
+          localStorage.setItem("user_origin_address_temp", fileTempOrigin);
+          localStorage.setItem("user_origin_address_temp_date", todayKst);
+          if (fileOrigin) {
+            localStorage.setItem("user_origin_address_base", fileOrigin);
+          }
+        } else if (fileOrigin) {
+          setOriginAddress(fileOrigin);
+          originAddressRef.current = fileOrigin;
+          localStorage.setItem("user_origin_address", fileOrigin);
+          localStorage.setItem("user_origin_address_base", fileOrigin);
+        }
+
+        if (fileTmap) {
+          setTmapApiKey(fileTmap);
+          localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, fileTmap);
+        } else {
+          setTmapApiKey("");
+          localStorage.removeItem(TMAP_API_KEY_STORAGE_KEY);
+        }
+
+        if (fileGemini) {
+          setGeminiApiKey(fileGemini);
+          localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, fileGemini);
+        } else {
+          setGeminiApiKey("");
+          localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+        }
+
+        if (Array.isArray(fileCfg.arrivalBufferRules) && fileCfg.arrivalBufferRules.length > 0) {
+          localStorage.setItem("user_arrival_buffer_rules", JSON.stringify(fileCfg.arrivalBufferRules));
+        }
+
+        // 3. 3일 무료 체험 기간이 만료된 경우 만료 알림 모달 표시
+        if (data.needsExpiredAlert) {
+          const alertShownKey = `lc_expired_alert_shown_${currentEmail}_${todayKst}`;
+          if (!sessionStorage.getItem(alertShownKey)) {
+            sessionStorage.setItem(alertShownKey, "1");
+            setSettingsAlertMode("expired");
+            pushModalHistoryStep();
+            setIsSettingsOpen(true);
+          }
+        }
+      })
+      .catch((err) => {
+        console.warn("사용자 기본정보 동기화 생략:", err);
+      });
+  }, [status, session?.user?.email]);
 
   const handleToggleMonthlyLectureOnly = (checked: boolean) => {
     setMonthlyLectureOnly(checked);
@@ -782,7 +815,14 @@ export default function HomePage() {
         explicitDeleteGemini: Boolean(explicitDeleteGemini),
         arrivalBufferRules: getSavedArrivalBufferRules(),
       }),
-    }).catch((err) => console.warn("data/user_settings.json 저장 실패:", err));
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.trialStatus) {
+          setTrialStatus(data.trialStatus);
+        }
+      })
+      .catch((err) => console.warn("사용자 설정 저장 실패:", err));
 
     // 설정 변경 시 최신 자동 삭제 규칙을 즉시 반영하여 일정 목록 갱신
     if (lecturesRef.current && lecturesRef.current.length > 0) {
@@ -790,6 +830,7 @@ export default function HomePage() {
     }
 
     // 설정 모달을 닫음과 동시에 재계산 모달로 바통 터치 (openModalCount가 유지되어 브라우저 popstate 충돌 원천 방지)
+    setSettingsAlertMode(null);
     setIsSettingsOpen(false);
 
     // 출발지 주소가 변경(또는 임시출발지 지정)된 채로 '저장'됐다면 재계산 팝업 모달 즉시 표시
@@ -922,7 +963,11 @@ export default function HomePage() {
         const resolvedContact = isInvalidContact ? (reparsed?.contactPerson || "") : rawContact;
 
         // 6. 실내 강의장소 및 주소 최종 결정
-        const finalLectureLoc = cleanedLectureLoc || cleanLectureRoomField(reparsed?.lectureLocation || "") || "";
+        const reparsedLectureLoc = cleanLectureRoomField(reparsed?.lectureLocation || "");
+        const finalLectureLoc =
+          cleanedLectureLoc === "교실" && reparsedLectureLoc
+            ? reparsedLectureLoc
+            : cleanedLectureLoc || reparsedLectureLoc || "";
         const finalVisitLoc = cleanedVisitLoc || cleanLectureRoomField(reparsed?.visitLocation || "") || "";
         const reparsedOrgAddr = (reparsed?.orgAddress && isLikelyAddress(reparsed.orgAddress)) ? reparsed.orgAddress : "";
         const finalOrgAddr = cleanedOrgAddr || reparsedOrgAddr || "";
@@ -3596,6 +3641,9 @@ export default function HomePage() {
           onRefresh={() => fetchLectures(true)}
           isLoading={isLoading}
           onOpenSettings={() => {
+            setSettingsAlertMode(
+              trialStatus?.isTrialExpired && (!tmapApiKey || !geminiApiKey) ? "expired" : null
+            );
             pushModalHistoryStep();
             setIsSettingsOpen(true);
           }}
@@ -3604,6 +3652,7 @@ export default function HomePage() {
             setIsVersionModalOpen(true);
           }}
           originAddress={originAddress}
+          trialStatus={trialStatus}
         />
         <div className="max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8 pb-1.5 sm:pb-2 pt-0.5 sm:border-t sm:border-slate-100">
           <MonthNavigator
@@ -4115,10 +4164,15 @@ export default function HomePage() {
 
       <SettingsModal
         isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
+        onClose={() => {
+          setIsSettingsOpen(false);
+          setSettingsAlertMode(null);
+        }}
         originAddress={originAddress}
         tmapApiKey={tmapApiKey}
         geminiApiKey={geminiApiKey}
+        alertMode={settingsAlertMode}
+        trialStatus={trialStatus}
         onSaveOriginAddress={handleSaveOriginAddress}
       />
 
