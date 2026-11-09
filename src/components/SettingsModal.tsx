@@ -473,7 +473,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     기본 제공 API 키 적용 기간(3일)이 만료되었습니다.
                   </p>
                   <p className="text-[11px] sm:text-xs text-rose-700 leading-relaxed">
-                    처음 3일간 자동 적용되던 기본 티맵 API 및 제미나이 API 키의 사용 기간이 종료되었습니다. 실시간 길찾기와 AI 일정 자동 등록을 계속 사용하시려면 아래에서 <strong>본인의 API 키(무료 발급)</strong>를 입력해 주세요.
+                    처음 3일간 자동 적용되던 기본 티맵 API 및 제미나이 API 키의 사용 기간이 종료되었습니다. 실시간 길찾기와 AI 일정 자동 등록을 계속 사용하시려면 아래에서 <strong>본인의 무료 API 키</strong>를 입력해 주세요.
                   </p>
                 </div>
               </div>
@@ -788,7 +788,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   effectiveTrial?.isTrialActive
                     ? "처음 3일 동안 기본 제공 API 키가 자동 적용됩니다"
                     : effectiveTrial?.isTrialExpired
-                    ? "기본 키 적용 기간(3일) 만료 — 본인의 T맵 AppKey 입력"
+                    ? "기본 키 적용 기간(3일) 만료 — 본인의 무료 API 키 입력"
                     : "SK Open API에서 발급받은 AppKey 입력"
                 }
                 className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono text-xs bg-white"
@@ -843,7 +843,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="w-full px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                 <span>
-                  기본 API 키 적용 기간(3일)이 만료되었습니다. 본인의 T맵 API 키를 입력해 주세요.
+                  기본 API 키 적용 기간(3일)이 만료되었습니다. 본인의 무료 API 키를 입력해 주세요.
                 </span>
               </div>
             ) : null}
@@ -894,7 +894,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   effectiveTrial?.isTrialActive
                     ? "처음 3일 동안 기본 제공 API 키가 자동 적용됩니다"
                     : effectiveTrial?.isTrialExpired
-                    ? "기본 키 적용 기간(3일) 만료 — 본인의 Gemini API 키 입력"
+                    ? "기본 키 적용 기간(3일) 만료 — 본인의 무료 API 키 입력"
                     : "AIzaSy... 또는 AQ... (미입력 시 로컬 OCR 엔진으로 작동)"
                 }
                 className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono text-xs bg-white"
@@ -959,7 +959,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="w-full px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                 <span>
-                  기본 API 키 적용 기간(3일)이 만료되었습니다. 본인의 제미나이 API 키를 입력해 주세요.
+                  기본 API 키 적용 기간(3일)이 만료되었습니다. 본인의 무료 API 키를 입력해 주세요.
                 </span>
               </div>
             ) : null}

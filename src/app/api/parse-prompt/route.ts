@@ -314,7 +314,7 @@ export async function POST(req: NextRequest) {
         message: hasApiKey
           ? geminiErrorDetail || "Gemini 호출에 실패하여 기본 텍스트 파서로 일정을 추출했습니다."
           : isTrialExpired
-          ? keyResolution.message || "기본 제공 제미나이 API 키 적용 기간(3일)이 만료되어 기본 파서로 추출했습니다. 상단 [사용자 기본정보]에서 본인의 API 키를 등록해 주세요."
+          ? keyResolution.message || "기본 제공 제미나이 API 키 적용 기간(3일)이 만료되어 기본 파서로 추출했습니다. 상단 [사용자 기본정보]에서 본인의 무료 API 키를 입력해 주세요."
           : "기본 텍스트 파서로 일정을 추출했습니다. (상단 설정에서 Gemini API 키를 등록하시면 대화형 자연어 분석이 가능합니다)",
         count: items.length,
       });
@@ -360,11 +360,11 @@ export async function POST(req: NextRequest) {
         success: false,
         hasApiKey,
         trialExpired: isTrialExpired,
-        errorReason: hasApiKey ? geminiErrorReason || "추출 실패" : isTrialExpired ? "3일 무료 체험 만료" : "키 없음",
+        errorReason: hasApiKey ? geminiErrorReason || "추출 실패" : isTrialExpired ? "기본 키 적용 만료" : "키 없음",
         message: hasApiKey
           ? geminiErrorDetail || "입력하신 문장에서 강의 일정 정보를 찾지 못했습니다. 날짜, 시간, 기관명이 포함되도록 자세히 입력해 주세요."
           : isTrialExpired
-          ? keyResolution.message || "기본 제공 제미나이 API 키의 3일 무료 사용 기간이 만료되었습니다. 상단 [사용자 기본정보]에서 본인의 Gemini API 키를 등록해 주세요."
+          ? keyResolution.message || "기본 제공 제미나이 API 키의 3일 자동 적용 기간이 만료되었습니다. 상단 [사용자 기본정보]에서 본인의 무료 API 키를 입력해 주세요."
           : "Gemini API 키가 등록되지 않았으며 기본 파서로 일정을 분석할 수 없습니다. 상단 [사용자 기본정보]에서 Gemini API 키를 등록해 주세요.",
       },
       { status: 422 }

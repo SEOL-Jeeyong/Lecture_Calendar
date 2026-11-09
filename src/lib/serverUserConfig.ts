@@ -584,9 +584,7 @@ export async function resolveEffectiveServerKey(
             isUsingTrialKey: false,
             trialExpired: true,
             remainingDays: trialStatus.remainingDays,
-            message: `일일 무료 체험 호출 한도를 초과했습니다. 상단 [사용자 기본정보]에서 본인의 ${
-              type === "tmap" ? "T맵" : "제미나이"
-            } API 키를 등록하시면 제한 없이 이용하실 수 있습니다.`,
+            message: `일일 기본 키 호출 한도를 초과했습니다. 상단 [사용자 기본정보]에서 본인의 무료 API 키를 입력해 주세요.`,
           };
         }
       }
@@ -607,7 +605,7 @@ export async function resolveEffectiveServerKey(
       remainingDays: 0,
       message: `기본 제공 ${
         type === "tmap" ? "티맵(T맵)" : "제미나이(Gemini)"
-      } API 키의 3일 자동 적용 기간이 만료되었습니다. 상단 [사용자 기본정보]에서 본인의 API 키를 입력해 주세요.`,
+      } API 키의 3일 자동 적용 기간이 만료되었습니다. 상단 [사용자 기본정보]에서 본인의 무료 API 키를 입력해 주세요.`,
     };
   }
 
