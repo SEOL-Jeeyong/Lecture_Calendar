@@ -731,6 +731,7 @@ function splitLineIntoSegments(line: string): string[] {
  */
 /**
  * 1~8번 표준 강의 텍스트 항목 헤더 줄인지 판별
+ * - 7번: 강사료, 8번: 참고사항 (구버전 7. 참고사항 / 8. 강사료 텍스트도 호환하여 표준 번호로 매핑)
  */
 export function isNumberedLectureHeaderLine(line: string): number | null {
   const trimmed = (line || "").trim();
@@ -740,8 +741,8 @@ export function isNumberedLectureHeaderLine(line: string): number | null {
   if (/^4\.\s*담당자\s*연락처\s*[:=-]?\s*$/i.test(trimmed)) return 4;
   if (/^5\.\s*방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?\s*[:=-]?\s*$/i.test(trimmed)) return 5;
   if (/^6\.\s*강의\s*장소\s*[:=-]?\s*$/i.test(trimmed)) return 6;
-  if (/^7\.\s*참고\s*사항\s*[:=-]?\s*$/i.test(trimmed)) return 7;
-  if (/^8\.\s*(?:강사료|강의료|수당|비용|금액)\s*[:=-]?\s*$/i.test(trimmed)) return 8;
+  if (/^[78]\.\s*(?:강사료|강의료|수당|비용|금액)\s*[:=-]?\s*$/i.test(trimmed)) return 7;
+  if (/^[78]\.\s*참고\s*사항\s*[:=-]?\s*$/i.test(trimmed)) return 8;
   return null;
 }
 
@@ -769,7 +770,7 @@ export function formatStructuredLectureText(it: Partial<LectureItem>): string {
   const visitLoc = (it.visitLocation || "").trim();
   const lectureLoc = (it.lectureLocation || "").trim();
 
-  // 만약 notes 자체에 1~8번 전체 구조화 텍스트가 들어있다면 7번 참고사항 섹션만 추출하여 중복 방지
+  // 만약 notes 자체에 1~8번 전체 구조화 텍스트가 들어있다면 8번 참고사항 섹션만 추출하여 중복 방지
   const structuredInNotes = parseStructuredLectureSections(it.notes);
   const baseNotes = structuredInNotes ? structuredInNotes.notes : (it.notes || "");
 
@@ -794,8 +795,8 @@ export function formatStructuredLectureText(it: Partial<LectureItem>): string {
     `4. 담당자 연락처\n${phonesText}`,
     `5. 방문장소(대기장소)\n${visitLoc}`,
     `6. 강의장소\n${lectureLoc}`,
-    `7. 참고사항\n${cleanNotes}`,
-    `8. 강사료\n${feeText}`,
+    `7. 강사료\n${feeText}`,
+    `8. 참고사항\n${cleanNotes}`,
   ].join("\n\n");
 }
 
@@ -843,16 +844,22 @@ export function parseStructuredLectureSections(text?: string): {
       continue;
     }
 
-    // 한 줄에 "1. 기관명: 오산고등학교", "8. 강사료: 300,000원" 처럼 콜론과 함께 적힌 경우도 지원
+    // 한 줄에 "1. 기관명: 오산고등학교", "7. 강사료: 300,000원" 처럼 콜론과 함께 적힌 경우도 지원 (구버전 7. 참고사항 / 8. 강사료 호환 포함)
     const inlineMatch = trimmed.match(
-      /^([1-8])\.\s*(?:기관명|기관\s*주소|담당자\s*연락처|담당자|방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?|강의\s*장소|참고\s*사항|강사료|강의료|수당|비용|금액)\s*[:=-]\s*(.*)$/i
+      /^([1-8])\.\s*(기관명|기관\s*주소|담당자\s*연락처|담당자|방문\s*장소(?:\s*\(\s*대기\s*장소\s*\))?|강의\s*장소|강사료|강의료|수당|비용|금액|참고\s*사항)\s*[:=-]\s*(.*)$/i
     );
     if (inlineMatch) {
-      const secNum = parseInt(inlineMatch[1], 10);
+      let secNum = parseInt(inlineMatch[1], 10);
+      const label = inlineMatch[2].replace(/\s+/g, "");
+      if (/^(?:강사료|강의료|수당|비용|금액)$/i.test(label)) {
+        secNum = 7;
+      } else if (/^참고사항$/i.test(label)) {
+        secNum = 8;
+      }
       currentSection = secNum;
       matchedHeaderCount++;
-      if (inlineMatch[2].trim()) {
-        buckets[secNum].push(inlineMatch[2].trim());
+      if (inlineMatch[3].trim()) {
+        buckets[secNum].push(inlineMatch[3].trim());
       }
       continue;
     }
@@ -870,7 +877,7 @@ export function parseStructuredLectureSections(text?: string): {
     buckets[num]
       .map((l) => l.trim())
       .filter(Boolean)
-      .join(num === 7 || num === 4 ? "\n" : " ")
+      .join(num === 8 || num === 4 ? "\n" : " ")
       .trim();
 
   const phoneLines = getSectionText(4)
@@ -879,7 +886,7 @@ export function parseStructuredLectureSections(text?: string): {
     .filter(Boolean);
   const { contactPhone1, contactPhone2 } = sortContactPhones(phoneLines[0] || "", phoneLines[1] || "");
 
-  const rawFeeText = buckets[8] ? buckets[8].join(" ").trim() : "";
+  const rawFeeText = buckets[7] ? buckets[7].join(" ").trim() : "";
   let extractedFee = 0;
   let parsedIsPaid: boolean | undefined = undefined;
   let parsedPaidDate = "";
@@ -918,7 +925,7 @@ export function parseStructuredLectureSections(text?: string): {
     contactPhone2,
     visitLocation: getSectionText(5),
     lectureLocation: getSectionText(6),
-    notes: buckets[7].join("\n").trim(),
+    notes: buckets[8].join("\n").trim(),
     fee: extractedFee,
     isPaid: parsedIsPaid,
     paidDate: parsedPaidDate,
@@ -1746,7 +1753,7 @@ export function parseLectureText(params: {
     result.notes = noteLines.join("\n");
   }
 
-  // 만약 본문이 1~7번 번호 포맷으로 작성되어 있다면 각 번호의 항목 값을 최우선 반영
+  // 만약 본문이 1~8번 번호 포맷으로 작성되어 있다면 각 번호의 항목 값을 최우선 반영
   const structured = parseStructuredLectureSections(cleanDesc);
   if (structured && structured.isStructured) {
     if (structured.organization) result.organization = structured.organization;
@@ -1756,6 +1763,7 @@ export function parseLectureText(params: {
     if (structured.contactPhone2) result.contactPhone2 = structured.contactPhone2;
     if (structured.visitLocation) result.visitLocation = structured.visitLocation;
     if (structured.lectureLocation) result.lectureLocation = structured.lectureLocation;
+    if (structured.fee && structured.fee > 0) result.fee = structured.fee;
     result.notes = structured.notes;
   }
 

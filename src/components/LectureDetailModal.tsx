@@ -934,7 +934,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         next.paidDate = "";
       }
 
-      // 강사료·수납여부·입금일 수정 시: 세부 내용(rawDescription)이 1~8번 구조화 양식이라면 8. 강사료 항목도 실시간 동기화
+      // 강사료·수납여부·입금일 수정 시: 세부 내용(rawDescription)이 1~8번 구조화 양식이라면 7. 강사료 항목도 실시간 동기화
       if ((field === "fee" || field === "isPaid" || field === "paidDate") && next.isLecture && !next.isTravelItem) {
         const feeVal = Number(next.fee) || 0;
         const existingStructured = parseStructuredLectureSections(next.rawDescription || "");
@@ -1653,8 +1653,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           ? structured.notes
           : (parsed?.notes || formData.notes || "");
 
-        // 강의 종료 전에는 세부 내용의 '8. 강사료'(structured.fee)가 formData.fee와 실시간 동기화되며,
-        // 저장 시에도 formData.fee(또는 8. 강사료)가 수납관리 통계에 정확히 반영되도록 보장
+        // 강의 종료 전에는 세부 내용의 '7. 강사료'(structured.fee)가 formData.fee와 실시간 동기화되며,
+        // 저장 시에도 formData.fee(또는 7. 강사료)가 수납관리 통계에 정확히 반영되도록 보장
         const resolvedFee =
           typeof formData.fee === "number" && formData.fee > 0
             ? formData.fee
@@ -2354,9 +2354,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             </div>
           )}
 
-          {/* 항목 칸막이를 없애고 1~7번 번호와 줄바꿈 텍스트로 구글 캘린더와 동일하게 기록하는 통합 영역 */}
+          {/* 항목 칸막이를 없애고 1~8번 번호와 줄바꿈 텍스트로 구글 캘린더와 동일하게 기록하는 통합 영역 */}
           <div className="space-y-2.5">
-            {/* 단일 통합 텍스트창 (1. 기관명 ~ 8. 강사료 번호와 줄바꿈 형식, 내용이 없어도 번호 유지) */}
+            {/* 단일 통합 텍스트창 (1. 기관명 ~ 8. 참고사항 번호와 줄바꿈 형식, 내용이 없어도 번호 유지) */}
             <div>
               <div className="flex items-center mb-1">
                 <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs">
@@ -2411,7 +2411,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 }}
                 placeholder={
                   formData.isLecture
-                    ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 참고사항\n\n\n8. 강사료\n"
+                    ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 강사료\n\n\n8. 참고사항\n"
                     : "세부 내용을 입력하세요 (엔터키로 줄바꿈 가능)"
                 }
                 className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white touch-pan-y min-h-[88px] max-h-[280px] sm:max-h-[360px] transition-[height] duration-75"
