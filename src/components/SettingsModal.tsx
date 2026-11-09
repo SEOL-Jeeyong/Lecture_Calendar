@@ -583,7 +583,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }}
                   readOnly={isTodayOnly}
                   tabIndex={isTodayOnly ? -1 : 0}
-                  placeholder="예: ***REDACTED_ORIGIN_ADDRESS***"
+                  placeholder="예: 경기도 화성시 동탄구 동탄대로 706"
                   className={`w-full min-w-0 px-3 py-2 border rounded-xl text-xs sm:text-sm transition-all ${
                     !isTodayOnly
                       ? "border-slate-300 bg-white text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"

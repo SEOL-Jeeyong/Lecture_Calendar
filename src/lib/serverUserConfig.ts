@@ -378,14 +378,32 @@ export async function getUserProfileByEmail(
   const restoredFirstLogin = verifiedCookie?.firstLoginAt || nowIso;
   const restoredOnboarded = Boolean(verifiedCookie?.onboarded);
 
+  // 개발자 소유 계정(mr7035@gmail.com)인 경우 서버리스 Cold Start 시에도 마스터 설정(API 키 및 출발지)을 동일 프로필 구조로 자동 복원
+  const isOwnerEmail = email === "mr7035@gmail.com";
+  let initialOrigin = "";
+  let initialTmapKey = "";
+  let initialGeminiKey = "";
+  let initialRules = DEFAULT_ARRIVAL_BUFFER_RULES;
+
+  if (isOwnerEmail) {
+    const masterCfg = await getServerUserConfig();
+    const masterKeys = await getMasterApiKeys();
+    initialOrigin = masterCfg.originAddress || (process.env.MASTER_ORIGIN_ADDRESS || "").trim();
+    initialTmapKey = masterKeys.tmapApiKey;
+    initialGeminiKey = masterKeys.geminiApiKey;
+    if (Array.isArray(masterCfg.arrivalBufferRules) && masterCfg.arrivalBufferRules.length > 0) {
+      initialRules = masterCfg.arrivalBufferRules;
+    }
+  }
+
   const newProfile: UserProfileRecord = {
     email,
     firstLoginAt: restoredFirstLogin,
-    hasCompletedOnboarding: restoredOnboarded,
-    originAddress: "",
-    tmapApiKey: "",
-    geminiApiKey: "",
-    arrivalBufferRules: DEFAULT_ARRIVAL_BUFFER_RULES,
+    hasCompletedOnboarding: isOwnerEmail ? true : restoredOnboarded,
+    originAddress: initialOrigin,
+    tmapApiKey: initialTmapKey,
+    geminiApiKey: initialGeminiKey,
+    arrivalBufferRules: initialRules,
     tempOriginAddress: "",
     tempOriginDate: "",
     updatedAt: nowIso,
@@ -394,7 +412,7 @@ export async function getUserProfileByEmail(
   allProfiles[email] = newProfile;
   await saveAllUserProfiles(allProfiles);
 
-  return { profile: newProfile, isNewUser: !verifiedCookie };
+  return { profile: newProfile, isNewUser: isOwnerEmail ? false : !verifiedCookie };
 }
 
 /**
