@@ -33,19 +33,27 @@ export const GOOGLE_CALENDAR_12_PALETTE = [
   { id: "8", bg: "#b1b1b1", text: "#ffffff", name: "흑연 (회색)" },
 ];
 
+export const MASTER_EMAIL = "mr7035@gmail.com";
+
 export const COLOR_LABELS_STORAGE_KEY = "google_calendar_color_labels";
 export const USER_COLOR_LABELS_STORAGE_KEY = "google_calendar_color_labels_user_v2";
 
-// 사용자가 지정한 색상 팔레트 기본 라벨 (사용자가 직접 수정하기 전까지 영구 유지)
-export const DEFAULT_COLOR_LABELS: Record<string, string> = {
+// 마스터/개발자(mr7035@gmail.com) 전용 기본 색상 라벨 (기존 설정 100% 영구 보존)
+export const MASTER_COLOR_LABELS: Record<string, string> = {
   default: "강의", // 기본 파랑
   "11": "중요",   // 빨강 (토마토)
+  "6": "당근",    // 주황 (귤)
   "5": "가족",    // 노랑 (바나나)
   "10": "레몬",   // 연두 (바질)
   "7": "SW",      // 청록/민트 (공작)
   "9": "학회",    // 진파랑 (블루베리)
   "3": "싫음",    // 보라 (포도)
   "8": "ToDo",    // 회색 (흑연)
+};
+
+// 신규 로그인 계정 및 일반 사용자를 위한 기본 색상 라벨 ('강의'만 기본 표기, 나머지는 모두 빈칸)
+export const DEFAULT_COLOR_LABELS: Record<string, string> = {
+  default: "강의", // 기본 파랑만 '강의'로 표시되고 그 외는 전부 빈칸("")
 };
 
 // 구글 캘린더 기본 색상: 사용자의 캘린더 기본 색상 (#4b8ffe)

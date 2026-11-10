@@ -783,6 +783,11 @@ export default function HomePage() {
       localStorage.removeItem("user_origin_address_temp_date");
       localStorage.removeItem(TMAP_API_KEY_STORAGE_KEY);
       localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+      // 마스터 계정(mr7035@gmail.com)이 아닌 다른 계정으로 전환 시 이전 세션의 전역 색상 라벨 캐시 격리
+      if (currentEmail !== "mr7035@gmail.com") {
+        localStorage.removeItem("google_calendar_color_labels");
+        localStorage.removeItem("google_calendar_color_labels_user_v2");
+      }
     }
     localStorage.setItem("lc_active_user_email", currentEmail);
 

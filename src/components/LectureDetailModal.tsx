@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { useSession } from "next-auth/react";
 import { LectureItem } from "@/types/lecture";
 import { formatCurrency, formatDateTimeRange, getEventDateRange, addDaysToDateStr } from "@/lib/utils";
 import {
@@ -44,6 +45,8 @@ import {
   COLOR_LABELS_STORAGE_KEY,
   USER_COLOR_LABELS_STORAGE_KEY,
   DEFAULT_COLOR_LABELS,
+  MASTER_EMAIL,
+  MASTER_COLOR_LABELS,
 } from "@/lib/googleColors";
 import {
   X,
@@ -112,6 +115,9 @@ interface LectureDetailModalProps {
 
 // 구글 캘린더 12가지 공식 색상 팔레트
 const COLOR_PALETTE = GOOGLE_CALENDAR_12_PALETTE;
+
+// PC 버전 모달 창 사용자 정의 높이 저장 키
+const LECTURE_MODAL_HEIGHT_STORAGE_KEY = "lecture_modal_pc_height";
 
 /**
  * T맵 경로 요약 텍스트 정돈 헬퍼
@@ -222,6 +228,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   tmapApiKey = "",
   onOpenSettings,
 }) => {
+  const { data: session } = useSession();
+  const currentEmail = (session?.user?.email || "").toLowerCase().trim();
+  const isMaster = currentEmail === MASTER_EMAIL;
+
   const [formData, setFormData] = useState<LectureItem | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -234,8 +244,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const [tmapError, setTmapError] = useState<string>("");
   const [tmapNeedsKey, setTmapNeedsKey] = useState<boolean>(false);
   const [tmapSuccessNotice, setTmapSuccessNotice] = useState<string>("");
-  // 12가지 색상 팔레트별 사용자 지정 텍스트 라벨 (사용자가 수정하기 전까지 서버 파일 + 브라우저 2중 영구 보존)
-  const [colorLabels, setColorLabels] = useState<Record<string, string>>(DEFAULT_COLOR_LABELS);
+  // 12가지 색상 팔레트별 사용자 지정 텍스트 라벨 (마스터는 기존 설정 영구 보존, 신규 계정은 '강의' 외 모두 빈칸)
+  const [colorLabels, setColorLabels] = useState<Record<string, string>>(
+    isMaster ? MASTER_COLOR_LABELS : DEFAULT_COLOR_LABELS
+  );
   // 이동시간 구간별 도착 여유시간 설정 모달 상태
   const [isBufferModalOpen, setIsBufferModalOpen] = useState(false);
   const [bufferRules, setBufferRules] = useState<ArrivalBufferRule[]>(DEFAULT_ARRIVAL_BUFFER_RULES);
@@ -248,6 +260,129 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const [isMobileDevice, setIsMobileDevice] = useState<boolean>(false);
   // 세부 내용 편집 모드 여부 (스마트폰에서는 보기 모드 기본, PC에서는 항상 편집 모드 유지)
   const [isEditingDescription, setIsEditingDescription] = useState<boolean>(false);
+
+  // PC 버전 모달 창 사용자 정의 높이 상태 (localStorage 연동)
+  const [customModalHeight, setCustomModalHeight] = useState<number | null>(null);
+  const [isResizing, setIsResizing] = useState<boolean>(false);
+  const modalContainerRef = useRef<HTMLDivElement | null>(null);
+  const isResizingRef = useRef<boolean>(false);
+  const currentHeightRef = useRef<number | null>(null);
+
+  // 저장된 사용자 모달 높이 불러오기
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem(LECTURE_MODAL_HEIGHT_STORAGE_KEY);
+        if (saved) {
+          const parsed = parseInt(saved, 10);
+          if (!isNaN(parsed) && parsed >= 400) {
+            const maxAllowed = Math.max(450, window.innerHeight - 48);
+            const clamped = Math.min(parsed, maxAllowed);
+            setCustomModalHeight(clamped);
+            currentHeightRef.current = clamped;
+          }
+        }
+      } catch (err) {
+        console.error("모달 높이 불러오기 오류:", err);
+      }
+    }
+  }, []);
+
+  // 브라우저 윈도우 리사이즈 시 현재 모달 높이가 화면을 벗어나지 않도록 보정
+  useEffect(() => {
+    const handleWindowResize = () => {
+      if (typeof window === "undefined") return;
+      const maxAllowed = Math.max(450, window.innerHeight - 48);
+      setCustomModalHeight((prev) => {
+        if (prev && prev > maxAllowed) {
+          currentHeightRef.current = maxAllowed;
+          return maxAllowed;
+        }
+        return prev;
+      });
+    };
+    window.addEventListener("resize", handleWindowResize);
+    return () => window.removeEventListener("resize", handleWindowResize);
+  }, []);
+
+  // PC버전 모달 창 높이 조절 마우스 드래그 핸들러
+  const handleResizeMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (!modalContainerRef.current) return;
+    const startY = e.clientY;
+    const startRect = modalContainerRef.current.getBoundingClientRect();
+    const startHeight = startRect.height;
+
+    isResizingRef.current = true;
+    setIsResizing(true);
+
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "ns-resize";
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      if (!isResizingRef.current) return;
+      moveEvent.preventDefault();
+      const deltaY = moveEvent.clientY - startY;
+      const minHeight = 450;
+      const maxHeight = Math.max(minHeight, window.innerHeight - 48);
+      const nextHeight = Math.round(Math.min(Math.max(startHeight + deltaY, minHeight), maxHeight));
+
+      setCustomModalHeight(nextHeight);
+      currentHeightRef.current = nextHeight;
+    };
+
+    const onMouseUp = () => {
+      if (!isResizingRef.current) return;
+      isResizingRef.current = false;
+      setIsResizing(false);
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+
+      // 조절된 길이를 localStorage에 저장하여 다음번에도 기본값으로 유지
+      if (currentHeightRef.current) {
+        try {
+          localStorage.setItem(
+            LECTURE_MODAL_HEIGHT_STORAGE_KEY,
+            String(currentHeightRef.current)
+          );
+        } catch (err) {
+          console.error("모달 높이 저장 오류:", err);
+        }
+      }
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+  };
+
+  // 우측 하단 손잡이 더블클릭 시 기본 크기로 복원 (초기화)
+  const handleResetModalHeight = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCustomModalHeight(null);
+    currentHeightRef.current = null;
+    try {
+      localStorage.removeItem(LECTURE_MODAL_HEIGHT_STORAGE_KEY);
+    } catch (err) {
+      console.error("모달 높이 초기화 오류:", err);
+    }
+  };
+
+  // 세부 내용(메모) 영역 동적 최대 높이 계산 (PC에서 모달 길이를 늘리면 세부 내용도 시원하게 함께 확장)
+  const dynamicNotesMaxHeight = React.useMemo(() => {
+    if (isMobileDevice) return 280;
+    if (customModalHeight) {
+      // 기본 모달 높이(약 650px) 대비 확장된 길이만큼 세부 내용 영역의 최대 높이도 비례하여 확장
+      const extra = Math.max(0, customModalHeight - 650);
+      return Math.max(360, 360 + extra);
+    }
+    return 360;
+  }, [isMobileDevice, customModalHeight]);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -296,14 +431,14 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   // 세부내용 텍스트 유무 및 엔터(줄바꿈)에 따른 스마트 높이 자동 조절
   // - 텍스트가 없으면 3~4칸 높이(약 88px)로 축소하여 하단 버튼이 바로 보이도록 함
-  // - 텍스트 입력 및 엔터 줄바꿈 시 내용에 맞춰 최대 12~14줄(모바일 280px, PC 360px)까지 자동 확장
+  // - 텍스트 입력 및 엔터 줄바꿈 시 내용에 맞춰 자동 확장 (PC에서 모달 길이를 늘리면 그에 맞춰 dynamicNotesMaxHeight까지 확장)
   const adjustTextareaHeight = () => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
     const rawVal = el.value || "";
     const minHeight = 88; // 3~4칸 기본 높이
-    const maxHeight = typeof window !== "undefined" && window.innerWidth >= 640 ? 360 : 280;
+    const maxHeight = dynamicNotesMaxHeight;
 
     if (!rawVal.trim()) {
       el.style.height = `${minHeight}px`;
@@ -321,7 +456,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       const t = setTimeout(adjustTextareaHeight, 0);
       return () => clearTimeout(t);
     }
-  }, [isOpen, formData?.rawDescription, formData?.isLecture]);
+  }, [isOpen, formData?.rawDescription, formData?.isLecture, dynamicNotesMaxHeight]);
 
   // 신규 일정 생성(또는 제목이 비어 있는 일정)으로 팝업창이 열릴 때 '일정 제목' 입력란으로 자동 포커스 이동
   useEffect(() => {
@@ -397,6 +532,19 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
+    // 마스터 계정(mr7035@gmail.com)은 기존 전체 팔레트 라벨 유지, 신규/일반 사용자는 '강의'만 기본값 유지
+    const baseDefault = isMaster ? MASTER_COLOR_LABELS : DEFAULT_COLOR_LABELS;
+    const activeStorageKey = isMaster
+      ? COLOR_LABELS_STORAGE_KEY
+      : currentEmail
+      ? `${COLOR_LABELS_STORAGE_KEY}_${currentEmail}`
+      : null;
+    const activeUserKey = isMaster
+      ? USER_COLOR_LABELS_STORAGE_KEY
+      : currentEmail
+      ? `${USER_COLOR_LABELS_STORAGE_KEY}_${currentEmail}`
+      : null;
+
     // 로컬 저장소의 사용자 직접 수정 내역을 읽어들이는 헬퍼 (사용자의 직접 수정이 최종 권한)
     const getLocalUserLabels = (): {
       legacyNonEmpty: Record<string, string>;
@@ -407,33 +555,37 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       if (typeof window === "undefined") {
         return { legacyNonEmpty, userOverrides };
       }
-      try {
-        const savedLegacy = localStorage.getItem(COLOR_LABELS_STORAGE_KEY);
-        if (savedLegacy) {
-          const parsedLegacy = JSON.parse(savedLegacy);
-          if (parsedLegacy && typeof parsedLegacy === "object") {
-            for (const [k, v] of Object.entries(parsedLegacy)) {
-              // 과거 서버 동기화 버그로 빈 문자열("")이 덮어씌워진 항목은 제외하고, 실제 입력된 텍스트만 보존
-              if (typeof v === "string" && v.trim() !== "") {
-                legacyNonEmpty[k] = v;
+
+      if (activeStorageKey) {
+        try {
+          const savedLegacy = localStorage.getItem(activeStorageKey);
+          if (savedLegacy) {
+            const parsedLegacy = JSON.parse(savedLegacy);
+            if (parsedLegacy && typeof parsedLegacy === "object") {
+              for (const [k, v] of Object.entries(parsedLegacy)) {
+                if (typeof v === "string" && v.trim() !== "") {
+                  legacyNonEmpty[k] = v;
+                }
               }
             }
           }
+        } catch (e) {
+          console.warn("색상 라벨 로컬 저장소 불러오기 실패:", e);
         }
-      } catch (e) {
-        console.warn("색상 라벨 로컬 저장소 불러오기 실패:", e);
       }
 
-      try {
-        const savedUser = localStorage.getItem(USER_COLOR_LABELS_STORAGE_KEY);
-        if (savedUser) {
-          const parsedUser = JSON.parse(savedUser);
-          if (parsedUser && typeof parsedUser === "object") {
-            userOverrides = parsedUser;
+      if (activeUserKey) {
+        try {
+          const savedUser = localStorage.getItem(activeUserKey);
+          if (savedUser) {
+            const parsedUser = JSON.parse(savedUser);
+            if (parsedUser && typeof parsedUser === "object") {
+              userOverrides = parsedUser;
+            }
           }
+        } catch (e) {
+          console.warn("사용자 지정 색상 라벨 불러오기 실패:", e);
         }
-      } catch (e) {
-        console.warn("사용자 지정 색상 라벨 불러오기 실패:", e);
       }
 
       return { legacyNonEmpty, userOverrides };
@@ -442,17 +594,21 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     // 1. 브라우저 localStorage에서 먼저 읽어 즉각 반영 (사용자 직접 수정본 최우선)
     const { legacyNonEmpty, userOverrides } = getLocalUserLabels();
     const initialMerged: Record<string, string> = {
-      ...DEFAULT_COLOR_LABELS,
+      ...baseDefault,
       ...legacyNonEmpty,
       ...userOverrides,
     };
     setColorLabels(initialMerged);
-    if (typeof window !== "undefined") {
-      localStorage.setItem(COLOR_LABELS_STORAGE_KEY, JSON.stringify(initialMerged));
+    if (typeof window !== "undefined" && activeStorageKey) {
+      localStorage.setItem(activeStorageKey, JSON.stringify(initialMerged));
     }
 
-    // 2. 서버 영구 설정 파일(data/color_labels.json)과 동기화하되, 사용자의 직접 수정값(userOverrides / legacyNonEmpty)을 최우선으로 유지
-    fetch("/api/settings/color-labels", { cache: "no-store" })
+    // 2. 서버 설정 파일과 동기화하되, 사용자의 직접 수정값(userOverrides / legacyNonEmpty)을 최우선으로 유지
+    const fetchUrl = currentEmail
+      ? `/api/settings/color-labels?email=${encodeURIComponent(currentEmail)}`
+      : "/api/settings/color-labels";
+
+    fetch(fetchUrl, { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (data.success && data.labels) {
@@ -473,44 +629,58 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             }
             // 우선순위: 기본값 < 서버 저장값 < 로컬 기존 비어있지 않은 값 < 사용자 직접 수정값(최종 권한)
             const merged: Record<string, string> = {
-              ...DEFAULT_COLOR_LABELS,
+              ...baseDefault,
               ...serverNonEmpty,
               ...prevNonEmpty,
               ...latestLegacy,
               ...latestUser,
             };
-            if (typeof window !== "undefined") {
-              localStorage.setItem(COLOR_LABELS_STORAGE_KEY, JSON.stringify(merged));
+            if (typeof window !== "undefined" && activeStorageKey) {
+              localStorage.setItem(activeStorageKey, JSON.stringify(merged));
             }
             return merged;
           });
         }
       })
       .catch((err) => console.warn("서버 색상 라벨 동기화 오류:", err));
-  }, [isOpen]);
+  }, [isOpen, currentEmail, isMaster]);
 
   const handleColorLabelChange = (colorId: string, labelText: string) => {
     const key = colorId || "default";
     setColorLabels((prev) => {
       const next = { ...prev, [key]: labelText };
+      const activeStorageKey = isMaster
+        ? COLOR_LABELS_STORAGE_KEY
+        : currentEmail
+        ? `${COLOR_LABELS_STORAGE_KEY}_${currentEmail}`
+        : null;
+      const activeUserKey = isMaster
+        ? USER_COLOR_LABELS_STORAGE_KEY
+        : currentEmail
+        ? `${USER_COLOR_LABELS_STORAGE_KEY}_${currentEmail}`
+        : null;
+
       if (typeof window !== "undefined") {
         try {
-          // 사용자가 직접 수정한 내역을 전용 키에 기록하여 어떤 경우에도 서버 기본값이 덮어쓰지 못하도록 보장
-          const rawOverrides = localStorage.getItem(USER_COLOR_LABELS_STORAGE_KEY);
-          const currentOverrides = rawOverrides ? JSON.parse(rawOverrides) : {};
-          const nextOverrides = { ...currentOverrides, [key]: labelText };
-          localStorage.setItem(USER_COLOR_LABELS_STORAGE_KEY, JSON.stringify(nextOverrides));
-          localStorage.setItem(COLOR_LABELS_STORAGE_KEY, JSON.stringify(next));
+          if (activeUserKey) {
+            const rawOverrides = localStorage.getItem(activeUserKey);
+            const currentOverrides = rawOverrides ? JSON.parse(rawOverrides) : {};
+            const nextOverrides = { ...currentOverrides, [key]: labelText };
+            localStorage.setItem(activeUserKey, JSON.stringify(nextOverrides));
+          }
+          if (activeStorageKey) {
+            localStorage.setItem(activeStorageKey, JSON.stringify(next));
+          }
         } catch (e) {
           console.warn("로컬 색상 라벨 저장 오류:", e);
         }
       }
-      // 사용자가 수정한 내용을 서버 영구 설정 파일(data/color_labels.json)에 비동기 저장
+      // 사용자가 수정한 내용을 서버에 비동기 저장
       fetch("/api/settings/color-labels", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ labels: next }),
+        body: JSON.stringify({ labels: next, email: currentEmail }),
       }).catch((err) => console.error("서버 색상 라벨 영구 저장 실패:", err));
       return next;
     });
@@ -1862,8 +2032,16 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       className="fixed inset-0 z-[60] flex items-center sm:items-start justify-center p-2 sm:p-3 sm:pt-8 bg-black/25 overflow-hidden overscroll-contain cursor-pointer"
     >
       <div
+        ref={modalContainerRef}
         {...contentProps}
-        className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden sm:mb-6 max-h-[90dvh] sm:max-h-[92vh] flex flex-col cursor-default"
+        style={
+          !isMobileDevice && customModalHeight
+            ? { height: `${customModalHeight}px`, maxHeight: "calc(100vh - 48px)" }
+            : undefined
+        }
+        className={`relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden sm:mb-6 flex flex-col cursor-default ${
+          !isMobileDevice && customModalHeight ? "" : "max-h-[90dvh] sm:max-h-[92vh]"
+        } ${isResizing ? "select-none transition-none" : ""}`}
       >
         {/* 폼 본문 - 상단 중복 헤더를 제거하고 본문부터 바로 배치 */}
         <form
@@ -2188,17 +2366,17 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   </div>
                 </div>
 
-                {/* 💻 PC (sm 이상): 공간이 충분하므로 기존처럼 깔끔한 1줄 레이아웃 유지 */}
-                <div className="hidden sm:flex items-center justify-between gap-2 flex-nowrap min-w-0">
-                  {/* 좌측: 🚗 출발지 → 목적지 | HH:mm 출발 (N분 소요) [🔄] */}
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+                {/* 💻 PC (sm 이상): 2줄 레이아웃 (1행: 출발지 → 목적지, 2행: 출발시각/소요시간/알람/새로고침 및 길안내/설정 모두 가운데 정렬) */}
+                <div className="hidden sm:flex flex-col space-y-1.5 min-w-0">
+                  {/* 1행: 🚗 출발지 → 목적지 (가운데 정렬) */}
+                  <div className="flex items-center justify-center gap-1.5 min-w-0 text-center">
                     <div className="p-1 bg-slate-800 text-white rounded-md flex items-center justify-center shrink-0">
                       <Car className="w-3 h-3 text-blue-300" />
                     </div>
 
                     {/* 출발지 → 목적지 */}
                     <span
-                      className="text-xs font-bold text-slate-700 truncate min-w-0 shrink"
+                      className="text-xs sm:text-[13px] font-bold text-slate-800 truncate min-w-0"
                       title={
                         tmapError
                           ? `⚠️ ${tmapError}`
@@ -2207,10 +2385,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     >
                       {originShort} → {destShort}
                     </span>
+                  </div>
 
-                    <span className="text-slate-300 text-xs shrink-0 select-none">|</span>
-
-                    {/* 출발 시각 및 소요시간 */}
+                  {/* 2행: 출발 시각 및 작업 버튼 (가운데 정렬) */}
+                  <div className="flex items-center justify-center gap-1.5 flex-nowrap min-w-0 pt-0.5">
                     <span className="text-[13px] font-black text-rose-600 whitespace-nowrap shrink-0">
                       {departureTimeString} 출발
                     </span>
@@ -2250,10 +2428,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     >
                       <RefreshCw className={`w-3 h-3 ${isCalculatingTmap ? "animate-spin" : ""}`} />
                     </button>
-                  </div>
 
-                  {/* 우측: [티맵 길안내] [⚙️] */}
-                  <div className="flex items-center gap-1 shrink-0">
                     {tmapNeedsKey && onOpenSettings ? (
                       <button
                         type="button"
@@ -2541,6 +2716,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               {/* 스마트폰 환경이면서 보기 모드일 때만 전화번호 활성화 뷰 제공, PC에서는 항상 기본 textarea 제공 */}
               {isMobileDevice && !isEditingDescription ? (
                 <div
+                  style={{ maxHeight: `${dynamicNotesMaxHeight}px` }}
                   className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] leading-relaxed font-normal text-slate-800 bg-white min-h-[88px] max-h-[280px] sm:max-h-[360px] overflow-y-auto whitespace-pre-wrap select-text touch-pan-y shadow-2xs"
                 >
                   {formData.rawDescription && formData.rawDescription.trim() ? (
@@ -2567,6 +2743,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   ref={textareaRef}
                   rows={3}
                   value={formData.rawDescription ?? ""}
+                  style={{ maxHeight: `${dynamicNotesMaxHeight}px` }}
                   onChange={(e) => {
                     handleChange("rawDescription", e.target.value);
                     adjustTextareaHeight();
@@ -2620,7 +2797,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           </div>
 
           {/* 하단 버튼 영역: 스크롤 시에도 바닥에 예쁘게 떠있는 스티키 바 */}
-          <div className="sticky bottom-0 z-10 flex items-center justify-between pt-3 pb-1 -mx-4 sm:-mx-5 px-4 sm:px-5 bg-white/95 backdrop-blur-xs border-t border-slate-200 mt-2 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.03)]">
+          <div className="sticky bottom-0 z-10 flex items-center justify-between pt-3 pb-1 -mx-4 sm:-mx-5 px-4 sm:px-5 sm:pr-8 bg-white/95 backdrop-blur-xs border-t border-slate-200 mt-2 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.03)]">
             {/* 왼쪽: 일정 삭제 버튼 */}
             {onDelete ? (
               <button
@@ -2656,6 +2833,37 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
             </div>
           </div>
         </form>
+
+        {/* PC버전 전용 우측 하단 팝업창 세로 길이(높이) 조절 손잡이 */}
+        {!isMobileDevice && (
+          <div
+            onMouseDown={handleResizeMouseDown}
+            onDoubleClick={handleResetModalHeight}
+            title="마우스로 드래그하여 팝업창 세로 길이 조절 (더블클릭 시 기본 크기로 복원)"
+            className="absolute bottom-1 right-1 w-6 h-6 z-20 cursor-ns-resize flex items-end justify-end p-0.5 select-none text-slate-400 hover:text-blue-600 active:text-blue-700 transition-colors group cursor-se-resize"
+          >
+            {/* 우측 하단 코너 대각선 3줄 그립 아이콘 */}
+            <svg
+              className="w-3.5 h-3.5 drop-shadow-xs"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            >
+              <line x1="14" y1="6" x2="6" y2="14" />
+              <line x1="14" y1="9.5" x2="9.5" y2="14" />
+              <line x1="14" y1="13" x2="13" y2="14" />
+            </svg>
+          </div>
+        )}
+
+        {/* 리사이즈 드래그 중 실시간 높이 안내 툴팁 */}
+        {isResizing && customModalHeight && (
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 bg-slate-900/85 backdrop-blur-xs text-white text-xs font-semibold rounded-full shadow-lg pointer-events-none animate-in fade-in duration-100">
+            팝업창 높이: {customModalHeight}px
+          </div>
+        )}
       </div>
 
       {/* 이동시간별 도착 여유시간 설정 모달 */}

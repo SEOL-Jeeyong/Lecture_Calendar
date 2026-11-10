@@ -38,9 +38,14 @@ const nextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
-  webpack: (config, { isServer }) => {
-    // 윈도우 환경 파일 잠금 충돌(PackFileCacheStrategy 0.pack.gz ENOENT) 원천 방지
-    config.cache = false;
+  webpack: (config, { isServer, dev }) => {
+    // 개발 모드(dev): 윈도우 환경 파일 잠금(PackFileCacheStrategy ENOENT) 및 청크/CSS 404 방지를 위해 메모리 캐시 사용
+    // 프로덕션 빌드: 배포 시 이전 캐시 충돌 방지를 위해 캐시 비활성화
+    if (dev) {
+      config.cache = { type: "memory" };
+    } else {
+      config.cache = false;
+    }
 
     if (isServer) {
       config.plugins.push(new SyncServerChunksPlugin());
