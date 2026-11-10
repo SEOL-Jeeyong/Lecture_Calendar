@@ -12,6 +12,7 @@ import {
   useModalEscape,
 } from "@/lib/useModalEscape";
 import { useBackdropClose } from "@/lib/useBackdropClose";
+import { checkIsMobileDevice } from "@/lib/utils";
 
 export type SettingsAlertMode = "onboarding" | "expired" | null;
 
@@ -67,15 +68,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isValidatingTempAddress, setIsValidatingTempAddress] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
-  const [isMobileDevice, setIsMobileDevice] = useState(false);
+  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() => checkIsMobileDevice());
 
   // 모바일/스마트폰 디바이스 감지 (GPS가 탑재된 모바일 기기에서만 '현재위치로 등록' 제공)
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const userAgent = navigator.userAgent || navigator.vendor || (window as any).opera || "";
-      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(userAgent);
-      setIsMobileDevice(isMobile);
-    }
+    const handleDeviceChange = () => {
+      setIsMobileDevice(checkIsMobileDevice());
+    };
+    handleDeviceChange();
+    window.addEventListener("resize", handleDeviceChange);
+    return () => window.removeEventListener("resize", handleDeviceChange);
   }, []);
   const [tmapKey, setTmapKey] = useState(tmapApiKey);
   const [showTmapKey, setShowTmapKey] = useState(false);
