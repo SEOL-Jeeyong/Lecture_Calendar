@@ -14,6 +14,7 @@ import { BatchImportModal } from "@/components/BatchImportModal";
 import { AiPromptModal } from "@/components/AiPromptModal";
 import { ImageParserDropzone, ImageParserDropzoneHandle, ParseImageMeta } from "@/components/ImageParserDropzone";
 import { SettingsModal, SettingsAlertMode, TrialStatusInfo } from "@/components/SettingsModal";
+import { SyncImportModal, SyncImportData } from "@/components/SyncImportModal";
 import { RecalculatePromptModal } from "@/components/RecalculatePromptModal";
 import { WeeklyCalendarView } from "@/components/WeeklyCalendarView";
 import { MonthlyCalendarView } from "@/components/MonthlyCalendarView";
@@ -77,6 +78,23 @@ import {
 } from "@/lib/traffic";
 import { addWeeks, subWeeks, addMonths, subMonths, isSameMonth } from "date-fns";
 import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp, PenLine, FileUp, Car } from "lucide-react";
+
+/**
+ * QR 코드 스캔을 통한 기기 간 설정 데이터 Base64 URL-safe 디코딩 헬퍼
+ */
+function decodeSyncPayload(rawEncoded: string): any {
+  let base64 = rawEncoded.replace(/-/g, "+").replace(/_/g, "/");
+  while (base64.length % 4) {
+    base64 += "=";
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const jsonStr = new TextDecoder().decode(bytes);
+  return JSON.parse(jsonStr);
+}
 
 export default function HomePage() {
   const { data: session, status } = useSession();
@@ -448,6 +466,94 @@ export default function HomePage() {
   const originAddressRef = useRef<string>(originAddress);
   const [tmapApiKey, setTmapApiKey] = useState<string>("");
   const [geminiApiKey, setGeminiApiKey] = useState<string>("");
+
+  // QR 코드를 통한 기기 간 설정 동기화 상태
+  const [syncImportData, setSyncImportData] = useState<SyncImportData | null>(null);
+  const [isSyncImportModalOpen, setIsSyncImportModalOpen] = useState(false);
+
+  // URL 해시(#sync_config=...)를 통한 기기 간 QR 동기화 감지
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const checkHash = () => {
+      try {
+        const hash = window.location.hash;
+        if (hash && hash.includes("sync_config=")) {
+          const raw = hash.split("sync_config=")[1]?.split("&")[0];
+          if (raw) {
+            const data = decodeSyncPayload(raw);
+            if (data && (data.originAddress || data.tmapApiKey || data.geminiApiKey)) {
+              setSyncImportData({
+                originAddress: data.originAddress || "",
+                tmapApiKey: data.tmapApiKey || "",
+                geminiApiKey: data.geminiApiKey || "",
+                arrivalBufferRules: data.arrivalBufferRules,
+              });
+              setIsSyncImportModalOpen(true);
+            }
+          }
+        }
+      } catch (err) {
+        console.error("QR 동기화 데이터 파싱 실패:", err);
+      }
+    };
+
+    checkHash();
+    window.addEventListener("hashchange", checkHash);
+    return () => window.removeEventListener("hashchange", checkHash);
+  }, []);
+
+  // QR 동기화 데이터 이 기기에 적용
+  const handleApplySyncData = (data: SyncImportData) => {
+    if (data.originAddress) {
+      setOriginAddress(data.originAddress);
+      localStorage.setItem("user_origin_address", data.originAddress);
+      localStorage.setItem("user_origin_address_base", data.originAddress);
+    }
+    if (data.tmapApiKey) {
+      setTmapApiKey(data.tmapApiKey);
+      localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, data.tmapApiKey);
+    }
+    if (data.geminiApiKey) {
+      const cleanGemini = normalizeGeminiApiKey(data.geminiApiKey);
+      setGeminiApiKey(cleanGemini);
+      localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, cleanGemini);
+    }
+    if (Array.isArray(data.arrivalBufferRules) && data.arrivalBufferRules.length > 0) {
+      localStorage.setItem("user_arrival_buffer_rules", JSON.stringify(data.arrivalBufferRules));
+    }
+
+    try {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch {}
+
+    fetch("/api/settings/user-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        originAddress: data.originAddress,
+        tmapApiKey: data.tmapApiKey,
+        geminiApiKey: data.geminiApiKey,
+        arrivalBufferRules: data.arrivalBufferRules,
+      }),
+    }).catch(() => {});
+
+    setIsSyncImportModalOpen(false);
+    setSyncImportData(null);
+
+    if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
+    setUndoToast("📱 PC의 기본정보와 API 키가 이 기기에 저장되었습니다!");
+    undoToastTimerRef.current = setTimeout(() => {
+      setUndoToast("");
+    }, 3500);
+  };
+
+  const handleCloseSyncImportModal = () => {
+    try {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch {}
+    setIsSyncImportModalOpen(false);
+    setSyncImportData(null);
+  };
 
   useEffect(() => {
     originAddressRef.current = originAddress;
@@ -4176,6 +4282,14 @@ export default function HomePage() {
         alertMode={settingsAlertMode}
         trialStatus={trialStatus}
         onSaveOriginAddress={handleSaveOriginAddress}
+      />
+
+      {/* 📱 QR 코드 스캔을 통한 기기 간 설정 동기화 적용 모달 */}
+      <SyncImportModal
+        isOpen={isSyncImportModalOpen}
+        onClose={handleCloseSyncImportModal}
+        data={syncImportData}
+        onApply={handleApplySyncData}
       />
 
       {/* 🚗 기본 주소 변경 시 강의 출발시간 재계산 선택 모달 */}

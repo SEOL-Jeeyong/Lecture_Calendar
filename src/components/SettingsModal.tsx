@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock } from "lucide-react";
+import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock, QrCode, Smartphone } from "lucide-react";
+import { QrSyncModal } from "@/components/QrSyncModal";
 import {
   normalizeGeminiApiKey,
   isValidGeminiApiKey,
@@ -81,6 +82,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [geminiKey, setGeminiKey] = useState(geminiApiKey);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [explicitDeleteGemini, setExplicitDeleteGemini] = useState(false);
+  const [isQrSyncOpen, setIsQrSyncOpen] = useState(false);
   const [btnNotice, setBtnNotice] = useState<{
     text: string;
     type: "info" | "success" | "error";
@@ -480,41 +482,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {/* 📂 상단 안내 영역 (경계선 및 배경색 없는 오픈형 배치) */}
+          {/* 📂 상단 안내 영역: 기기 보관 원칙 및 스마트폰 QR 전송 */}
           <div className="flex flex-col gap-2 pt-0.5 pb-1 text-center">
             <div className="leading-snug">
               <p className="text-sm font-bold text-slate-800 tracking-tight">
-                입력하신 기본정보는 Vercel 서버에 안전하게 저장됩니다.
+                기본정보 및 API 키는 브라우저(기기)에만 안전하게 보관됩니다.
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                브라우저 쿠키나 캐시가 삭제되어도 언제든 복원할 수 있습니다.
+                스마트폰이나 다른 기기에서 사용하시려면 QR 코드로 간편하게 전송할 수 있습니다.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleLoadFromJsonFile}
-              className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm shadow-blue-500/20 active:scale-[0.99] transition-all cursor-pointer overflow-hidden"
-              title="서버에서 기본정보 및 API 키 불러오기"
-            >
-              <span
-                className={`inline-flex items-center justify-center gap-1.5 transition-opacity duration-200 ease-in-out ${
-                  isBtnTextFading ? "opacity-0" : "opacity-100"
-                }`}
+            
+            <div className="flex flex-col sm:flex-row gap-1.5 w-full">
+              <button
+                type="button"
+                onClick={() => setIsQrSyncOpen(true)}
+                className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm shadow-blue-500/20 active:scale-[0.99] transition-all cursor-pointer"
+                title="스마트폰 카메라로 스캔하여 즉시 연동"
               >
-                {btnNotice ? (
-                  <>
-                    {btnNotice.type === "info" && <Info className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
-                    {btnNotice.type === "success" && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
-                    {btnNotice.type === "error" && <AlertCircle className="w-3.5 h-3.5 text-rose-300 shrink-0" />}
-                    <span className={`truncate ${btnNotice.type === "error" ? "text-rose-300" : "text-emerald-300 font-bold"}`}>
-                      {btnNotice.text}
-                    </span>
-                  </>
-                ) : (
-                  <span>서버에 저장된 정보로 채우기</span>
-                )}
-              </span>
-            </button>
+                <QrCode className="w-3.5 h-3.5" />
+                <span>스마트폰으로 키 전송 (QR코드)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLoadFromJsonFile}
+                className="h-9 inline-flex items-center justify-center gap-1 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium active:scale-[0.99] transition-all cursor-pointer"
+                title="서버 임시 캐시에서 기본정보 불러오기"
+              >
+                <span
+                  className={`inline-flex items-center justify-center gap-1 transition-opacity duration-200 ease-in-out ${
+                    isBtnTextFading ? "opacity-0" : "opacity-100"
+                  }`}
+                >
+                  {btnNotice ? (
+                    <>
+                      {btnNotice.type === "info" && <Info className="w-3 h-3 text-blue-500 shrink-0" />}
+                      {btnNotice.type === "success" && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
+                      {btnNotice.type === "error" && <AlertCircle className="w-3 h-3 text-rose-500 shrink-0" />}
+                      <span className={`truncate ${btnNotice.type === "error" ? "text-rose-600 font-bold" : "text-emerald-700 font-bold"}`}>
+                        {btnNotice.text}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <FolderDown className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>서버 임시 백업 확인</span>
+                    </>
+                  )}
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* 📍 출발지 주소 설정 카드 (기본 출발지 vs 임시 출발지 상호 배타적 대칭 구조) */}
@@ -989,6 +1007,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </form>
       </div>
+
+      {/* 📱 스마트폰 QR 코드 동기화 모달 */}
+      <QrSyncModal
+        isOpen={isQrSyncOpen}
+        onClose={() => setIsQrSyncOpen(false)}
+        config={{
+          originAddress: baseAddress,
+          tmapApiKey: tmapKey,
+          geminiApiKey: geminiKey,
+        }}
+      />
     </div>
   );
 };
