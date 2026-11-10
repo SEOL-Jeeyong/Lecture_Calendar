@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import QRCode from "qrcode";
-import { X, Smartphone, Copy, Check, ShieldCheck, AlertCircle } from "lucide-react";
+import { X, Smartphone, Laptop, Copy, Check, ShieldCheck, AlertCircle } from "lucide-react";
 import { useModalEscape } from "@/lib/useModalEscape";
 import { useBackdropClose } from "@/lib/useBackdropClose";
 
@@ -17,6 +17,7 @@ export interface QrSyncConfigPayload {
 interface QrSyncModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isMobileDevice?: boolean;
   config: {
     originAddress: string;
     tmapApiKey: string;
@@ -44,6 +45,7 @@ function encodePayload(payload: QrSyncConfigPayload): string {
 export const QrSyncModal: React.FC<QrSyncModalProps> = ({
   isOpen,
   onClose,
+  isMobileDevice = false,
   config,
 }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
@@ -138,11 +140,15 @@ export const QrSyncModal: React.FC<QrSyncModalProps> = ({
 
         {/* 상단 타이틀 */}
         <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-3 shadow-inner">
-          <Smartphone className="w-6 h-6" />
+          {isMobileDevice ? <Laptop className="w-6 h-6" /> : <Smartphone className="w-6 h-6" />}
         </div>
-        <h3 className="text-lg font-bold text-slate-900">스마트폰에 기본정보 전송</h3>
-        <p className="text-xs text-slate-500 mt-1 max-w-[260px] leading-relaxed">
-          스마트폰 기본 카메라로 아래 QR 코드를 비추면 기본정보와 API 키가 즉시 연동됩니다.
+        <h3 className="text-lg font-bold text-slate-900">
+          {isMobileDevice ? "PC나 다른 기기로 기본정보 전송" : "스마트폰에 기본정보 전송"}
+        </h3>
+        <p className="text-xs text-slate-500 mt-1 max-w-[270px] leading-relaxed">
+          {isMobileDevice
+            ? "다른 기기(PC, 태블릿)의 카메라나 렌즈로 아래 QR 코드를 비추면 설정이 즉시 연동됩니다."
+            : "스마트폰 기본 카메라로 아래 QR 코드를 비추면 기본정보와 API 키가 즉시 연동됩니다."}
         </p>
 
         {/* QR 코드 표시 카드 */}

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock, QrCode, Smartphone } from "lucide-react";
+import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock, QrCode, Smartphone, Laptop } from "lucide-react";
 import { QrSyncModal } from "@/components/QrSyncModal";
 import {
   normalizeGeminiApiKey,
@@ -466,10 +466,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="button"
               onClick={() => setIsQrSyncOpen(true)}
               className="h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
-              title="스마트폰 카메라로 스캔하여 즉시 연동"
+              title={isMobileDevice ? "다른 기기(PC 등)로 설정 전송용 QR코드 생성" : "스마트폰 카메라로 스캔하여 즉시 연동"}
             >
-              <QrCode className="w-3.5 h-3.5 shrink-0" />
-              <span className="whitespace-nowrap">스마트폰으로 기본정보 전송(QR코드)</span>
+              {isMobileDevice ? (
+                <Laptop className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <QrCode className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="whitespace-nowrap">
+                {isMobileDevice ? "PC/다른 기기로 전송(QR코드)" : "스마트폰으로 기본정보 전송(QR코드)"}
+              </span>
             </button>
 
             <button
@@ -525,11 +531,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {/* 📂 상단 안내 영역: 기기 보관 원칙 및 기기 저장 정보로 채우기 */}
+          {/* 📂 상단 안내 영역: 기기별 맞춤 보관 원칙 및 동기화 팁 */}
           <div className="flex flex-col gap-2 pt-0.5 pb-1 text-center">
             <div className="leading-snug">
               <p className="text-sm font-bold text-slate-800 tracking-tight">
-                입력하신 정보는 브라우저(기기)에만 안전하게 보관됩니다.
+                {isMobileDevice
+                  ? "입력하신 정보는 이 스마트폰에만 안전하게 보관됩니다."
+                  : "입력하신 정보는 PC 브라우저에만 안전하게 보관됩니다."}
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isMobileDevice
+                  ? "PC 화면의 QR 코드를 스마트폰 기본 카메라로 비추면 PC의 정보가 이 폰으로 즉시 가져와집니다."
+                  : "스마트폰 카메라로 상단 QR 코드를 비추면 폰으로 즉시 전송할 수 있습니다."}
               </p>
             </div>
             
@@ -1036,10 +1049,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </form>
       </div>
 
-      {/* 📱 스마트폰 QR 코드 동기화 모달 */}
+      {/* 📱 스마트폰/기기 간 QR 코드 동기화 모달 */}
       <QrSyncModal
         isOpen={isQrSyncOpen}
         onClose={() => setIsQrSyncOpen(false)}
+        isMobileDevice={isMobileDevice}
         config={{
           originAddress: baseAddress,
           tmapApiKey: tmapKey,
