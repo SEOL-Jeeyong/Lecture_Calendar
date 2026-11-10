@@ -2348,7 +2348,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                         <span>키등록</span>
                       </button>
                     ) : (
-                      extractDestinationQuery(formData) && (
+                      /* 티맵 길안내: 모바일 기기에서만 노출 (PC에서는 삭제) */
+                      isMobileDevice && extractDestinationQuery(formData) && (
                         <a
                           href={`tmap://search?name=${encodeURIComponent(extractDestinationQuery(formData))}`}
                           className="px-1.5 sm:px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap"

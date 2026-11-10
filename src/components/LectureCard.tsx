@@ -91,12 +91,12 @@ export const LectureCard: React.FC<LectureCardProps> = ({
           )}
         </div>
 
-        {/* 티맵 바로가기 */}
+        {/* 티맵 바로가기 (모바일 전용 - PC에서는 미표시) */}
         {tmapNavUrl && (
           <a
             href={tmapNavUrl}
             onClick={(e) => e.stopPropagation()}
-            className="px-2 py-0.5 rounded-md bg-white text-blue-600 hover:bg-blue-600 hover:text-white border border-blue-200 text-[10px] font-bold flex items-center gap-1 transition-colors"
+            className="md:hidden px-2 py-0.5 rounded-md bg-white text-blue-600 hover:bg-blue-600 hover:text-white border border-blue-200 text-[10px] font-bold flex items-center gap-1 transition-colors"
           >
             <Navigation className="w-3 h-3" />
             티맵안내
