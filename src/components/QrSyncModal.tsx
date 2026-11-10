@@ -140,7 +140,7 @@ export const QrSyncModal: React.FC<QrSyncModalProps> = ({
         <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-3 shadow-inner">
           <Smartphone className="w-6 h-6" />
         </div>
-        <h3 className="text-lg font-bold text-slate-900">스마트폰으로 키 전송</h3>
+        <h3 className="text-lg font-bold text-slate-900">스마트폰에 기본정보 전송</h3>
         <p className="text-xs text-slate-500 mt-1 max-w-[260px] leading-relaxed">
           스마트폰 기본 카메라로 아래 QR 코드를 비추면 기본정보와 API 키가 즉시 연동됩니다.
         </p>

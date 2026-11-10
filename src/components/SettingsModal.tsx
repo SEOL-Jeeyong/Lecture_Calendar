@@ -338,43 +338,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     );
   };
 
-  // 내 PC/Vercel 저장소에서 설정값 읽어와 입력칸에 즉시 채워넣기
-  const handleLoadFromJsonFile = async () => {
+  // 내 기기(브라우저) 및 캐시에서 저장된 기본정보 읽어와 입력칸에 채워넣기
+  const handleLoadFromDevice = async () => {
     try {
       setLocationError("");
-      const res = await fetch("/api/settings/user-config", { cache: "no-store" });
-      const data = await res.json();
-      if (data?.success && data?.config) {
-        const cfg = data.config;
-        const targetOrigin = (cfg.originAddress || "").trim();
-        const targetTmap = (cfg.tmapApiKey || "").trim();
-        const targetGemini = normalizeGeminiApiKey(cfg.geminiApiKey || "");
-        const targetTempOrigin = (cfg.tempOriginAddress || "").trim();
-        const targetTempDate = (cfg.tempOriginDate || "").trim();
-        const todayStr = new Date().toLocaleDateString("en-CA");
-        const hasValidTempOrigin = Boolean(targetTempDate === todayStr && targetTempOrigin);
+      // 1. 브라우저 로컬 저장소 우선 확인
+      const localOrigin =
+        typeof window !== "undefined"
+          ? localStorage.getItem("user_origin_address_base") || localStorage.getItem("user_origin_address") || ""
+          : "";
+      const localTmap = typeof window !== "undefined" ? localStorage.getItem("tmap_api_key") || "" : "";
+      const localGemini = typeof window !== "undefined" ? localStorage.getItem("GEMINI_API_KEY") || "" : "";
+      const localTempOrigin = typeof window !== "undefined" ? localStorage.getItem("user_origin_address_temp") || "" : "";
+      const localTempDate = typeof window !== "undefined" ? localStorage.getItem("user_origin_address_temp_date") || "" : "";
+      const todayStr = new Date().toLocaleDateString("en-CA");
+      const hasValidTempOrigin = Boolean(localTempDate === todayStr && localTempOrigin);
 
-        if (cfg.originAddress) setBaseAddress(cfg.originAddress);
-        if (hasValidTempOrigin) {
-          setTempAddress(targetTempOrigin);
-          setIsTodayOnly(true);
-        } else {
-          setTempAddress("");
-          setIsTodayOnly(false);
-        }
-        if (cfg.tmapApiKey) setTmapKey(cfg.tmapApiKey);
-        if (cfg.geminiApiKey) {
-          setGeminiKey(normalizeGeminiApiKey(cfg.geminiApiKey));
-          setExplicitDeleteGemini(false);
-        }
-        setLocationError("");
+      let found = false;
+      if (localOrigin) {
+        setBaseAddress(localOrigin);
+        found = true;
+      }
+      if (hasValidTempOrigin) {
+        setTempAddress(localTempOrigin);
+        setIsTodayOnly(true);
+      }
+      if (localTmap) {
+        setTmapKey(localTmap);
+        found = true;
+      }
+      if (localGemini) {
+        setGeminiKey(normalizeGeminiApiKey(localGemini));
+        setExplicitDeleteGemini(false);
+        found = true;
+      }
 
-        triggerBtnNotice("서버 정보로 채웠습니다!", "success");
+      // 2. 만약 로컬에 비어있는 항목이 있다면 서버 캐시도 보조로 조회
+      if (!localOrigin || !localTmap || !localGemini) {
+        try {
+          const res = await fetch("/api/settings/user-config", { cache: "no-store" });
+          const data = await res.json();
+          if (data?.success && data?.config) {
+            const cfg = data.config;
+            if (!localOrigin && cfg.originAddress) {
+              setBaseAddress(cfg.originAddress);
+              found = true;
+            }
+            if (!localTmap && cfg.tmapApiKey) {
+              setTmapKey(cfg.tmapApiKey);
+              found = true;
+            }
+            if (!localGemini && cfg.geminiApiKey) {
+              setGeminiKey(normalizeGeminiApiKey(cfg.geminiApiKey));
+              setExplicitDeleteGemini(false);
+              found = true;
+            }
+          }
+        } catch {}
+      }
+
+      if (found) {
+        triggerBtnNotice("기기 정보로 채웠습니다!", "success");
       } else {
-        throw new Error("No config");
+        triggerBtnNotice("저장된 정보를 찾을 수 없습니다", "error");
       }
     } catch {
-      triggerBtnNotice("서버 정보를 불러오지 못했습니다", "error");
+      triggerBtnNotice("정보를 불러오지 못했습니다", "error");
     }
   };
 
@@ -486,10 +515,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex flex-col gap-2 pt-0.5 pb-1 text-center">
             <div className="leading-snug">
               <p className="text-sm font-bold text-slate-800 tracking-tight">
-                기본정보 및 API 키는 브라우저(기기)에만 안전하게 보관됩니다.
+                입력하신 정보는 브라우저(기기)에만 안전하게 보관됩니다.
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                스마트폰이나 다른 기기에서 사용하시려면 QR 코드로 간편하게 전송할 수 있습니다.
+                이 기본정보는 QR코드를 통해 스마트폰에 전송할 수 있습니다.
               </p>
             </div>
             
@@ -501,14 +530,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 title="스마트폰 카메라로 스캔하여 즉시 연동"
               >
                 <QrCode className="w-3.5 h-3.5" />
-                <span>스마트폰으로 키 전송 (QR코드)</span>
+                <span>스마트폰으로 기본정보 전송(QR코드)</span>
               </button>
 
               <button
                 type="button"
-                onClick={handleLoadFromJsonFile}
+                onClick={handleLoadFromDevice}
                 className="h-9 inline-flex items-center justify-center gap-1 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium active:scale-[0.99] transition-all cursor-pointer"
-                title="서버 임시 캐시에서 기본정보 불러오기"
+                title="기기(브라우저)에 저장된 기본정보 불러오기"
               >
                 <span
                   className={`inline-flex items-center justify-center gap-1 transition-opacity duration-200 ease-in-out ${
@@ -527,7 +556,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ) : (
                     <>
                       <FolderDown className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span>서버 임시 백업 확인</span>
+                      <span>기기에 저장된 정보로 채우기</span>
                     </>
                   )}
                 </span>

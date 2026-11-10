@@ -75,6 +75,8 @@ import {
   Settings,
   SlidersHorizontal,
   Users,
+  Pencil,
+  Eye,
 } from "lucide-react";
 import {
   parseLectureText,
@@ -153,6 +155,60 @@ function formatTmapRouteDisplay(summary: string, isFromHome: boolean): string {
   return s;
 }
 
+/**
+ * 세부 내용 텍스트 내의 모든 한국 전화번호(010, 02, 031~064, 070, 050x, 080, 1588 등)를
+ * 터치/클릭 시 다이얼 키패드 화면으로 바로 연결되는 파란색 링크 텍스트로 활성화하여 렌더링
+ */
+function renderTextWithPhoneLinks(text: string): React.ReactNode {
+  if (!text) return null;
+
+  // 010(모바일), 02(서울), 031~064(전국 유선), 070(인터넷), 050x, 080 및 전국대표번호(15xx, 16xx, 18xx) 정규식
+  const phoneRegex =
+    /(?:(?:01[016789]|02|0[3-6][1-5]|070|050[2-7]?|080)[-.\s]?\d{3,4}[-.\s]?\d{4}|(?:15[4-8]\d|16[0-8]\d|18\d{2})[-.\s]?\d{4})/g;
+
+  const elements: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = phoneRegex.exec(text)) !== null) {
+    const matchedText = match[0];
+    const matchStart = match.index;
+
+    // 매칭 앞부분 일반 텍스트
+    if (matchStart > lastIndex) {
+      elements.push(text.slice(lastIndex, matchStart));
+    }
+
+    // 다이얼러 전달용 숫자만 추출
+    const cleanDigits = matchedText.replace(/[^0-9]/g, "");
+
+    // 활성화된 전화번호 텍스트 (클릭 시 스마트폰 다이얼 화면으로 이동)
+    elements.push(
+      <a
+        key={`phone-${matchStart}-${cleanDigits}`}
+        href={`tel:${cleanDigits}`}
+        onClick={(e) => {
+          e.stopPropagation();
+        }}
+        className="text-blue-600 hover:text-blue-800 underline font-bold cursor-pointer inline-flex items-center gap-0.5 px-0.5 rounded hover:bg-blue-50 active:bg-blue-100 transition-colors select-text"
+        title={`${matchedText} (터치 시 스마트폰 다이얼 화면으로 이동)`}
+      >
+        <Phone className="w-3 h-3 text-blue-500 inline shrink-0" />
+        <span>{matchedText}</span>
+      </a>
+    );
+
+    lastIndex = matchStart + matchedText.length;
+  }
+
+  // 매칭 뒷부분 남은 텍스트
+  if (lastIndex < text.length) {
+    elements.push(text.slice(lastIndex));
+  }
+
+  return elements;
+}
+
 export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   item,
   isOpen,
@@ -186,6 +242,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const [autoDeleteTravel, setAutoDeleteTravel] = useState<boolean>(true);
   const [travelDeleteCriterion, setTravelDeleteCriterion] = useState<"start" | "end">("start");
   const [earlyDepartureAlarm, setEarlyDepartureAlarm] = useState<boolean>(true);
+  // 세부 내용 편집 모드 여부 (신규 생성 시 편집 모드, 기존 조회 시 구글 캘린더처럼 전화번호가 활성화되는 보기 모드 기본)
+  const [isEditingDescription, setIsEditingDescription] = useState<boolean>(false);
 
   const { backdropProps, contentProps } = useBackdropClose(onClose);
   const {
@@ -627,6 +685,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         setTmapRouteSummary("");
         setTmapError("");
         setTmapNeedsKey(false);
+        setIsEditingDescription(Boolean((item.id || "").startsWith("new_") || !item.summary));
         return;
       }
 
@@ -879,6 +938,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       setTmapDestRegion("");
       setTmapError("");
       setTmapNeedsKey(false);
+      setIsEditingDescription(Boolean((item.id || "").startsWith("new_") || !item.summary));
 
       // 달력에 아직 확정된 출발일정 배지가 없는 경우에만 모달 오픈 시 T맵 자동 조회 실행
       // (단, 강의 시작 시간이 이미 지난 강의는 출발 안내 박스가 표시되지 않으므로 불필요한 T맵 조회 생략)
@@ -2391,66 +2451,151 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
           {/* 항목 칸막이를 없애고 1~8번 번호와 줄바꿈 텍스트로 구글 캘린더와 동일하게 기록하는 통합 영역 */}
           <div className="space-y-2.5">
-            {/* 단일 통합 텍스트창 (1. 기관명 ~ 8. 참고사항 번호와 줄바꿈 형식, 내용이 없어도 번호 유지) */}
+            {/* 단일 통합 텍스트창 (기본 상태는 전화번호가 활성화되는 보기 모드, 내용 수정 클릭 시 textarea로 전환) */}
             <div>
-              <div className="flex items-center mb-1">
+              <div className="flex items-center justify-between mb-1">
                 <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs">
                   <FileText className="w-3.5 h-3.5 text-blue-600" />
                   <span>세부 내용</span>
                 </label>
+
+                {/* 보기 모드 / 내용 수정 모드 토글 버튼 */}
+                {isEditingDescription ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (formData.isLecture) {
+                        const structured = parseStructuredLectureSections(formData.rawDescription || "");
+                        if (structured && structured.isStructured) {
+                          const syncedFee =
+                            typeof structured.fee === "number"
+                              ? structured.fee
+                              : (formData.fee || 0);
+                          const normalized = formatStructuredLectureText({
+                            ...formData,
+                            ...structured,
+                            fee: syncedFee,
+                            isPaid: Boolean(formData.isPaid),
+                            paidDate: formData.isPaid ? (formData.paidDate || "") : "",
+                          });
+                          setFormData((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  ...structured,
+                                  fee: syncedFee,
+                                  isPaid: Boolean(prev.isPaid),
+                                  paidDate: prev.isPaid ? (prev.paidDate || "") : "",
+                                  rawDescription: normalized,
+                                }
+                              : null
+                          );
+                        }
+                      }
+                      setIsEditingDescription(false);
+                    }}
+                    className="flex items-center space-x-1 px-2 py-0.5 text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:bg-blue-50 border border-blue-200 rounded-md transition-all active:scale-95 cursor-pointer"
+                    title="전화번호가 활성화되는 보기 모드로 전환"
+                  >
+                    <Eye className="w-3 h-3 text-blue-600" />
+                    <span>보기 모드 (전화번호 링크)</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsEditingDescription(true);
+                      setTimeout(() => {
+                        adjustTextareaHeight();
+                        textareaRef.current?.focus();
+                      }, 50);
+                    }}
+                    className="flex items-center space-x-1 px-2 py-0.5 text-[11px] font-bold text-slate-600 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 rounded-md transition-all active:scale-95 cursor-pointer"
+                    title="세부 내용 직접 타이핑 및 편집"
+                  >
+                    <Pencil className="w-3 h-3 text-slate-500" />
+                    <span>내용 수정</span>
+                  </button>
+                )}
               </div>
-              <textarea
-                ref={textareaRef}
-                rows={3}
-                value={formData.rawDescription ?? ""}
-                onChange={(e) => {
-                  handleChange("rawDescription", e.target.value);
-                  adjustTextareaHeight();
-                }}
-                onTouchStart={handleTextareaTouchStart}
-                onTouchMove={handleTextareaTouchMove}
-                onTouchEnd={handleTextareaTouchEnd}
-                onTouchCancel={handleTextareaTouchEnd}
-                onBlur={() => {
-                  if (formData.isLecture) {
-                    const structured = parseStructuredLectureSections(formData.rawDescription || "");
-                    if (structured && structured.isStructured) {
-                      const syncedFee =
-                        typeof structured.fee === "number"
-                          ? structured.fee
-                          : (formData.fee || 0);
-                      const normalized = formatStructuredLectureText({
-                        ...formData,
-                        ...structured,
-                        fee: syncedFee,
-                        isPaid: Boolean(formData.isPaid),
-                        paidDate: formData.isPaid ? (formData.paidDate || "") : "",
-                      });
-                      setFormData((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              ...structured,
-                              fee: syncedFee,
-                              isPaid: Boolean(prev.isPaid),
-                              paidDate: prev.isPaid ? (prev.paidDate || "") : "",
-                              rawDescription: normalized,
-                            }
-                          : null
-                      );
+
+              {!isEditingDescription ? (
+                <div
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] leading-relaxed font-normal text-slate-800 bg-white min-h-[88px] max-h-[280px] sm:max-h-[360px] overflow-y-auto whitespace-pre-wrap select-text touch-pan-y shadow-2xs"
+                >
+                  {formData.rawDescription && formData.rawDescription.trim() ? (
+                    renderTextWithPhoneLinks(formData.rawDescription)
+                  ) : (
+                    <div
+                      onClick={() => {
+                        setIsEditingDescription(true);
+                        setTimeout(() => {
+                          adjustTextareaHeight();
+                          textareaRef.current?.focus();
+                        }, 50);
+                      }}
+                      className="text-slate-400 italic cursor-pointer select-none py-2 hover:text-blue-600 transition-colors"
+                    >
+                      {formData.isLecture
+                        ? "세부 내용이 없습니다. 클릭하거나 [내용 수정]을 눌러 입력하세요."
+                        : "세부 내용을 입력하세요."}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <textarea
+                  ref={textareaRef}
+                  rows={3}
+                  value={formData.rawDescription ?? ""}
+                  onChange={(e) => {
+                    handleChange("rawDescription", e.target.value);
+                    adjustTextareaHeight();
+                  }}
+                  onTouchStart={handleTextareaTouchStart}
+                  onTouchMove={handleTextareaTouchMove}
+                  onTouchEnd={handleTextareaTouchEnd}
+                  onTouchCancel={handleTextareaTouchEnd}
+                  onBlur={() => {
+                    if (formData.isLecture) {
+                      const structured = parseStructuredLectureSections(formData.rawDescription || "");
+                      if (structured && structured.isStructured) {
+                        const syncedFee =
+                          typeof structured.fee === "number"
+                            ? structured.fee
+                            : (formData.fee || 0);
+                        const normalized = formatStructuredLectureText({
+                          ...formData,
+                          ...structured,
+                          fee: syncedFee,
+                          isPaid: Boolean(formData.isPaid),
+                          paidDate: formData.isPaid ? (formData.paidDate || "") : "",
+                        });
+                        setFormData((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                ...structured,
+                                fee: syncedFee,
+                                isPaid: Boolean(prev.isPaid),
+                                paidDate: prev.isPaid ? (prev.paidDate || "") : "",
+                                rawDescription: normalized,
+                              }
+                            : null
+                        );
+                      }
+                      if (!isLectureStarted && extractDestinationQuery(formData)) {
+                        fetchTmapTravelTime(formData, false);
+                      }
                     }
-                    if (!isLectureStarted && extractDestinationQuery(formData)) {
-                      fetchTmapTravelTime(formData, false);
-                    }
+                  }}
+                  placeholder={
+                    formData.isLecture
+                      ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 강사료\n\n\n8. 참고사항\n"
+                      : "세부 내용을 입력하세요 (엔터키로 줄바꿈 가능)"
                   }
-                }}
-                placeholder={
-                  formData.isLecture
-                    ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 강사료\n\n\n8. 참고사항\n"
-                    : "세부 내용을 입력하세요 (엔터키로 줄바꿈 가능)"
-                }
-                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white touch-pan-y min-h-[88px] max-h-[280px] sm:max-h-[360px] transition-[height] duration-75"
-              />
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white touch-pan-y min-h-[88px] max-h-[280px] sm:max-h-[360px] transition-[height] duration-75"
+                />
+              )}
             </div>
           </div>
 
