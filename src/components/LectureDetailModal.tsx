@@ -2627,10 +2627,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               {isMobileDevice && !isEditingDescription ? (
                 <div
                   style={{ maxHeight: `${dynamicNotesMaxHeight}px` }}
-                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] leading-relaxed font-normal text-slate-800 bg-white min-h-[88px] max-h-[280px] sm:max-h-[360px] overflow-y-auto whitespace-pre-wrap select-text touch-pan-y shadow-2xs"
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] leading-relaxed font-normal text-slate-800 bg-white min-h-[88px] overflow-y-auto whitespace-pre-wrap select-text touch-pan-y overscroll-contain shadow-2xs"
                 >
-                  {formData.rawDescription && formData.rawDescription.trim() ? (
-                    renderTextWithPhoneLinks(formData.rawDescription, true)
+                  {((formData.rawDescription && formData.rawDescription.trim()) || (formData.notes && formData.notes.trim())) ? (
+                    renderTextWithPhoneLinks((formData.rawDescription && formData.rawDescription.trim()) || formData.notes || "", true)
                   ) : (
                     <div
                       onClick={() => {
