@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { CheckCircle2, ShieldCheck, MapPin, Key, X, Smartphone } from "lucide-react";
 import { useModalEscape } from "@/lib/useModalEscape";
 import { useBackdropClose } from "@/lib/useBackdropClose";
@@ -25,8 +25,28 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
   data,
   onApply,
 }) => {
-  useModalEscape(isOpen, onClose);
-  const { handleBackdropClick } = useBackdropClose(onClose);
+  const [isFadingOut, setIsFadingOut] = useState(false);
+
+  const handleCancelClick = () => {
+    if (isFadingOut) return;
+    setIsFadingOut(true);
+    setTimeout(() => {
+      onClose();
+      setIsFadingOut(false);
+    }, 280);
+  };
+
+  const handleApplyClick = () => {
+    if (isFadingOut || !data) return;
+    setIsFadingOut(true);
+    setTimeout(() => {
+      onApply(data);
+      setIsFadingOut(false);
+    }, 280);
+  };
+
+  useModalEscape(isOpen, handleCancelClick);
+  const { handleBackdropClick } = useBackdropClose(handleCancelClick);
 
   if (!isOpen || !data) return null;
 
@@ -38,15 +58,19 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition-opacity duration-300 ${
+        isFadingOut ? "opacity-0 pointer-events-none" : "opacity-100 animate-in fade-in duration-200"
+      }`}
       onClick={handleBackdropClick}
     >
       <div
-        className="relative w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-slate-200 flex flex-col items-center animate-in zoom-in-95 duration-200"
+        className={`relative w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-slate-200 flex flex-col items-center transition-all duration-300 ${
+          isFadingOut ? "opacity-0 scale-95" : "opacity-100 animate-in zoom-in-95 duration-200"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <button
-          onClick={onClose}
+          onClick={handleCancelClick}
           type="button"
           className="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
           aria-label="닫기"
@@ -107,14 +131,14 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
         <div className="mt-4 flex gap-2 w-full">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCancelClick}
             className="flex-1 h-10 inline-flex items-center justify-center px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer"
           >
             취소
           </button>
           <button
             type="button"
-            onClick={() => onApply(data)}
+            onClick={handleApplyClick}
             className="flex-1 h-10 inline-flex items-center justify-center gap-1.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-500/20 active:scale-[0.98] transition-all cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />

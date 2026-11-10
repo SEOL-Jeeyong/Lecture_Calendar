@@ -77,7 +77,7 @@ import {
   isRelatedTravelEventCommon,
 } from "@/lib/traffic";
 import { addWeeks, subWeeks, addMonths, subMonths, isSameMonth } from "date-fns";
-import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp, PenLine, FileUp, Car } from "lucide-react";
+import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp, PenLine, FileUp, Car, CheckCircle2 } from "lucide-react";
 
 /**
  * QR 코드 스캔을 통한 기기 간 설정 데이터 Base64 URL-safe 디코딩 헬퍼
@@ -471,6 +471,12 @@ export default function HomePage() {
   const [syncImportData, setSyncImportData] = useState<SyncImportData | null>(null);
   const [isSyncImportModalOpen, setIsSyncImportModalOpen] = useState(false);
 
+  // 📱 QR 기기 동기화 성공 시 화면 중앙 플로팅 알림 상태
+  const [syncCenterNotice, setSyncCenterNotice] = useState<string>("");
+  const [isSyncCenterFading, setIsSyncCenterFading] = useState<boolean>(false);
+  const syncCenterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncCenterFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // URL 해시(#sync_config=...)를 통한 기기 간 QR 동기화 감지
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -540,11 +546,19 @@ export default function HomePage() {
     setIsSyncImportModalOpen(false);
     setSyncImportData(null);
 
-    if (undoToastTimerRef.current) clearTimeout(undoToastTimerRef.current);
-    setUndoToast("📱 PC의 기본정보와 API 키가 이 기기에 저장되었습니다!");
-    undoToastTimerRef.current = setTimeout(() => {
-      setUndoToast("");
-    }, 3500);
+    // 화면 중앙에 깔끔한 성공 알림 표시 후 부드럽게 페이드아웃
+    if (syncCenterTimerRef.current) clearTimeout(syncCenterTimerRef.current);
+    if (syncCenterFadeTimerRef.current) clearTimeout(syncCenterFadeTimerRef.current);
+    setIsSyncCenterFading(false);
+    setSyncCenterNotice("PC의 기본정보와 API 키가\n이 기기에 저장되었습니다!");
+
+    syncCenterTimerRef.current = setTimeout(() => {
+      setIsSyncCenterFading(true);
+      syncCenterFadeTimerRef.current = setTimeout(() => {
+        setSyncCenterNotice("");
+        setIsSyncCenterFading(false);
+      }, 350);
+    }, 1800);
   };
 
   const handleCloseSyncImportModal = () => {
@@ -3791,6 +3805,24 @@ export default function HomePage() {
         {undoToast && (
           <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-slate-900/95 text-white text-xs sm:text-sm font-bold shadow-lg border border-slate-700 whitespace-nowrap animate-in fade-in slide-in-from-bottom-2 duration-150">
             {undoToast}
+          </div>
+        )}
+
+        {/* 📱 QR 기기 동기화 성공 시 화면 중앙 플로팅 알림 배너 */}
+        {syncCenterNotice && (
+          <div
+            className={`fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs transition-opacity duration-300 pointer-events-none ${
+              isSyncCenterFading ? "opacity-0" : "opacity-100 animate-in fade-in zoom-in-95 duration-200"
+            }`}
+          >
+            <div className="bg-slate-900/95 text-white px-7 py-6 rounded-3xl shadow-2xl border border-slate-700/80 flex flex-col items-center text-center max-w-[280px] sm:max-w-xs space-y-3.5">
+              <div className="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shadow-inner">
+                <CheckCircle2 className="w-7 h-7" />
+              </div>
+              <p className="text-sm sm:text-base font-extrabold leading-snug text-slate-50 tracking-tight whitespace-pre-line">
+                {syncCenterNotice}
+              </p>
+            </div>
           </div>
         )}
 
