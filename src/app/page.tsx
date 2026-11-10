@@ -96,6 +96,17 @@ function decodeSyncPayload(rawEncoded: string): any {
   return JSON.parse(jsonStr);
 }
 
+/**
+ * 브라우저 주소창에서 동기화 해시(#sync_config=...)를 히스토리 오염 없이 깨끗이 제거
+ */
+function cleanSyncUrlHash() {
+  if (typeof window === "undefined") return;
+  try {
+    const cleanUrl = window.location.pathname + window.location.search;
+    window.history.replaceState(null, "", cleanUrl);
+  } catch {}
+}
+
 export default function HomePage() {
   const { data: session, status } = useSession();
   const [currentDate, setCurrentDate] = useState<Date>(() => getKstNow());
@@ -470,6 +481,7 @@ export default function HomePage() {
   // QR 코드를 통한 기기 간 설정 동기화 상태
   const [syncImportData, setSyncImportData] = useState<SyncImportData | null>(null);
   const [isSyncImportModalOpen, setIsSyncImportModalOpen] = useState(false);
+  const processedSyncHashRef = useRef<string>("");
 
   // 📱 QR 기기 동기화 성공 시 화면 중앙 플로팅 알림 상태
   const [syncCenterNotice, setSyncCenterNotice] = useState<string>("");
@@ -485,17 +497,29 @@ export default function HomePage() {
         const hash = window.location.hash;
         if (hash && hash.includes("sync_config=")) {
           const raw = hash.split("sync_config=")[1]?.split("&")[0];
-          if (raw) {
-            const data = decodeSyncPayload(raw);
-            if (data && (data.originAddress || data.tmapApiKey || data.geminiApiKey)) {
-              setSyncImportData({
-                originAddress: data.originAddress || "",
-                tmapApiKey: data.tmapApiKey || "",
-                geminiApiKey: data.geminiApiKey || "",
-                arrivalBufferRules: data.arrivalBufferRules,
-              });
-              setIsSyncImportModalOpen(true);
-            }
+          if (!raw) return;
+
+          // 이미 이전에 처리(적용 또는 취소)된 동일한 해시인지 세션 및 메모리 확인
+          let lastProcessed = "";
+          try {
+            lastProcessed = sessionStorage.getItem("lc_last_processed_sync_hash") || "";
+          } catch {}
+
+          if (raw === processedSyncHashRef.current || raw === lastProcessed) {
+            cleanSyncUrlHash();
+            return;
+          }
+
+          const data = decodeSyncPayload(raw);
+          if (data && (data.originAddress || data.tmapApiKey || data.geminiApiKey)) {
+            processedSyncHashRef.current = raw;
+            setSyncImportData({
+              originAddress: data.originAddress || "",
+              tmapApiKey: data.tmapApiKey || "",
+              geminiApiKey: data.geminiApiKey || "",
+              arrivalBufferRules: data.arrivalBufferRules,
+            });
+            setIsSyncImportModalOpen(true);
           }
         }
       } catch (err) {
@@ -510,6 +534,13 @@ export default function HomePage() {
 
   // QR 동기화 데이터 이 기기에 적용
   const handleApplySyncData = (data: SyncImportData) => {
+    cleanSyncUrlHash();
+    if (processedSyncHashRef.current) {
+      try {
+        sessionStorage.setItem("lc_last_processed_sync_hash", processedSyncHashRef.current);
+      } catch {}
+    }
+
     if (data.originAddress) {
       setOriginAddress(data.originAddress);
       localStorage.setItem("user_origin_address", data.originAddress);
@@ -527,10 +558,6 @@ export default function HomePage() {
     if (Array.isArray(data.arrivalBufferRules) && data.arrivalBufferRules.length > 0) {
       localStorage.setItem("user_arrival_buffer_rules", JSON.stringify(data.arrivalBufferRules));
     }
-
-    try {
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    } catch {}
 
     fetch("/api/settings/user-config", {
       method: "POST",
@@ -562,9 +589,12 @@ export default function HomePage() {
   };
 
   const handleCloseSyncImportModal = () => {
-    try {
-      window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    } catch {}
+    cleanSyncUrlHash();
+    if (processedSyncHashRef.current) {
+      try {
+        sessionStorage.setItem("lc_last_processed_sync_hash", processedSyncHashRef.current);
+      } catch {}
+    }
     setIsSyncImportModalOpen(false);
     setSyncImportData(null);
   };

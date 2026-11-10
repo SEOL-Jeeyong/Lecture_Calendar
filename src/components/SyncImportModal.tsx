@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { CheckCircle2, ShieldCheck, MapPin, Key, X, Smartphone } from "lucide-react";
 import { useModalEscape } from "@/lib/useModalEscape";
 import { useBackdropClose } from "@/lib/useBackdropClose";
@@ -27,12 +27,18 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
 }) => {
   const [isFadingOut, setIsFadingOut] = useState(false);
 
+  // 모달이 닫히면 페이드아웃 상태를 초기화
+  useEffect(() => {
+    if (!isOpen) {
+      setIsFadingOut(false);
+    }
+  }, [isOpen]);
+
   const handleCancelClick = () => {
     if (isFadingOut) return;
     setIsFadingOut(true);
     setTimeout(() => {
       onClose();
-      setIsFadingOut(false);
     }, 280);
   };
 
@@ -41,7 +47,6 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
     setIsFadingOut(true);
     setTimeout(() => {
       onApply(data);
-      setIsFadingOut(false);
     }, 280);
   };
 
