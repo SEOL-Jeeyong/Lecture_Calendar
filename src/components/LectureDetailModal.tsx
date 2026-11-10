@@ -1125,7 +1125,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       setTmapDestRegion("");
       setTmapError("");
       setTmapNeedsKey(false);
-      setIsEditingDescription(!isMobileDevice || Boolean((item.id || "").startsWith("new_") || !item.summary));
+      const currentIsMobile = checkIsMobileDevice();
+      setIsMobileDevice(currentIsMobile);
+      const isNewItem = Boolean((item.id || "").startsWith("new_") || !item.summary);
+      // 스마트폰 환경에서는 기존 일정 조회 시 전화번호 링크가 활성화되는 보기 모드(false)로 시작
+      setIsEditingDescription(!currentIsMobile ? true : isNewItem);
 
       // 달력에 아직 확정된 출발일정 배지가 없는 경우에만 모달 오픈 시 T맵 자동 조회 실행
       // (단, 강의 시작 시간이 이미 지난 강의는 출발 안내 박스가 표시되지 않으므로 불필요한 T맵 조회 생략)
