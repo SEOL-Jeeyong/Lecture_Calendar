@@ -80,12 +80,12 @@ export const DEFAULT_ARRIVAL_BUFFER_RULES: ArrivalBufferRule[] = [
 export const ARRIVAL_BUFFER_RULES_STORAGE_KEY = "user_arrival_buffer_rules";
 export const AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY = "user_auto_delete_passed_travel";
 export const TRAVEL_DELETE_CRITERION_STORAGE_KEY = "user_travel_delete_criterion"; // "start" (강의 시작시간 경과) | "end" (강의 종료시간 경과)
-export const EARLY_DEPARTURE_ALARM_STORAGE_KEY = "user_early_departure_alarm"; // 오전 10시 이전 출발 60분 전 기상 알림 (기본값: true)
-export const EARLY_DEPARTURE_THRESHOLD_HOUR = 10; // 오전 10시 이전 기준
+export const EARLY_DEPARTURE_ALARM_STORAGE_KEY = "user_early_departure_alarm"; // 오전 11시 이전 출발 60분 전 기상 알림 (기본값: true)
+export const EARLY_DEPARTURE_THRESHOLD_HOUR = 11; // 오전 11시 이전 기준
 export const EARLY_DEPARTURE_REMINDER_MINUTES = 60; // 기상 알림: 출발 60분 전
 
 /**
- * 오전 출발(10시 이전) 60분 전 기상 알림 활성화 여부 조회 (기본값: true - 활성화)
+ * 오전 출발(11시 이전) 60분 전 기상 알림 활성화 여부 조회 (기본값: true - 활성화)
  */
 export function getSavedEarlyDepartureAlarm(): boolean {
   if (typeof window === "undefined") {
@@ -102,7 +102,7 @@ export function getSavedEarlyDepartureAlarm(): boolean {
 }
 
 /**
- * 출발 시각이 오전 10시 이전(00:00 ~ 09:59)인지 판별하는 헬퍼
+ * 출발 시각이 오전 11시 이전(00:00 ~ 10:59)인지 판별하는 헬퍼
  */
 export function isEarlyDepartureTime(
   startDateTime?: string | null,

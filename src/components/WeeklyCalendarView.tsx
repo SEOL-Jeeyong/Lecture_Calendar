@@ -2738,7 +2738,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                               <Car className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-white shrink-0" />
                               {isEarlyDepartureTime(item.startDateTime) && (
                                 <span
-                                  title="오전 10시 이전 출발: 60분 전 기상 알람 설정됨"
+                                  title="오전 11시 이전 출발: 60분 전 기상 알람 설정됨"
                                   className="inline-flex items-center"
                                 >
                                   <Bell className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-300 shrink-0" />

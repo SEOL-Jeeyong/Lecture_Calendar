@@ -192,7 +192,7 @@ export async function GET(req: NextRequest) {
                 .replace(/도착\s*:\s*\d{2}:\d{2}/, `도착: ${arrStr}`)
             : rawDesc;
 
-        // 오전 10시 이전 출발인 경우 본문에 기상 알람 안내 행 추가/갱신
+        // 오전 11시 이전 출발인 경우 본문에 기상 알람 안내 행 추가/갱신
         const isEarly = isEarlyDepartureTime(startDt);
         const wakeUp = isEarly ? getWakeUpTime(startDt, EARLY_DEPARTURE_REMINDER_MINUTES) : null;
         if (wakeUp && userConfig.earlyDepartureAlarm !== false) {

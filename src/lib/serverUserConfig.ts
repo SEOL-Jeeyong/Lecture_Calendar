@@ -49,7 +49,7 @@ export interface UserConfigFileData {
   tmapApiKey: string;
   geminiApiKey: string;
   arrivalBufferRules: ArrivalBufferRule[];
-  earlyDepartureAlarm?: boolean; // 오전 10시 이전 출발 60분 전 기상 알림 활성화 (기본값: true)
+  earlyDepartureAlarm?: boolean; // 오전 11시 이전 출발 60분 전 기상 알림 활성화 (기본값: true)
   tempOriginAddress?: string; // 오늘 하루 임시 출발지 주소
   tempOriginDate?: string;    // 오늘 하루 임시 출발지 적용 KST 날짜 (YYYY-MM-DD)
   updatedAt?: string;
