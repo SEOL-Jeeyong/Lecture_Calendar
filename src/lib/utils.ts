@@ -271,3 +271,37 @@ export function cleanHtmlToPlainText(raw?: string): string {
     .trim();
 }
 
+/**
+ * 현재 브라우저/PWA 앱 실행 환경이 스마트폰(모바일 기기)인지 정밀하게 판별
+ * - 모바일 UserAgent, 터치 스크린 지원, PWA 독립 실행 모드(standalone), 모바일 화면 폭을 종합 검증
+ */
+export function checkIsMobileDevice(): boolean {
+  if (typeof window === "undefined") return false;
+
+  // 1. 모바일 및 태블릿 UserAgent 판별 (안드로이드, iOS, 삼성 브라우저, 웹뷰, 카카오톡/라인 인앱 브라우저 등)
+  const ua = navigator.userAgent || navigator.vendor || (window as any).opera || "";
+  const isMobileUA =
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Silk|SamsungBrowser|wv|KAKAOTALK|Line|NAVER/i.test(
+      ua
+    );
+
+  // 2. 터치 포인터 지원 여부
+  const hasTouch = Boolean(
+    (navigator.maxTouchPoints && navigator.maxTouchPoints > 0) ||
+      (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches)
+  );
+
+  // 3. PWA 독립 실행 모드 (홈 화면에 설치된 스마트폰 웹앱)
+  const isStandalone = Boolean(
+    (window.navigator as any).standalone ||
+      (typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches)
+  );
+
+  // 4. 화면 크기 기준 (스마트폰 가로/세로 기준 768px 이하, 터치 지원 태블릿/모바일 1024px 이하)
+  const isMobileWidth = window.innerWidth <= 768;
+  const isTouchMobile = hasTouch && window.innerWidth <= 1024;
+
+  return isMobileUA || isMobileWidth || isTouchMobile || (isStandalone && hasTouch);
+}
+
+

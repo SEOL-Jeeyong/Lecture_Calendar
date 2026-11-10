@@ -98,7 +98,7 @@ import {
   checkIfExcludedNonLectureEvent,
   isEligibleLectureColor,
 } from "@/lib/lectureClassifier";
-import { cleanHtmlToPlainText, getKstDateString } from "@/lib/utils";
+import { cleanHtmlToPlainText, getKstDateString, checkIsMobileDevice } from "@/lib/utils";
 import { ArrivalBufferModal } from "@/components/ArrivalBufferModal";
 
 interface LectureDetailModalProps {
@@ -257,7 +257,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const [travelDeleteCriterion, setTravelDeleteCriterion] = useState<"start" | "end">("start");
   const [earlyDepartureAlarm, setEarlyDepartureAlarm] = useState<boolean>(true);
   // 스마트폰(모바일) 환경 감지 (전화번호 활성화 및 모바일 전용 기능 분기)
-  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(false);
+  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() => checkIsMobileDevice());
   // 세부 내용 편집 모드 여부 (스마트폰에서는 보기 모드 기본, PC에서는 항상 편집 모드 유지)
   const [isEditingDescription, setIsEditingDescription] = useState<boolean>(false);
 
@@ -385,16 +385,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   }, [isMobileDevice, customModalHeight]);
 
   useEffect(() => {
-    const checkMobile = () => {
-      if (typeof window === "undefined") return false;
-      const ua = navigator.userAgent || "";
-      const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
-      return isMobileUA || window.innerWidth < 640;
+    const handleDeviceChange = () => {
+      setIsMobileDevice(checkIsMobileDevice());
     };
-    setIsMobileDevice(checkMobile());
-    const onResize = () => setIsMobileDevice(checkMobile());
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    handleDeviceChange();
+    window.addEventListener("resize", handleDeviceChange);
+    return () => window.removeEventListener("resize", handleDeviceChange);
   }, []);
 
   const { backdropProps, contentProps } = useBackdropClose(onClose);
@@ -872,7 +868,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         setTmapRouteSummary("");
         setTmapError("");
         setTmapNeedsKey(false);
-        setIsEditingDescription(!isMobileDevice || Boolean((item.id || "").startsWith("new_") || !item.summary));
+        const currentIsMobile = checkIsMobileDevice();
+        setIsMobileDevice(currentIsMobile);
+        const isNewItem = Boolean((item.id || "").startsWith("new_") || !item.summary);
+        // 스마트폰 환경에서는 기존 일정 조회 시 전화번호 링크가 활성화되는 보기 모드(false)로 시작
+        setIsEditingDescription(!currentIsMobile ? true : isNewItem);
         return;
       }
 
@@ -2273,15 +2273,15 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
             return (
               <div className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-blue-50/80 border border-blue-200/90 shadow-2xs">
-                {/* 📱 모바일 (sm 미만): 2줄 레이아웃 (1행: 경로 가운데 정렬, 2행: 시간 및 버튼) */}
-                <div className="sm:hidden flex flex-col space-y-1">
+                {/* 🚗 이동 정보 2줄 가운데 정렬 레이아웃 (모바일 & PC 공통 통합) */}
+                <div className="flex flex-col space-y-1 sm:space-y-1.5 min-w-0">
                   {/* 1행: 🚗 출발지 → 목적지 (가운데 정렬) */}
                   <div className="flex items-center justify-center gap-1.5 min-w-0 text-center">
                     <div className="p-1 bg-slate-800 text-white rounded-md flex items-center justify-center shrink-0">
                       <Car className="w-3 h-3 text-blue-300" />
                     </div>
                     <span
-                      className="text-xs font-bold text-slate-800 truncate min-w-0"
+                      className="text-xs sm:text-[13px] font-bold text-slate-800 truncate min-w-0"
                       title={
                         tmapError
                           ? `⚠️ ${tmapError}`
@@ -2292,23 +2292,26 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     </span>
                   </div>
 
-                  {/* 2행: 출발시각/소요시간 [🔄] [티맵] [⚙️] 전부 가운데 정렬로 모이게 배치 */}
+                  {/* 2행: 출발 시각 및 작업 버튼 모음 (가운데 정렬) */}
                   <div className="flex items-center justify-center gap-1.5 flex-nowrap min-w-0 pt-0.5">
-                    <span className="text-xs font-black text-rose-600 whitespace-nowrap shrink-0">
+                    <span className="text-xs sm:text-[13px] font-black text-rose-600 whitespace-nowrap shrink-0">
                       {departureTimeString} 출발
                     </span>
-                    <span className="text-[11px] text-slate-600 font-bold whitespace-nowrap shrink-0">
+                    <span className="text-[11px] sm:text-xs text-slate-600 font-bold whitespace-nowrap shrink-0">
                       ({formData.travelMinutes || 45}분 소요)
                     </span>
+
                     {earlyDepartureAlarm && wakeUpInfo && (
                       <span
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black whitespace-nowrap shrink-0 shadow-2xs"
-                        title="오전 11시 이전 출발: 출발 60분 전 스마트폰 구글 캘린더에서 기상 알람이 울립니다."
+                        className="inline-flex items-center gap-0.5 sm:gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] sm:text-[11px] font-black whitespace-nowrap shrink-0 shadow-2xs"
+                        title="오전 11시 이전 출발: 출발 60분 전에 스마트폰 구글 캘린더에서 기상 알람이 울립니다."
                       >
-                        <Bell className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                        <Bell className="w-2.5 sm:w-3 h-2.5 sm:h-3 text-amber-600 shrink-0" />
                         <span>{wakeUpInfo.wakeUpTimeStr} 기상알람</span>
                       </span>
                     )}
+
+                    {/* T맵 재계산 아이콘 버튼 */}
                     <button
                       type="button"
                       onClick={() => fetchTmapTravelTime(formData, true)}
@@ -2344,108 +2347,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       extractDestinationQuery(formData) && (
                         <a
                           href={`tmap://search?name=${encodeURIComponent(extractDestinationQuery(formData))}`}
-                          className="px-1.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap"
+                          className="px-1.5 sm:px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap"
                         >
                           <Navigation className="w-3 h-3 shrink-0" />
-                          <span>티맵</span>
-                        </a>
-                      )
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        pushModalHistoryStep();
-                        setIsBufferModalOpen(true);
-                      }}
-                      className="p-1 bg-white hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-300 hover:border-blue-300 rounded-md shadow-2xs transition-all active:scale-95 shrink-0"
-                      title="이동시간별 강의 도착 여유시간 설정 변경"
-                    >
-                      <Settings className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* 💻 PC (sm 이상): 2줄 레이아웃 (1행: 출발지 → 목적지, 2행: 출발시각/소요시간/알람/새로고침 및 길안내/설정 모두 가운데 정렬) */}
-                <div className="hidden sm:flex flex-col space-y-1.5 min-w-0">
-                  {/* 1행: 🚗 출발지 → 목적지 (가운데 정렬) */}
-                  <div className="flex items-center justify-center gap-1.5 min-w-0 text-center">
-                    <div className="p-1 bg-slate-800 text-white rounded-md flex items-center justify-center shrink-0">
-                      <Car className="w-3 h-3 text-blue-300" />
-                    </div>
-
-                    {/* 출발지 → 목적지 */}
-                    <span
-                      className="text-xs sm:text-[13px] font-bold text-slate-800 truncate min-w-0"
-                      title={
-                        tmapError
-                          ? `⚠️ ${tmapError}`
-                          : `${originShort} → ${destShort}`
-                      }
-                    >
-                      {originShort} → {destShort}
-                    </span>
-                  </div>
-
-                  {/* 2행: 출발 시각 및 작업 버튼 (가운데 정렬) */}
-                  <div className="flex items-center justify-center gap-1.5 flex-nowrap min-w-0 pt-0.5">
-                    <span className="text-[13px] font-black text-rose-600 whitespace-nowrap shrink-0">
-                      {departureTimeString} 출발
-                    </span>
-                    <span className="text-xs text-slate-600 font-bold whitespace-nowrap shrink-0">
-                      ({formData.travelMinutes || 45}분 소요)
-                    </span>
-
-                    {earlyDepartureAlarm && wakeUpInfo && (
-                      <span
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-black whitespace-nowrap shrink-0 shadow-2xs"
-                        title="오전 11시 이전 출발: 출발 60분 전에 스마트폰 구글 캘린더에서 기상 알람이 울립니다."
-                      >
-                        <Bell className="w-3 h-3 text-amber-600 shrink-0" />
-                        <span>{wakeUpInfo.wakeUpTimeStr} 기상알람</span>
-                      </span>
-                    )}
-
-                    {/* T맵 재계산 아이콘 버튼 */}
-                    <button
-                      type="button"
-                      onClick={() => fetchTmapTravelTime(formData, true)}
-                      disabled={isCalculatingTmap}
-                      className={`p-1 rounded-md border text-[11px] font-bold transition-colors disabled:opacity-50 shrink-0 flex items-center justify-center ${
-                        tmapSuccessNotice
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                          : tmapError
-                            ? "bg-amber-50 text-amber-700 border-amber-300"
-                            : "bg-white hover:bg-blue-100 text-blue-700 border-blue-300"
-                      }`}
-                      title={
-                        tmapError
-                          ? `⚠️ ${tmapError} (클릭하여 다시 계산)`
-                          : tmapSuccessNotice
-                            ? tmapSuccessNotice
-                            : "T맵 예측 소요시간 다시 계산"
-                      }
-                    >
-                      <RefreshCw className={`w-3 h-3 ${isCalculatingTmap ? "animate-spin" : ""}`} />
-                    </button>
-
-                    {tmapNeedsKey && onOpenSettings ? (
-                      <button
-                        type="button"
-                        onClick={onOpenSettings}
-                        className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-md font-bold text-[11px] flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors"
-                      >
-                        <Key className="w-3 h-3 shrink-0" />
-                        <span>T맵 키 등록</span>
-                      </button>
-                    ) : (
-                      extractDestinationQuery(formData) && (
-                        <a
-                          href={`tmap://search?name=${encodeURIComponent(extractDestinationQuery(formData))}`}
-                          className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md flex items-center gap-1 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap"
-                        >
-                          <Navigation className="w-3 h-3 shrink-0" />
-                          <span>티맵 길안내</span>
+                          <span className="hidden sm:inline">티맵 길안내</span>
+                          <span className="sm:hidden">티맵</span>
                         </a>
                       )
                     )}
