@@ -12,7 +12,11 @@ import {
   getKstDateString,
   isRelatedTravelEventCommon,
   isLectureTimePassed,
+  isEarlyDepartureTime,
+  getWakeUpTime,
+  EARLY_DEPARTURE_REMINDER_MINUTES,
 } from "@/lib/traffic";
+import { getServerUserConfig } from "@/lib/serverUserConfig";
 import { mergeConsecutiveLectures } from "@/lib/parser";
 import { getEventDateRange, addDaysToDateStr } from "@/lib/utils";
 import { LectureItem } from "@/types/lecture";
@@ -156,9 +160,10 @@ export async function GET(req: NextRequest) {
     // 지난 강의 출발 일정이 제거된 최종 유효 이벤트 목록 (화면 응답 지연을 막기 위해 삭제 완료를 기다리지 않고 즉시 필터링)
     const activeValidItems = nonDuplicateItems.filter((event: any) => !passedTravelIds.has(event.id));
 
-    // ⚡ 구글 캘린더의 출발 배지(🚗 / [출발])를 최신 수정된 시작·종료 시각(KST 24시간제 🚗\nHH:mm\nHH:mm)에 맞춰 표준화 동기화
+    // ⚡ 구글 캘린더의 출발 배지(🚗 / [출발])를 최신 수정된 시작·종료 시각(KST 24시간제 🚗\nHH:mm\nHH:mm) 및 기상 알람(오전 10시 이전 출발 60분 전)에 맞춰 표준화 동기화
     const autoPatchTasks: Array<() => Promise<boolean>> = [];
     const patchedTravelEventIds = new Set<string>();
+    const userConfig = await getServerUserConfig();
 
     const candidatesForTravelPatch = [...activeValidItems];
 
@@ -180,12 +185,31 @@ export async function GET(req: NextRequest) {
         const depStr = format24HourTime(startDt);
         const arrStr = format24HourTime(endDt);
         const rawDesc = event.description || "";
-        const normalizedDesc =
+        let normalizedDesc =
           rawDesc && depStr && arrStr
             ? rawDesc
                 .replace(/출발\s*:\s*\d{2}:\d{2}/, `출발: ${depStr}`)
                 .replace(/도착\s*:\s*\d{2}:\d{2}/, `도착: ${arrStr}`)
             : rawDesc;
+
+        // 오전 10시 이전 출발인 경우 본문에 기상 알람 안내 행 추가/갱신
+        const isEarly = isEarlyDepartureTime(startDt);
+        const wakeUp = isEarly ? getWakeUpTime(startDt, EARLY_DEPARTURE_REMINDER_MINUTES) : null;
+        if (wakeUp && userConfig.earlyDepartureAlarm !== false) {
+          if (!normalizedDesc.includes("⏰ 기상 알림")) {
+            normalizedDesc = `${normalizedDesc}\n⏰ 기상 알림: ${wakeUp.wakeUpTimeStr} (출발 60분 전 알람)`.trim();
+          } else {
+            normalizedDesc = normalizedDesc.replace(/⏰\s*기상\s*알림[^\n]*/g, `⏰ 기상 알림: ${wakeUp.wakeUpTimeStr} (출발 60분 전 알람)`);
+          }
+        }
+
+        // 구글 캘린더에 60분 전 팝업 알림이 등록되어 있는지 확인
+        const has60MinPopup =
+          event.reminders?.useDefault === false &&
+          Array.isArray(event.reminders?.overrides) &&
+          event.reminders.overrides.some((o: any) => o.method === "popup" && Number(o.minutes) === 60);
+
+        const needsReminderPatch = userConfig.earlyDepartureAlarm !== false ? (isEarly && !has60MinPopup) : false;
 
         // 줄바꿈이 공백으로 치환된 경우("🚗 22:41 23:20")까지 포함하여 KST 표준 제목과 비교
         const needsSummaryPatch =
@@ -195,7 +219,7 @@ export async function GET(req: NextRequest) {
         const needsColorPatch = event.colorId !== "8";
         const needsLocationPatch = Boolean(event.location);
 
-        if (needsSummaryPatch || needsDescPatch || needsColorPatch || needsLocationPatch) {
+        if (needsSummaryPatch || needsDescPatch || needsColorPatch || needsLocationPatch || needsReminderPatch) {
           // 메모리 객체 즉시 업데이트
           event.summary = standardSummary;
           event.description = normalizedDesc;
@@ -208,6 +232,14 @@ export async function GET(req: NextRequest) {
             colorId: "8",
             location: "",
           };
+
+          if (isEarly && userConfig.earlyDepartureAlarm !== false) {
+            patchRequestBody.reminders = {
+              useDefault: false,
+              overrides: [{ method: "popup", minutes: 60 }],
+            };
+            event.reminders = patchRequestBody.reminders;
+          }
 
           // extendedProperties 내부에 과거 제목이나 이전 시간이 저장되어 있다면 최종 수정된 시간으로 함께 갱신
           if (event.extendedProperties?.private?.lectureData) {
@@ -499,6 +531,23 @@ export async function PATCH(req: NextRequest) {
         patchPayload.colorId = null;
       }
 
+      // ⏰ 출발/이동 일정인 경우 기상 알람(오전 10시 이전 출발 60분 전) 설정
+      if (isTravel) {
+        const isEarly = isEarlyDepartureTime(item.startDateTime);
+        const userCfg = await getServerUserConfig();
+        if (isEarly && userCfg.earlyDepartureAlarm !== false) {
+          patchPayload.reminders = {
+            useDefault: false,
+            overrides: [{ method: "popup", minutes: 60 }],
+          };
+        } else {
+          patchPayload.reminders = {
+            useDefault: true,
+            overrides: [],
+          };
+        }
+      }
+
       try {
         const res = await calendar.events.patch({
           calendarId: "primary",
@@ -705,6 +754,22 @@ export async function POST(req: NextRequest) {
         requestBody.colorId = it.googleColorId;
       } else if (isTravel) {
         requestBody.colorId = "8"; // 구글 캘린더 기본 회색
+      }
+
+      // ⏰ 출발/이동 일정인 경우 기상 알람(오전 10시 이전 출발 60분 전) 설정
+      if (isTravel) {
+        const isEarly = isEarlyDepartureTime(safeStartIso);
+        const userCfg = await getServerUserConfig();
+        if (isEarly && userCfg.earlyDepartureAlarm !== false) {
+          requestBody.reminders = {
+            useDefault: false,
+            overrides: [{ method: "popup", minutes: 60 }],
+          };
+        } else {
+          requestBody.reminders = {
+            useDefault: true,
+          };
+        }
       }
 
       const res = await calendar.events.insert({

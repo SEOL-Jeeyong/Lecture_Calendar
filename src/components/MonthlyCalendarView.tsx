@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import { LectureItem } from "@/types/lecture";
 import { resolveEventColors } from "@/lib/googleColors";
 import { getKstNow, getEventDateRange } from "@/lib/utils";
@@ -23,6 +23,8 @@ interface MonthlyCalendarViewProps {
   lectures: LectureItem[];
   onSelectLecture: (lecture: LectureItem) => void;
   onlyLectures?: boolean;
+  onPrevMonth?: () => void;
+  onNextMonth?: () => void;
 }
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
@@ -52,7 +54,18 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   lectures,
   onSelectLecture,
   onlyLectures = false,
+  onPrevMonth,
+  onNextMonth,
 }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const swipeStateRef = useRef<{
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    startTime: number;
+  } | null>(null);
+
   // 실시간 한국 표준시(KST) 기준 현재 시각 상태 (PC/스마트폰 오늘 날짜 자동 강조용)
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
 
@@ -75,6 +88,80 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, []);
+
+  // 📱 스마트폰 좌우 스와이프(슬라이딩)로 이전달 / 다음달 넘기기 제스처
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const onTouchStartSwipe = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        swipeStateRef.current = null;
+        return;
+      }
+      const t = e.touches[0];
+      swipeStateRef.current = {
+        startX: t.clientX,
+        startY: t.clientY,
+        lastX: t.clientX,
+        lastY: t.clientY,
+        startTime: Date.now(),
+      };
+    };
+
+    const onTouchMoveSwipe = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || !swipeStateRef.current) return;
+      const st = swipeStateRef.current;
+      const t = e.touches[0];
+      st.lastX = t.clientX;
+      st.lastY = t.clientY;
+
+      const dx = t.clientX - st.startX;
+      const dy = t.clientY - st.startY;
+
+      // 가로 스와이프 의도가 뚜렷할 때 브라우저 기본 세로 스크롤 및 제스처 간섭 방지
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+      }
+    };
+
+    const finishSwipe = (e: TouchEvent) => {
+      const st = swipeStateRef.current;
+      swipeStateRef.current = null;
+      if (!st) return;
+
+      const endTouch = e.changedTouches && e.changedTouches.length > 0 ? e.changedTouches[0] : null;
+      const endX = endTouch ? endTouch.clientX : st.lastX;
+      const endY = endTouch ? endTouch.clientY : st.lastY;
+
+      const dx = endX - st.startX;
+      const dy = endY - st.startY;
+      const dt = Date.now() - st.startTime;
+
+      // 1초 이내 35px 이상 수평 이동 & 가로 이동량이 세로 이동량의 1.15배 이상일 때
+      if (dt < 1000 && Math.abs(dx) > 35 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        if (dx < 0) {
+          onNextMonth?.();
+        } else {
+          onPrevMonth?.();
+        }
+      }
+    };
+
+    container.addEventListener("touchstart", onTouchStartSwipe, { passive: true });
+    container.addEventListener("touchmove", onTouchMoveSwipe, { passive: false });
+    container.addEventListener("touchend", finishSwipe, { passive: true });
+    container.addEventListener("touchcancel", finishSwipe, { passive: true });
+
+    return () => {
+      container.removeEventListener("touchstart", onTouchStartSwipe);
+      container.removeEventListener("touchmove", onTouchMoveSwipe);
+      container.removeEventListener("touchend", finishSwipe);
+      container.removeEventListener("touchcancel", finishSwipe);
+    };
+  }, [onPrevMonth, onNextMonth]);
 
   const safeCurrentDate = useMemo(() => {
     return isValid(currentDate) ? currentDate : getKstNow();
@@ -110,7 +197,10 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   }, [lectures, onlyLectures]);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden sm:flex-1 sm:flex sm:flex-col">
+    <div
+      ref={containerRef}
+      className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden sm:flex-1 sm:flex sm:flex-col touch-pan-y"
+    >
       {/* 1. 상단 요일 헤더 (일~토) */}
       <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/95 shrink-0">
         {WEEKDAYS.map((dayName, idx) => (

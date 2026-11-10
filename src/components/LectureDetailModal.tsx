@@ -31,6 +31,11 @@ import {
   getSavedTravelDeleteCriterion,
   AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY,
   TRAVEL_DELETE_CRITERION_STORAGE_KEY,
+  EARLY_DEPARTURE_ALARM_STORAGE_KEY,
+  getSavedEarlyDepartureAlarm,
+  isEarlyDepartureTime,
+  getWakeUpTime,
+  EARLY_DEPARTURE_REMINDER_MINUTES,
 } from "@/lib/traffic";
 import {
   resolveEventColors,
@@ -47,6 +52,7 @@ import {
   User,
   Phone,
   Car,
+  Bell,
   Briefcase,
   FileText,
   DollarSign,
@@ -179,6 +185,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const [isTravelDeleteModalOpen, setIsTravelDeleteModalOpen] = useState(false);
   const [autoDeleteTravel, setAutoDeleteTravel] = useState<boolean>(true);
   const [travelDeleteCriterion, setTravelDeleteCriterion] = useState<"start" | "end">("start");
+  const [earlyDepartureAlarm, setEarlyDepartureAlarm] = useState<boolean>(true);
 
   const { backdropProps, contentProps } = useBackdropClose(onClose);
   const {
@@ -308,6 +315,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       setBufferRules(getSavedArrivalBufferRules());
       setAutoDeleteTravel(getSavedAutoDeletePassedTravel());
       setTravelDeleteCriterion(getSavedTravelDeleteCriterion());
+      setEarlyDepartureAlarm(getSavedEarlyDepartureAlarm());
     }
   }, [isOpen]);
 
@@ -1757,6 +1765,10 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const colors = resolveEventColors(formData);
 
   const departureTimeString = format24HourTime(trafficCalc.departureTime);
+  const isEarlyDeparture = isEarlyDepartureTime(trafficCalc.departureTime);
+  const wakeUpInfo = isEarlyDeparture
+    ? getWakeUpTime(trafficCalc.departureTime, EARLY_DEPARTURE_REMINDER_MINUTES)
+    : null;
   const arrivalTargetTimeString = format24HourTime(trafficCalc.arrivalTargetTime);
   // 강의 시작 시간이 경과했는지 판별 (강의 시작 전까지만 출발/길안내 박스를 표시하고, 강의 진행 중 및 종료 후에는 숨김)
   const isLectureStarted = Boolean(
@@ -1800,6 +1812,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       onClick={() => {
                         setAutoDeleteTravel(getSavedAutoDeletePassedTravel());
                         setTravelDeleteCriterion(getSavedTravelDeleteCriterion());
+                        setEarlyDepartureAlarm(getSavedEarlyDepartureAlarm());
                         pushModalHistoryStep();
                         setIsTravelDeleteModalOpen(true);
                       }}
@@ -2032,6 +2045,15 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     <span className="text-[11px] text-slate-600 font-bold whitespace-nowrap shrink-0">
                       ({formData.travelMinutes || 45}분 소요)
                     </span>
+                    {earlyDepartureAlarm && wakeUpInfo && (
+                      <span
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black whitespace-nowrap shrink-0 shadow-2xs"
+                        title="오전 10시 이전 출발: 출발 60분 전 스마트폰 구글 캘린더에서 기상 알람이 울립니다."
+                      >
+                        <Bell className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                        <span>{wakeUpInfo.wakeUpTimeStr} 기상알람</span>
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => fetchTmapTravelTime(formData, true)}
@@ -2118,6 +2140,16 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     <span className="text-xs text-slate-600 font-bold whitespace-nowrap shrink-0">
                       ({formData.travelMinutes || 45}분 소요)
                     </span>
+
+                    {earlyDepartureAlarm && wakeUpInfo && (
+                      <span
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-black whitespace-nowrap shrink-0 shadow-2xs"
+                        title="오전 10시 이전 출발: 출발 60분 전에 스마트폰 구글 캘린더에서 기상 알람이 울립니다."
+                      >
+                        <Bell className="w-3 h-3 text-amber-600 shrink-0" />
+                        <span>{wakeUpInfo.wakeUpTimeStr} 기상알람</span>
+                      </span>
+                    )}
 
                     {/* T맵 재계산 아이콘 버튼 */}
                     <button
@@ -2604,6 +2636,28 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* 3. 오전 출발 기상 알림 설정 */}
+              <div className="p-3.5 bg-amber-50/70 rounded-xl border border-amber-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center space-x-2 text-xs font-bold text-amber-900 cursor-pointer">
+                    <Bell className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>오전 출발 60분 전 기상 알림 (구글 캘린더)</span>
+                  </label>
+                  <input
+                    type="checkbox"
+                    checked={earlyDepartureAlarm}
+                    onChange={(e) => setEarlyDepartureAlarm(e.target.checked)}
+                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500 cursor-pointer"
+                  />
+                </div>
+                <p className="text-xs text-amber-800/90 leading-relaxed">
+                  출발시간이 <b>오전 10시 이전</b>인 경우, 출발시간보다 <b>60분 전</b>에 스마트폰 구글 캘린더에서 기상 알람(팝업)이 울리도록 자동 설정됩니다.
+                </p>
+                <div className="p-2 bg-white/80 rounded-lg border border-amber-200/70 text-[11px] text-amber-900 font-medium">
+                  💡 <b>동작 예시:</b> 08:30 출발 일정 ➔ <b>07:30</b>에 기상 알람 울림
+                </div>
+              </div>
             </div>
 
             {/* 하단 닫기 / 저장 버튼 */}
@@ -2625,7 +2679,15 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   if (typeof window !== "undefined") {
                     localStorage.setItem(AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY, String(autoDeleteTravel));
                     localStorage.setItem(TRAVEL_DELETE_CRITERION_STORAGE_KEY, travelDeleteCriterion);
+                    localStorage.setItem(EARLY_DEPARTURE_ALARM_STORAGE_KEY, String(earlyDepartureAlarm));
                   }
+                  // 서버 user_settings.json에도 기상 알림 설정 동기화
+                  fetch("/api/settings/user-config", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ earlyDepartureAlarm }),
+                  }).catch(() => {});
+
                   lastBufferClosedAtRef.current = Date.now();
                   markModalClosedNow();
                   setIsTravelDeleteModalOpen(false);

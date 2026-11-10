@@ -49,6 +49,7 @@ export interface UserConfigFileData {
   tmapApiKey: string;
   geminiApiKey: string;
   arrivalBufferRules: ArrivalBufferRule[];
+  earlyDepartureAlarm?: boolean; // 오전 10시 이전 출발 60분 전 기상 알림 활성화 (기본값: true)
   tempOriginAddress?: string; // 오늘 하루 임시 출발지 주소
   tempOriginDate?: string;    // 오늘 하루 임시 출발지 적용 KST 날짜 (YYYY-MM-DD)
   updatedAt?: string;
@@ -196,6 +197,7 @@ export async function getServerUserConfig(): Promise<UserConfigFileData> {
         Array.isArray(parsed.arrivalBufferRules) && parsed.arrivalBufferRules.length > 0
           ? parsed.arrivalBufferRules
           : DEFAULT_ARRIVAL_BUFFER_RULES,
+      earlyDepartureAlarm: parsed.earlyDepartureAlarm !== false,
       tempOriginAddress: typeof parsed.tempOriginAddress === "string" ? parsed.tempOriginAddress.trim() : "",
       tempOriginDate: typeof parsed.tempOriginDate === "string" ? parsed.tempOriginDate.trim() : "",
       updatedAt: parsed.updatedAt || new Date().toISOString(),
@@ -206,6 +208,7 @@ export async function getServerUserConfig(): Promise<UserConfigFileData> {
       tmapApiKey: "",
       geminiApiKey: "",
       arrivalBufferRules: DEFAULT_ARRIVAL_BUFFER_RULES,
+      earlyDepartureAlarm: true,
       tempOriginAddress: "",
       tempOriginDate: "",
       updatedAt: new Date().toISOString(),
@@ -247,6 +250,10 @@ export async function saveServerUserConfig(data: Partial<UserConfigFileData>): P
     arrivalBufferRules: Array.isArray(data.arrivalBufferRules) && data.arrivalBufferRules.length > 0
       ? data.arrivalBufferRules
       : current.arrivalBufferRules,
+    earlyDepartureAlarm:
+      data.earlyDepartureAlarm !== undefined
+        ? Boolean(data.earlyDepartureAlarm)
+        : current.earlyDepartureAlarm !== false,
     tempOriginAddress: typeof data.tempOriginAddress === "string"
       ? data.tempOriginAddress.trim()
       : current.tempOriginAddress || "",
@@ -404,6 +411,7 @@ export async function getUserProfileByEmail(
     tmapApiKey: initialTmapKey,
     geminiApiKey: initialGeminiKey,
     arrivalBufferRules: initialRules,
+    earlyDepartureAlarm: true,
     tempOriginAddress: "",
     tempOriginDate: "",
     updatedAt: nowIso,
@@ -463,6 +471,10 @@ export async function saveUserProfileByEmail(
       Array.isArray(data.arrivalBufferRules) && data.arrivalBufferRules.length > 0
         ? data.arrivalBufferRules
         : current.arrivalBufferRules,
+    earlyDepartureAlarm:
+      data.earlyDepartureAlarm !== undefined
+        ? Boolean(data.earlyDepartureAlarm)
+        : current.earlyDepartureAlarm !== false,
     tempOriginAddress:
       typeof data.tempOriginAddress === "string"
         ? data.tempOriginAddress.trim()

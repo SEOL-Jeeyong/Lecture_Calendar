@@ -13,7 +13,16 @@ import {
   parseStructuredLectureSections,
   cleanLectureRoomField,
 } from "@/lib/parser";
-import { sanitizeAddressField, isLikelyAddress, resolveShortLocationName, formatTravelSummary, format24HourTime, isLectureTimePassed } from "@/lib/traffic";
+import {
+  sanitizeAddressField,
+  isLikelyAddress,
+  resolveShortLocationName,
+  formatTravelSummary,
+  format24HourTime,
+  isLectureTimePassed,
+  isEarlyDepartureTime,
+  getWakeUpTime,
+} from "@/lib/traffic";
 import { cleanHtmlToPlainText } from "@/lib/utils";
 import {
   checkIfTravelEvent,
@@ -431,6 +440,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
           return parsed.travelMinutes || 45;
         })(),
         relatedLectureId: parsed.relatedLectureId || "",
+        hasWakeupAlarm: isTravel ? isEarlyDepartureTime(startDateTime) : undefined,
+        wakeupAlarmTime: isTravel && isEarlyDepartureTime(startDateTime) ? getWakeUpTime(startDateTime, 60)?.wakeUpTimeStr : undefined,
         updatedAt: effectiveUpdatedAt,
       };
     }
@@ -536,6 +547,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
       }
       return 45;
     })(),
+    hasWakeupAlarm: isTravel ? isEarlyDepartureTime(startDateTime) : undefined,
+    wakeupAlarmTime: isTravel && isEarlyDepartureTime(startDateTime) ? getWakeUpTime(startDateTime, 60)?.wakeUpTimeStr : undefined,
     updatedAt: event.updated || new Date().toISOString(),
   };
 }

@@ -4072,6 +4072,8 @@ export default function HomePage() {
               currentDate={currentDate}
               lectures={filteredLectures}
               onlyLectures={monthlyLectureOnly}
+              onPrevMonth={handlePrevMonth}
+              onNextMonth={handleNextMonth}
               onSelectLecture={(item) => {
                 pushModalHistoryStep();
                 setSelectedLecture(item);

@@ -80,6 +80,57 @@ export const DEFAULT_ARRIVAL_BUFFER_RULES: ArrivalBufferRule[] = [
 export const ARRIVAL_BUFFER_RULES_STORAGE_KEY = "user_arrival_buffer_rules";
 export const AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY = "user_auto_delete_passed_travel";
 export const TRAVEL_DELETE_CRITERION_STORAGE_KEY = "user_travel_delete_criterion"; // "start" (강의 시작시간 경과) | "end" (강의 종료시간 경과)
+export const EARLY_DEPARTURE_ALARM_STORAGE_KEY = "user_early_departure_alarm"; // 오전 10시 이전 출발 60분 전 기상 알림 (기본값: true)
+export const EARLY_DEPARTURE_THRESHOLD_HOUR = 10; // 오전 10시 이전 기준
+export const EARLY_DEPARTURE_REMINDER_MINUTES = 60; // 기상 알림: 출발 60분 전
+
+/**
+ * 오전 출발(10시 이전) 60분 전 기상 알림 활성화 여부 조회 (기본값: true - 활성화)
+ */
+export function getSavedEarlyDepartureAlarm(): boolean {
+  if (typeof window === "undefined") {
+    return true;
+  }
+  try {
+    const raw = localStorage.getItem(EARLY_DEPARTURE_ALARM_STORAGE_KEY);
+    if (raw === null) return true; // 기본값: 활성화
+    return raw === "true";
+  } catch (e) {
+    console.warn("기상 알림 설정 로드 실패:", e);
+    return true;
+  }
+}
+
+/**
+ * 출발 시각이 오전 10시 이전(00:00 ~ 09:59)인지 판별하는 헬퍼
+ */
+export function isEarlyDepartureTime(
+  startDateTime?: string | null,
+  thresholdHour: number = EARLY_DEPARTURE_THRESHOLD_HOUR
+): boolean {
+  if (!startDateTime) return false;
+  const timeStr = format24HourTime(startDateTime);
+  if (!timeStr) return false;
+  const [hourStr] = timeStr.split(":");
+  const hour = parseInt(hourStr, 10);
+  return !isNaN(hour) && hour < thresholdHour;
+}
+
+/**
+ * 출발 시각 기준 N분(기본 60분) 전 기상 알람 시각 계산
+ */
+export function getWakeUpTime(
+  departureTimeIso: string,
+  reminderMinutes: number = EARLY_DEPARTURE_REMINDER_MINUTES
+): { wakeUpIso: string; wakeUpTimeStr: string } | null {
+  if (!departureTimeIso) return null;
+  const depDate = parseKstDate(departureTimeIso);
+  if (isNaN(depDate.getTime())) return null;
+  const wakeUpDate = new Date(depDate.getTime() - reminderMinutes * 60 * 1000);
+  const wakeUpIso = formatKstIsoString(wakeUpDate);
+  const wakeUpTimeStr = format24HourTime(wakeUpIso);
+  return { wakeUpIso, wakeUpTimeStr };
+}
 
 /**
  * 지난 강의 출발일정 자동 삭제 활성화 여부 조회 (기본값: true - 활성화)
@@ -1065,6 +1116,10 @@ export function createTravelScheduleItem(
     bufferRules
   );
 
+  const isEarly = isEarlyDepartureTime(traffic.departureTime);
+  const wakeUp = isEarly ? getWakeUpTime(traffic.departureTime, EARLY_DEPARTURE_REMINDER_MINUTES) : null;
+  const wakeUpLine = wakeUp ? `\n⏰ 기상 알림: ${wakeUp.wakeUpTimeStr} (출발 60분 전 알람)` : "";
+
   return {
     id: `travel_${lecture.id}`,
     summary: formatTravelSummary(traffic.departureTime, traffic.arrivalTargetTime),
@@ -1080,7 +1135,7 @@ export function createTravelScheduleItem(
     fee: 0,
     parking: "",
     supplies: "",
-    notes: `[권장 출발시간]\n출발지: ${originAddress || DEFAULT_ORIGIN_ADDRESS}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)} (${traffic.arrivalBufferMinutes}분 전 도착)\n소요시간: ${traffic.travelMinutes}분`,
+    notes: `[권장 출발시간]\n출발지: ${originAddress || DEFAULT_ORIGIN_ADDRESS}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)} (${traffic.arrivalBufferMinutes}분 전 도착)\n소요시간: ${traffic.travelMinutes}분${wakeUpLine}`,
     isCompleted: lecture.isCompleted,
     isPaid: lecture.isPaid,
     isTravelItem: true,
@@ -1091,6 +1146,8 @@ export function createTravelScheduleItem(
     travelMinutes: traffic.travelMinutes,
     departureTime: traffic.departureTime,
     arrivalTargetTime: traffic.arrivalTargetTime,
+    hasWakeupAlarm: isEarly,
+    wakeupAlarmTime: wakeUp?.wakeUpTimeStr,
   };
 }
 

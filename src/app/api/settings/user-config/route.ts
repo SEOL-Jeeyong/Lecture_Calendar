@@ -51,6 +51,7 @@ export async function GET(req: NextRequest) {
             tmapApiKey: "",
             geminiApiKey: "",
             arrivalBufferRules: DEFAULT_ARRIVAL_BUFFER_RULES,
+            earlyDepartureAlarm: true,
             tempOriginAddress: "",
             tempOriginDate: "",
           },
@@ -91,6 +92,7 @@ export async function GET(req: NextRequest) {
           tmapApiKey: profile.tmapApiKey,     // 사용자 본인이 직접 등록한 키만 반환 (미등록 시 "")
           geminiApiKey: profile.geminiApiKey, // 사용자 본인이 직접 등록한 키만 반환 (미등록 시 "")
           arrivalBufferRules: profile.arrivalBufferRules,
+          earlyDepartureAlarm: profile.earlyDepartureAlarm !== false,
           tempOriginAddress: profile.tempOriginAddress || "",
           tempOriginDate: profile.tempOriginDate || "",
           updatedAt: profile.updatedAt,
@@ -163,6 +165,7 @@ export async function POST(req: NextRequest) {
         explicitDeleteGemini: Boolean(body.explicitDeleteGemini),
         explicitDeleteTmap: Boolean(body.explicitDeleteTmap),
         arrivalBufferRules: body.arrivalBufferRules,
+        earlyDepartureAlarm: body.earlyDepartureAlarm !== undefined ? Boolean(body.earlyDepartureAlarm) : undefined,
         hasCompletedOnboarding: true,
         lastExpiredAlertDate: body.lastExpiredAlertDate,
       },

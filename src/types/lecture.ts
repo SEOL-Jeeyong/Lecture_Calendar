@@ -42,6 +42,8 @@ export interface LectureItem {
   arrivalTargetTime?: string; // 강의 30분 전 도착 목표 일시 (ISO 형식)
   isTravelItem?: boolean; // 해당 아이템이 '출발/이동(회색)' 일정인지 여부
   relatedLectureId?: string; // 연결된 원본 강의 ID
+  hasWakeupAlarm?: boolean; // 오전 10시 이전 출발 60분 전 기상 알람 적용 여부
+  wakeupAlarmTime?: string; // 계산된 기상 알람 시각 (HH:mm)
 
   // 10가지 가독성 색상 & 폰트 프리셋 ID
   colorPresetId?: string;
