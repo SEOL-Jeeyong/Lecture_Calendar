@@ -157,10 +157,12 @@ function formatTmapRouteDisplay(summary: string, isFromHome: boolean): string {
 
 /**
  * 세부 내용 텍스트 내의 모든 한국 전화번호(010, 02, 031~064, 070, 050x, 080, 1588 등)를
- * 터치/클릭 시 다이얼 키패드 화면으로 바로 연결되는 파란색 링크 텍스트로 활성화하여 렌더링
+ * 스마트폰 앱 환경에서만 터치/클릭 시 다이얼 키패드 화면으로 바로 연결되는 파란색 링크 텍스트로 활성화하여 렌더링
+ * (PC 앱에서는 순수 텍스트 그대로 표시)
  */
-function renderTextWithPhoneLinks(text: string): React.ReactNode {
+function renderTextWithPhoneLinks(text: string, isMobile: boolean = true): React.ReactNode {
   if (!text) return null;
+  if (!isMobile) return text;
 
   // 010(모바일), 02(서울), 031~064(전국 유선), 070(인터넷), 050x, 080 및 전국대표번호(15xx, 16xx, 18xx) 정규식
   const phoneRegex =
@@ -242,8 +244,23 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const [autoDeleteTravel, setAutoDeleteTravel] = useState<boolean>(true);
   const [travelDeleteCriterion, setTravelDeleteCriterion] = useState<"start" | "end">("start");
   const [earlyDepartureAlarm, setEarlyDepartureAlarm] = useState<boolean>(true);
-  // 세부 내용 편집 모드 여부 (신규 생성 시 편집 모드, 기존 조회 시 구글 캘린더처럼 전화번호가 활성화되는 보기 모드 기본)
+  // 스마트폰(모바일) 환경 감지 (전화번호 활성화 및 모바일 전용 기능 분기)
+  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(false);
+  // 세부 내용 편집 모드 여부 (스마트폰에서는 보기 모드 기본, PC에서는 항상 편집 모드 유지)
   const [isEditingDescription, setIsEditingDescription] = useState<boolean>(false);
+
+  useEffect(() => {
+    const checkMobile = () => {
+      if (typeof window === "undefined") return false;
+      const ua = navigator.userAgent || "";
+      const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
+      return isMobileUA || window.innerWidth < 640;
+    };
+    setIsMobileDevice(checkMobile());
+    const onResize = () => setIsMobileDevice(checkMobile());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const { backdropProps, contentProps } = useBackdropClose(onClose);
   const {
@@ -685,7 +702,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         setTmapRouteSummary("");
         setTmapError("");
         setTmapNeedsKey(false);
-        setIsEditingDescription(Boolean((item.id || "").startsWith("new_") || !item.summary));
+        setIsEditingDescription(!isMobileDevice || Boolean((item.id || "").startsWith("new_") || !item.summary));
         return;
       }
 
@@ -938,7 +955,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       setTmapDestRegion("");
       setTmapError("");
       setTmapNeedsKey(false);
-      setIsEditingDescription(Boolean((item.id || "").startsWith("new_") || !item.summary));
+      setIsEditingDescription(!isMobileDevice || Boolean((item.id || "").startsWith("new_") || !item.summary));
 
       // 달력에 아직 확정된 출발일정 배지가 없는 경우에만 모달 오픈 시 T맵 자동 조회 실행
       // (단, 강의 시작 시간이 이미 지난 강의는 출발 안내 박스가 표시되지 않으므로 불필요한 T맵 조회 생략)
@@ -2451,7 +2468,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
           {/* 항목 칸막이를 없애고 1~8번 번호와 줄바꿈 텍스트로 구글 캘린더와 동일하게 기록하는 통합 영역 */}
           <div className="space-y-2.5">
-            {/* 단일 통합 텍스트창 (기본 상태는 전화번호가 활성화되는 보기 모드, 내용 수정 클릭 시 textarea로 전환) */}
+            {/* 단일 통합 텍스트창 (스마트폰 앱에서는 전화번호 링크가 활성화되는 보기 모드 제공, PC 앱에서는 항상 편집 textarea 유지) */}
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="flex items-center space-x-1 font-bold text-slate-700 text-xs">
@@ -2459,72 +2476,75 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   <span>세부 내용</span>
                 </label>
 
-                {/* 보기 모드 / 내용 수정 모드 토글 버튼 */}
-                {isEditingDescription ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (formData.isLecture) {
-                        const structured = parseStructuredLectureSections(formData.rawDescription || "");
-                        if (structured && structured.isStructured) {
-                          const syncedFee =
-                            typeof structured.fee === "number"
-                              ? structured.fee
-                              : (formData.fee || 0);
-                          const normalized = formatStructuredLectureText({
-                            ...formData,
-                            ...structured,
-                            fee: syncedFee,
-                            isPaid: Boolean(formData.isPaid),
-                            paidDate: formData.isPaid ? (formData.paidDate || "") : "",
-                          });
-                          setFormData((prev) =>
-                            prev
-                              ? {
-                                  ...prev,
-                                  ...structured,
-                                  fee: syncedFee,
-                                  isPaid: Boolean(prev.isPaid),
-                                  paidDate: prev.isPaid ? (prev.paidDate || "") : "",
-                                  rawDescription: normalized,
-                                }
-                              : null
-                          );
+                {/* 스마트폰 앱 전용: 보기 모드 / 내용 수정 모드 토글 버튼 (PC 앱에서는 표시하지 않음) */}
+                {isMobileDevice && (
+                  isEditingDescription ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (formData.isLecture) {
+                          const structured = parseStructuredLectureSections(formData.rawDescription || "");
+                          if (structured && structured.isStructured) {
+                            const syncedFee =
+                              typeof structured.fee === "number"
+                                ? structured.fee
+                                : (formData.fee || 0);
+                            const normalized = formatStructuredLectureText({
+                              ...formData,
+                              ...structured,
+                              fee: syncedFee,
+                              isPaid: Boolean(formData.isPaid),
+                              paidDate: formData.isPaid ? (formData.paidDate || "") : "",
+                            });
+                            setFormData((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    ...structured,
+                                    fee: syncedFee,
+                                    isPaid: Boolean(prev.isPaid),
+                                    paidDate: prev.isPaid ? (prev.paidDate || "") : "",
+                                    rawDescription: normalized,
+                                  }
+                                : null
+                            );
+                          }
                         }
-                      }
-                      setIsEditingDescription(false);
-                    }}
-                    className="flex items-center space-x-1 px-2 py-0.5 text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:bg-blue-50 border border-blue-200 rounded-md transition-all active:scale-95 cursor-pointer"
-                    title="전화번호가 활성화되는 보기 모드로 전환"
-                  >
-                    <Eye className="w-3 h-3 text-blue-600" />
-                    <span>보기 모드 (전화번호 링크)</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsEditingDescription(true);
-                      setTimeout(() => {
-                        adjustTextareaHeight();
-                        textareaRef.current?.focus();
-                      }, 50);
-                    }}
-                    className="flex items-center space-x-1 px-2 py-0.5 text-[11px] font-bold text-slate-600 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 rounded-md transition-all active:scale-95 cursor-pointer"
-                    title="세부 내용 직접 타이핑 및 편집"
-                  >
-                    <Pencil className="w-3 h-3 text-slate-500" />
-                    <span>내용 수정</span>
-                  </button>
+                        setIsEditingDescription(false);
+                      }}
+                      className="flex items-center space-x-1 px-2 py-0.5 text-[11px] font-bold text-blue-600 hover:text-blue-700 hover:bg-blue-50 border border-blue-200 rounded-md transition-all active:scale-95 cursor-pointer"
+                      title="전화번호가 활성화되는 보기 모드로 전환"
+                    >
+                      <Eye className="w-3 h-3 text-blue-600" />
+                      <span>보기 모드 (전화번호 링크)</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEditingDescription(true);
+                        setTimeout(() => {
+                          adjustTextareaHeight();
+                          textareaRef.current?.focus();
+                        }, 50);
+                      }}
+                      className="flex items-center space-x-1 px-2 py-0.5 text-[11px] font-bold text-slate-600 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 rounded-md transition-all active:scale-95 cursor-pointer"
+                      title="세부 내용 직접 타이핑 및 편집"
+                    >
+                      <Pencil className="w-3 h-3 text-slate-500" />
+                      <span>내용 수정</span>
+                    </button>
+                  )
                 )}
               </div>
 
-              {!isEditingDescription ? (
+              {/* 스마트폰 환경이면서 보기 모드일 때만 전화번호 활성화 뷰 제공, PC에서는 항상 기본 textarea 제공 */}
+              {isMobileDevice && !isEditingDescription ? (
                 <div
                   className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] leading-relaxed font-normal text-slate-800 bg-white min-h-[88px] max-h-[280px] sm:max-h-[360px] overflow-y-auto whitespace-pre-wrap select-text touch-pan-y shadow-2xs"
                 >
                   {formData.rawDescription && formData.rawDescription.trim() ? (
-                    renderTextWithPhoneLinks(formData.rawDescription)
+                    renderTextWithPhoneLinks(formData.rawDescription, true)
                   ) : (
                     <div
                       onClick={() => {

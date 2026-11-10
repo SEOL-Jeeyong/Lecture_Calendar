@@ -440,32 +440,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div
         {...contentProps}
-        className="relative w-full max-w-md max-h-[86dvh] sm:max-h-[88vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
+        className="relative w-full max-w-lg sm:max-w-xl max-h-[86dvh] sm:max-h-[88vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
       >
-        {/* 헤더 (상단 고정) */}
-        <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
-          <div className="flex items-center space-x-2">
-            <Navigation className="w-5 h-5 text-blue-600" />
-            <h2 className="text-base font-bold text-slate-900">
+        {/* 헤더 (상단 고정: 제목 좌측, QR코드 전송 버튼 우측 배치) */}
+        <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center space-x-2 shrink-0">
+            <Navigation className="w-5 h-5 text-blue-600 shrink-0" />
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 whitespace-nowrap">
               사용자 기본정보 설정
             </h2>
             {alertMode === "onboarding" && (
-              <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold whitespace-nowrap">
                 초기 설정
               </span>
             )}
             {alertMode === "expired" && (
-              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold">
+              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold whitespace-nowrap">
                 기본 키 만료
               </span>
             )}
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-slate-200 text-slate-500 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsQrSyncOpen(true)}
+              className="h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+              title="스마트폰 카메라로 스캔하여 즉시 연동"
+            >
+              <QrCode className="w-3.5 h-3.5 shrink-0" />
+              <span className="whitespace-nowrap">스마트폰으로 기본정보 전송(QR코드)</span>
+            </button>
+
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-full hover:bg-slate-200 text-slate-500 transition-colors shrink-0"
+              aria-label="닫기"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* 폼 (내부 본문 스크롤 + 하단 버튼 고정) */}
@@ -511,57 +525,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {/* 📂 상단 안내 영역: 기기 보관 원칙 및 스마트폰 QR 전송 */}
+          {/* 📂 상단 안내 영역: 기기 보관 원칙 및 기기 저장 정보로 채우기 */}
           <div className="flex flex-col gap-2 pt-0.5 pb-1 text-center">
             <div className="leading-snug">
               <p className="text-sm font-bold text-slate-800 tracking-tight">
                 입력하신 정보는 브라우저(기기)에만 안전하게 보관됩니다.
               </p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                이 기본정보는 QR코드를 통해 스마트폰에 전송할 수 있습니다.
-              </p>
             </div>
             
-            <div className="flex flex-col sm:flex-row gap-1.5 w-full">
-              <button
-                type="button"
-                onClick={() => setIsQrSyncOpen(true)}
-                className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm shadow-blue-500/20 active:scale-[0.99] transition-all cursor-pointer"
-                title="스마트폰 카메라로 스캔하여 즉시 연동"
+            <button
+              type="button"
+              onClick={handleLoadFromDevice}
+              className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs active:scale-[0.99] transition-all cursor-pointer"
+              title="기기(브라우저)에 저장된 기본정보 불러오기"
+            >
+              <span
+                className={`inline-flex items-center justify-center gap-1.5 transition-opacity duration-200 ease-in-out ${
+                  isBtnTextFading ? "opacity-0" : "opacity-100"
+                }`}
               >
-                <QrCode className="w-3.5 h-3.5" />
-                <span>스마트폰으로 기본정보 전송(QR코드)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLoadFromDevice}
-                className="h-9 inline-flex items-center justify-center gap-1 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium active:scale-[0.99] transition-all cursor-pointer"
-                title="기기(브라우저)에 저장된 기본정보 불러오기"
-              >
-                <span
-                  className={`inline-flex items-center justify-center gap-1 transition-opacity duration-200 ease-in-out ${
-                    isBtnTextFading ? "opacity-0" : "opacity-100"
-                  }`}
-                >
-                  {btnNotice ? (
-                    <>
-                      {btnNotice.type === "info" && <Info className="w-3 h-3 text-blue-500 shrink-0" />}
-                      {btnNotice.type === "success" && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
-                      {btnNotice.type === "error" && <AlertCircle className="w-3 h-3 text-rose-500 shrink-0" />}
-                      <span className={`truncate ${btnNotice.type === "error" ? "text-rose-600 font-bold" : "text-emerald-700 font-bold"}`}>
-                        {btnNotice.text}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <FolderDown className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span>기기에 저장된 정보로 채우기</span>
-                    </>
-                  )}
-                </span>
-              </button>
-            </div>
+                {btnNotice ? (
+                  <>
+                    {btnNotice.type === "info" && <Info className="w-3.5 h-3.5 text-blue-500 shrink-0" />}
+                    {btnNotice.type === "success" && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                    {btnNotice.type === "error" && <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
+                    <span className={`truncate ${btnNotice.type === "error" ? "text-rose-600 font-bold" : "text-emerald-700 font-bold"}`}>
+                      {btnNotice.text}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <FolderDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span>기기에 저장된 정보로 채우기</span>
+                  </>
+                )}
+              </span>
+            </button>
           </div>
 
           {/* 📍 출발지 주소 설정 카드 (기본 출발지 vs 임시 출발지 상호 배타적 대칭 구조) */}
