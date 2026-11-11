@@ -373,9 +373,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     }
   };
 
-  // 세부 내용(메모) 영역 동적 최대 높이 계산 (PC에서 모달 길이를 늘리면 세부 내용도 시원하게 함께 확장)
+  // 세부 내용(메모) 영역 동적 최대 높이 계산
+  // - 스마트폰(모바일)에서는 내부 스크롤 박스로 가두지 않고(null), 모달 본문 스크롤을 통해 전체 내용을 끝까지 시원하게 볼 수 있도록 함
+  // - PC에서는 사용자가 모달 길이를 늘리면 세부 내용 영역도 비례하여 확장
   const dynamicNotesMaxHeight = React.useMemo(() => {
-    if (isMobileDevice) return 280;
+    if (isMobileDevice) return null;
     if (customModalHeight) {
       // 기본 모달 높이(약 650px) 대비 확장된 길이만큼 세부 내용 영역의 최대 높이도 비례하여 확장
       const extra = Math.max(0, customModalHeight - 650);
@@ -404,6 +406,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   });
 
   const formRef = useRef<HTMLFormElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const titleInputRef = useRef<HTMLTextAreaElement | null>(null);
   const paidDateInputRef = useRef<HTMLInputElement | null>(null);
@@ -427,7 +430,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
   // 세부내용 텍스트 유무 및 엔터(줄바꿈)에 따른 스마트 높이 자동 조절
   // - 텍스트가 없으면 3~4칸 높이(약 88px)로 축소하여 하단 버튼이 바로 보이도록 함
-  // - 텍스트 입력 및 엔터 줄바꿈 시 내용에 맞춰 자동 확장 (PC에서 모달 길이를 늘리면 그에 맞춰 dynamicNotesMaxHeight까지 확장)
+  // - 텍스트 입력 및 엔터 줄바꿈 시 내용에 맞춰 자동 확장
+  // - PC에서는 dynamicNotesMaxHeight까지 확장 후 스크롤 생성, 모바일에서는 내용 전체 높이만큼 자연스럽게 자동 확장되어 내부 스크롤 갇힘 방지
   const adjustTextareaHeight = () => {
     const el = textareaRef.current;
     if (!el) return;
@@ -442,9 +446,15 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       return;
     }
 
-    const calculatedHeight = Math.min(Math.max(el.scrollHeight, minHeight), maxHeight);
-    el.style.height = `${calculatedHeight}px`;
-    el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+    if (maxHeight) {
+      const calculatedHeight = Math.min(Math.max(el.scrollHeight, minHeight), maxHeight);
+      el.style.height = `${calculatedHeight}px`;
+      el.style.overflowY = el.scrollHeight > maxHeight ? "auto" : "hidden";
+    } else {
+      // 모바일 등 maxHeight 제한이 없는 경우 내용 전체 높이에 맞춰 자동 확장
+      el.style.height = `${Math.max(el.scrollHeight, minHeight)}px`;
+      el.style.overflowY = "hidden";
+    }
   };
 
   useEffect(() => {
@@ -473,11 +483,11 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   }, [isOpen, formData?.id]);
 
   // 스마트폰 터치 환경에서 세부내용 박스(textarea)를 터치하고 위아래로 쓸어올려도
-  // 팝업창 전체 폼이 멈추지 않고 부드럽게 스크롤되도록 터치 이벤트 연동
+  // 팝업창 본문 스크롤이 멈추지 않고 부드럽게 스크롤되도록 터치 이벤트 연동
   const handleTextareaTouchStart = (e: React.TouchEvent<HTMLTextAreaElement>) => {
     if (e.touches.length === 1) {
       touchStartYRef.current = e.touches[0].clientY;
-      touchStartScrollTopRef.current = formRef.current?.scrollTop || 0;
+      touchStartScrollTopRef.current = scrollBodyRef.current?.scrollTop || 0;
       isTouchDraggingRef.current = true;
     }
   };
@@ -485,8 +495,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const handleTextareaTouchMove = (e: React.TouchEvent<HTMLTextAreaElement>) => {
     if (!isTouchDraggingRef.current || e.touches.length !== 1) return;
     const textarea = e.currentTarget;
-    const form = formRef.current;
-    if (!form) return;
+    const scrollContainer = scrollBodyRef.current;
+    if (!scrollContainer) return;
 
     const currentY = e.touches[0].clientY;
     const deltaY = touchStartYRef.current - currentY; // 위로 쓸어올리면 양수(화면 아래로 스크롤)
@@ -496,19 +506,19 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       textarea.style.overflowY !== "hidden";
 
     if (!isTextareaScrollable) {
-      // textarea 내부에 스크롤할 내용이 없으면 모달 팝업 폼 전체를 직접 스크롤
-      form.scrollTop = touchStartScrollTopRef.current + deltaY;
+      // textarea 내부에 스크롤할 내용이 없으면 모달 팝업 본문 스크롤 전체를 직접 스크롤
+      scrollContainer.scrollTop = touchStartScrollTopRef.current + deltaY;
       return;
     }
 
     // textarea 내부에 자체 스크롤할 내용이 있는 경우:
-    // 맨 위에서 더 아래로 내리거나 맨 아래에서 더 위로 올릴 때 폼 스크롤 연동
+    // 맨 위에서 더 아래로 내리거나 맨 아래에서 더 위로 올릴 때 본문 스크롤 연동
     const atTop = textarea.scrollTop <= 0 && deltaY < 0;
     const atBottom =
       textarea.scrollTop + textarea.clientHeight >= textarea.scrollHeight - 2 && deltaY > 0;
 
     if (atTop || atBottom) {
-      form.scrollTop = touchStartScrollTopRef.current + deltaY;
+      scrollContainer.scrollTop = touchStartScrollTopRef.current + deltaY;
     }
   };
 
@@ -2051,9 +2061,14 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
         <form
           ref={formRef}
           onSubmit={handleSubmit}
-          className="px-4 sm:px-5 py-3.5 pb-6 overflow-y-auto overscroll-contain touch-pan-y space-y-2.5 flex-1 min-h-0 text-sm"
-          style={{ WebkitOverflowScrolling: "touch" }}
+          className="flex flex-col flex-1 min-h-0 text-sm overflow-hidden"
         >
+          {/* 스크롤 가능한 본문 영역: 하단 버튼 영역과 완전히 분리되어 스크롤 시 버튼 뒤로 내용이 가려지지 않음 */}
+          <div
+            ref={scrollBodyRef}
+            className="flex-1 min-h-0 px-4 sm:px-5 py-3.5 pb-6 overflow-y-auto overscroll-contain touch-pan-y space-y-2.5"
+            style={{ WebkitOverflowScrolling: "touch" }}
+          >
           {/* 📝 일정 제목 및 날짜/시간 직접 수정 섹션 */}
           <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white space-y-2 shadow-xs">
             {/* 1. 제목 수정 (엔터키 줄바꿈 지원: 4줄까지 칸이 늘어나고 5줄부터 스크롤 생성) + 우측 일반/강의일정 스위치 및 닫기(X) 버튼 */}
@@ -2627,8 +2642,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               {/* 스마트폰 환경이면서 보기 모드일 때만 전화번호 활성화 뷰 제공, PC에서는 항상 기본 textarea 제공 */}
               {isMobileDevice && !isEditingDescription ? (
                 <div
-                  style={{ maxHeight: `${dynamicNotesMaxHeight}px` }}
-                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] leading-relaxed font-normal text-slate-800 bg-white min-h-[88px] overflow-y-auto whitespace-pre-wrap select-text touch-pan-y overscroll-contain shadow-2xs"
+                  style={dynamicNotesMaxHeight ? { maxHeight: `${dynamicNotesMaxHeight}px` } : undefined}
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] leading-relaxed font-normal text-slate-800 bg-white min-h-[88px] whitespace-pre-wrap select-text shadow-2xs"
                 >
                   {((formData.rawDescription && formData.rawDescription.trim()) || (formData.notes && formData.notes.trim())) ? (
                     renderTextWithPhoneLinks((formData.rawDescription && formData.rawDescription.trim()) || formData.notes || "", true)
@@ -2654,7 +2669,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   ref={textareaRef}
                   rows={3}
                   value={formData.rawDescription ?? ""}
-                  style={{ maxHeight: `${dynamicNotesMaxHeight}px` }}
+                  style={dynamicNotesMaxHeight ? { maxHeight: `${dynamicNotesMaxHeight}px` } : undefined}
                   onChange={(e) => {
                     handleChange("rawDescription", e.target.value);
                     adjustTextareaHeight();
@@ -2701,49 +2716,50 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 강사료\n\n\n8. 참고사항\n"
                       : "세부 내용을 입력하세요 (엔터키로 줄바꿈 가능)"
                   }
-                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white touch-pan-y min-h-[88px] max-h-[280px] sm:max-h-[360px] transition-[height] duration-75"
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white touch-pan-y min-h-[88px] sm:max-h-[360px] transition-[height] duration-75"
                 />
               )}
             </div>
           </div>
+        </div>
 
-          {/* 하단 버튼 영역: 스크롤 시에도 바닥에 예쁘게 떠있는 스티키 바 */}
-          <div className="sticky bottom-0 z-10 flex items-center justify-between pt-3 pb-1 -mx-4 sm:-mx-5 px-4 sm:px-5 sm:pr-8 bg-white/95 backdrop-blur-xs border-t border-slate-200 mt-2 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.03)]">
-            {/* 왼쪽: 일정 삭제 버튼 */}
-            {onDelete ? (
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={isDeleting || isSaving}
-                className="flex items-center space-x-1.5 px-3.5 py-2 text-xs font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100/80 border border-rose-200/80 rounded-lg transition-all active:scale-95 disabled:opacity-50"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                <span>{isDeleting ? "삭제 중..." : "일정 삭제"}</span>
-              </button>
-            ) : (
-              <div />
-            )}
+        {/* 하단 고정 액션 버튼 바: 본문 스크롤 영역과 완전히 분리되어 스크롤 시에도 항상 바닥에 깔끔하게 고정 */}
+        <div className="shrink-0 z-10 flex items-center justify-between px-4 sm:px-5 py-2.5 sm:py-3 sm:pr-8 bg-white border-t border-slate-200 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.03)]">
+          {/* 왼쪽: 일정 삭제 버튼 */}
+          {onDelete ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={isDeleting || isSaving}
+              className="flex items-center space-x-1.5 px-3.5 py-2 text-xs font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100/80 border border-rose-200/80 rounded-lg transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+              <span>{isDeleting ? "삭제 중..." : "일정 삭제"}</span>
+            </button>
+          ) : (
+            <div />
+          )}
 
-            {/* 오른쪽: 취소 및 저장 버튼 */}
-            <div className="flex items-center space-x-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-              >
-                취소
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving || isDeleting}
-                className="flex items-center space-x-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-md shadow-blue-500/25 transition-all active:scale-95 disabled:opacity-50"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{isSaving ? "저장 중..." : "구글 캘린더에 저장"}</span>
-              </button>
-            </div>
+          {/* 오른쪽: 취소 및 저장 버튼 */}
+          <div className="flex items-center space-x-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving || isDeleting}
+              className="flex items-center space-x-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-md shadow-blue-500/25 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{isSaving ? "저장 중..." : "구글 캘린더에 저장"}</span>
+            </button>
           </div>
-        </form>
+        </div>
+      </form>
 
         {/* PC버전 전용 우측 하단 팝업창 세로 길이(높이) 조절 손잡이 */}
         {!isMobileDevice && (
