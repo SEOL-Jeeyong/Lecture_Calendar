@@ -545,24 +545,44 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
           </div>
         )}
 
-        {/* 수납 진행 바 */}
-        <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 sm:p-3.5 my-2">
-          <div className="flex justify-between text-xs text-slate-600 mb-2">
-            <span>
-              강의 완료율:{" "}
-              <b className="text-slate-800">
-                {stats.completedCount}/{stats.totalCount}건 ({completionRate}%)
-              </b>
-            </span>
-            <span>
-              수납 완료율: <b className="text-blue-700">{collectionRate}%</b>
-            </span>
+        {/* 강의 완료율 및 수납 완료율 진행 바 */}
+        <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 sm:p-3.5 my-2 space-y-2.5">
+          {/* 1. 강의 완료율 진행상황 bar (파란색 계통) */}
+          <div>
+            <div className="flex justify-between items-center text-xs text-slate-600 mb-1.5">
+              <span>
+                강의 완료율:{" "}
+                <b className="text-slate-800">
+                  {stats.completedCount}/{stats.totalCount}건
+                </b>
+              </span>
+              <span className="font-bold text-blue-600">{completionRate}%</span>
+            </div>
+            <div className="w-full h-2.5 bg-slate-200/80 rounded-full overflow-hidden flex">
+              <div
+                className="bg-blue-500 h-full transition-all duration-500 rounded-full"
+                style={{ width: `${completionRate}%` }}
+              />
+            </div>
           </div>
-          <div className="w-full h-2.5 bg-slate-200/80 rounded-full overflow-hidden flex">
-            <div
-              className="bg-emerald-500 h-full transition-all duration-500"
-              style={{ width: `${collectionRate}%` }}
-            />
+
+          {/* 2. 수납 완료율 진행상황 bar (초록색 계통) */}
+          <div>
+            <div className="flex justify-between items-center text-xs text-slate-600 mb-1.5">
+              <span>
+                수납 완료율:{" "}
+                <b className="text-slate-800">
+                  {stats.paidCount}/{stats.totalCount}건
+                </b>
+              </span>
+              <span className="font-bold text-emerald-600">{collectionRate}%</span>
+            </div>
+            <div className="w-full h-2.5 bg-slate-200/80 rounded-full overflow-hidden flex">
+              <div
+                className="bg-emerald-500 h-full transition-all duration-500 rounded-full"
+                style={{ width: `${collectionRate}%` }}
+              />
+            </div>
           </div>
         </div>
         </div>
