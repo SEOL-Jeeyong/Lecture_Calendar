@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { formatCurrency } from "@/lib/utils";
+import { sanitizeLectureFee } from "@/lib/parser";
 import { useModalEscape } from "@/lib/useModalEscape";
 import { useBackdropClose } from "@/lib/useBackdropClose";
 import { LectureItem, MonthlyStats } from "@/types/lecture";
@@ -524,7 +525,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                               !item.isPaid ? "text-rose-600" : "text-emerald-700"
                             }`}
                           >
-                            {formatCurrency(item.fee || 0)}
+                            {formatCurrency(sanitizeLectureFee(item.fee || 0))}
                           </span>
                         </div>
                         <div className="text-[11px] font-semibold text-slate-400 group-hover:text-blue-600 flex items-center gap-0.5 mt-0.5">

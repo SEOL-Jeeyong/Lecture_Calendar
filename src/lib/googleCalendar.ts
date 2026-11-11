@@ -12,6 +12,7 @@ import {
   formatStructuredLectureText,
   parseStructuredLectureSections,
   cleanLectureRoomField,
+  sanitizeLectureFee,
 } from "@/lib/parser";
 import {
   sanitizeAddressField,
@@ -259,13 +260,18 @@ export function mapEventToLectureItem(event: any): LectureItem {
           : null;
 
       const structuredFee = (activeStructured?.fee && activeStructured.fee > 0) ? activeStructured.fee : 0;
+      const parsedFeeCandidate = typeof parsed.fee === "number" && parsed.fee > 0 ? sanitizeLectureFee(parsed.fee) : 0;
+      const structuredFeeCandidate = sanitizeLectureFee(structuredFee);
+      const fallbackFeeCandidate = sanitizeLectureFee(fallbackParsed.fee || 0);
+
+      // 200만원 초과 숫자는 계좌/사업자번호 등 오인식이므로 0 처리 (MAX_LECTURE_FEE = 2,000,000)
       const finalFee = isTravel
         ? 0
-        : typeof parsed.fee === "number" && parsed.fee > 0
-          ? parsed.fee
-          : structuredFee > 0
-            ? structuredFee
-            : (fallbackParsed.fee || 0);
+        : parsedFeeCandidate > 0
+          ? parsedFeeCandidate
+          : structuredFeeCandidate > 0
+            ? structuredFeeCandidate
+            : fallbackFeeCandidate;
 
       // 제외 대상(건강/생활 루틴, 개발 업무, 강의 사후 사진/자료정리, 이동 블록, 단순 식사/통화/민원/메모)인 경우 과거 잘못 켜진 isLecture 플래그를 강제 해제
       const isExcludedRoutineOrDev = checkIfExcludedNonLectureEvent(restoredSummary, rawDescription);

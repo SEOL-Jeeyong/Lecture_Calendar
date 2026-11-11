@@ -17,7 +17,7 @@ import {
   EARLY_DEPARTURE_REMINDER_MINUTES,
 } from "@/lib/traffic";
 import { getServerUserConfig } from "@/lib/serverUserConfig";
-import { mergeConsecutiveLectures } from "@/lib/parser";
+import { mergeConsecutiveLectures, MAX_LECTURE_FEE } from "@/lib/parser";
 import { getEventDateRange, addDaysToDateStr } from "@/lib/utils";
 import { LectureItem } from "@/types/lecture";
 
@@ -318,7 +318,8 @@ export async function GET(req: NextRequest) {
               Boolean(oldSaved.isLecture) !== Boolean(it.isLecture) ||
               (oldSaved.organization || "").trim() !== (it.organization || "").trim() ||
               Boolean(oldSaved.isPaid) !== Boolean(it.isPaid) ||
-              (oldSaved.paidDate || "").trim() !== (it.paidDate || "").trim()
+              (oldSaved.paidDate || "").trim() !== (it.paidDate || "").trim() ||
+              (typeof oldSaved.fee === "number" && oldSaved.fee > MAX_LECTURE_FEE)
             ) {
               needsRetroPatch = true;
             }

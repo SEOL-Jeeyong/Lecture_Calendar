@@ -18,6 +18,30 @@ export const KOREAN_ADDRESS_REGEX =
   /(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|특별자치시|도|특별자치도)?\s+)?[가-힣]+(?:시|군|구)?\s+[가-힣\s\d,()~-]+(?:로|길|동|읍|면|리|번지)\s*[\d-]+(?:\s*번지)?(?:\s*\([^)]*(?:동|리|로|길)\))?/gi;
 
 /**
+ * 1회 강사료 최대 상한선 (200만 원)
+ * 200만 원을 초과하는 숫자는 계좌번호, 사업자등록번호(예: 121-93-67090), 전화번호 등 비정상 번호이므로 강사료 대상에서 제외 (0원 처리)
+ */
+export const MAX_LECTURE_FEE = 2_000_000;
+
+/**
+ * 강사료 안전 정제 함수
+ * - 0 이하이거나 NaN인 경우 0 반환
+ * - 2,000,000원(200만 원) 초과 금액은 계좌/사업자번호 등 오인식이므로 0 반환
+ */
+export function sanitizeLectureFee(fee: unknown): number {
+  if (typeof fee !== "number" || isNaN(fee)) {
+    if (typeof fee === "string") {
+      const num = parseInt(fee.replace(/[^0-9]/g, ""), 10);
+      if (isNaN(num) || num <= 0 || num > MAX_LECTURE_FEE) return 0;
+      return num;
+    }
+    return 0;
+  }
+  if (fee <= 0 || fee > MAX_LECTURE_FEE) return 0;
+  return Math.round(fee);
+}
+
+/**
  * 건물 실내 강의장소(몇 층, 어느 실 - 교실, 과학실, 시청각실 등)만 정제 및 추출하는 함수
  * - 도로명/지번 주소나 '소 : ', '장소 : ' 같은 접두어 노이즈를 완벽히 제거하고
  *   실제 실내 공간 명칭만 반환합니다. 실내 장소가 없으면 빈 문자열("") 반환.
@@ -964,19 +988,26 @@ export function parseStructuredLectureSections(text?: string): {
       parsedIsPaid = true;
     }
 
+    // 사업자등록번호(예: 121-93-67090), 계좌번호(예: 121-9367-090), 전화번호(010-...) 등 하이픈 포함 번호가 강사료로 오인식되는 것 방지
     const manMatch = rawFeeText.match(/(\d+(?:\.\d+)?)\s*만\s*원?/);
     if (manMatch) {
-      extractedFee = Math.round(parseFloat(manMatch[1]) * 10000);
+      extractedFee = sanitizeLectureFee(Math.round(parseFloat(manMatch[1]) * 10000));
     } else {
       // "수납완료" 등의 문자 및 입금 날짜를 제거하고 첫 번째 유효 금액 숫자만 추출 (중복 줄 병합 시 금액 부풀림 방지)
       const withoutDate = rawFeeText.replace(/\d{4}[-.]\d{1,2}[-.]\d{1,2}/g, "");
-      const amountTokenMatch = withoutDate.match(/([1-9]\d{0,3}(?:,\d{3})+|[1-9]\d{3,7})/);
-      const cleanFeeDigits = amountTokenMatch
-        ? amountTokenMatch[1].replace(/[^0-9]/g, "")
-        : withoutDate.replace(/[^0-9]/g, "");
-      const digits = parseInt(cleanFeeDigits, 10);
-      if (!isNaN(digits)) {
-        extractedFee = digits;
+      // 명시적으로 "원"이나 쉼표가 붙은 금액 토큰 우선 매칭 (예: "300,000원", "200,000", "500000원")
+      const wonMatch = withoutDate.match(/([1-9]\d{0,2}(?:,\d{3})+|[1-9]\d{3,6})\s*원/);
+      const amountTokenMatch = wonMatch || withoutDate.match(/([1-9]\d{0,2}(?:,\d{3})+)/);
+      if (amountTokenMatch) {
+        const cleanFeeDigits = amountTokenMatch[1].replace(/[^0-9]/g, "");
+        const digits = parseInt(cleanFeeDigits, 10);
+        extractedFee = sanitizeLectureFee(digits);
+      } else if (!/\d+-\d+/.test(withoutDate)) {
+        // 하이픈(-)이 없는 순수 숫자 토큰만 200만 원 이하 범위 내에서 강사료로 인정
+        const digitsOnlyMatch = withoutDate.match(/(?:^|\s)([1-9]\d{4,6})(?:\s|$)/);
+        if (digitsOnlyMatch) {
+          extractedFee = sanitizeLectureFee(parseInt(digitsOnlyMatch[1], 10));
+        }
       }
     }
   }
@@ -1125,7 +1156,7 @@ export function parseLectureText(params: {
     extraPhones.push(...mobilePhones, ...localPhones, ...otherPhones);
   }
 
-  // 2. 강사료 추출 (예: 강사료: 300,000원, 30만원, 200,000원 등)
+  // 2. 강사료 추출 (예: 강사료: 300,000원, 30만원, 200,000원 등 - 200만원 초과 숫자는 계좌/사업자번호 등으로 간주하여 제외)
   const feeLineRegex = /(강사료|강의료|수당|비용|입금액|금액)\s*[:=]?\s*([0-9,]+)\s*(만\s*원|만원|원)?/i;
   const feeLineMatch = combinedText.match(feeLineRegex);
   if (feeLineMatch) {
@@ -1134,12 +1165,12 @@ export function parseLectureText(params: {
     if (unit.includes("만")) {
       rawNum = rawNum * 10000;
     }
-    result.fee = isNaN(rawNum) ? 0 : rawNum;
+    result.fee = sanitizeLectureFee(rawNum);
   } else {
     // 텍스트 내 "XX만원" 단독 패턴 탐색
     const simpleFeeMatch = combinedText.match(/(\d+)\s*(만원|만\s*원)/);
     if (simpleFeeMatch) {
-      result.fee = parseInt(simpleFeeMatch[1], 10) * 10000;
+      result.fee = sanitizeLectureFee(parseInt(simpleFeeMatch[1], 10) * 10000);
     } else {
       // 슬래시(/) 구분 메모 등에서 라벨 없이 명시된 금액 패턴 (예: "200,000원", "150,000원")
       const standaloneWonMatch = combinedText.match(
@@ -1148,7 +1179,7 @@ export function parseLectureText(params: {
       if (standaloneWonMatch) {
         const rawNum = parseInt(standaloneWonMatch[1].replace(/,/g, ""), 10);
         if (!isNaN(rawNum) && rawNum >= 10000) {
-          result.fee = rawNum;
+          result.fee = sanitizeLectureFee(rawNum);
         }
       }
     }
@@ -2561,16 +2592,19 @@ export function mapCoreInfoToLectureItem(
   const targetHeadcount = cleanStr(core.target_headcount);
   const rawFee = cleanStr(core.fee);
 
-  // 강사료 문자열 -> 숫자 변환 ("200,000원" -> 200000, "20만원" -> 200000)
-  let feeNum = fallback?.fee || 0;
+  // 강사료 문자열 -> 숫자 변환 ("200,000원" -> 200000, "20만원" -> 200000, 200만 원 초과 시 비정상 번호로 간주하여 0)
+  let feeNum = sanitizeLectureFee(fallback?.fee || 0);
   if (rawFee) {
-    const manMatch = rawFee.match(/(\d+(?:\.\d+)?)\s*만\s*원?/);
-    if (manMatch) {
-      feeNum = Math.round(parseFloat(manMatch[1]) * 10000);
-    } else {
-      const digits = parseInt(rawFee.replace(/[^0-9]/g, ""), 10);
-      if (!isNaN(digits) && digits > 0) {
-        feeNum = digits;
+    // 사업자등록번호(121-93-67090 등)나 하이픈이 2개 이상 있는 번호는 강사료가 아님
+    if (!/\d+-\d+-\d+/.test(rawFee)) {
+      const manMatch = rawFee.match(/(\d+(?:\.\d+)?)\s*만\s*원?/);
+      if (manMatch) {
+        feeNum = sanitizeLectureFee(Math.round(parseFloat(manMatch[1]) * 10000));
+      } else {
+        const digits = parseInt(rawFee.replace(/[^0-9]/g, ""), 10);
+        if (!isNaN(digits) && digits > 0) {
+          feeNum = sanitizeLectureFee(digits);
+        }
       }
     }
   }

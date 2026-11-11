@@ -48,6 +48,7 @@ import {
   mergeConsecutiveLectures,
   formatStructuredLectureText,
   parseStructuredLectureSections,
+  sanitizeLectureFee,
 } from "@/lib/parser";
 import {
   checkIfLectureEvent,
@@ -3689,7 +3690,8 @@ export default function HomePage() {
     const totalCount = currentMonthLectures.length;
 
     currentMonthLectures.forEach((it) => {
-      const fee = it.fee || 0;
+      // 강의 1개당 200만 원을 초과하는 숫자는 계좌/사업자번호 등 오인식이므로 0 처리 (MAX_LECTURE_FEE = 2,000,000)
+      const fee = sanitizeLectureFee(it.fee || 0);
       totalFee += fee;
       if (it.isPaid) {
         paidFee += fee;
