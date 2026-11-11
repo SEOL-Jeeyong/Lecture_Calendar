@@ -9,7 +9,6 @@ import {
   Wallet,
   CheckCircle,
   Clock,
-  TrendingUp,
   X,
   BarChart3,
   Calendar,
@@ -188,10 +187,6 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
             </div>
           </div>
           <div className="flex items-center space-x-2">
-            <div className="hidden sm:flex items-center space-x-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>수납률 {collectionRate}%</span>
-            </div>
             <button
               type="button"
               onClick={onClose}
