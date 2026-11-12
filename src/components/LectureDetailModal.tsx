@@ -91,6 +91,7 @@ import {
   KOREAN_ADDRESS_REGEX,
   formatStructuredLectureText,
   parseStructuredLectureSections,
+  sanitizeLectureFee,
 } from "@/lib/parser";
 import {
   checkIfLectureEvent,
@@ -1927,12 +1928,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
 
         // 강의 종료 전에는 세부 내용의 '7. 강사료'(structured.fee)가 formData.fee와 실시간 동기화되며,
         // 저장 시에도 formData.fee(또는 7. 강사료)가 수납관리 통계에 정확히 반영되도록 보장
-        const resolvedFee =
-          typeof formData.fee === "number" && formData.fee > 0
-            ? formData.fee
-            : structured?.isStructured
-              ? (structured.fee || 0)
-              : (parsed?.fee || 0);
+        const parsedFee = structured?.isStructured
+          ? (structured.fee || 0)
+          : (parsed?.fee || 0);
+        const resolvedFee = formData.fee > 0
+          ? Math.min(Math.max(formData.fee, 30_000), 2_000_000)
+          : sanitizeLectureFee(parsedFee);
 
         const finalStructuredText = formatStructuredLectureText({
           organization: resolvedOrg,
@@ -2554,6 +2555,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                           const rawDigits = e.target.value.replace(/[^0-9]/g, "");
                           handleChange("fee", rawDigits ? parseInt(rawDigits, 10) : 0);
                         }}
+                        onBlur={() => handleChange(
+                          "fee",
+                          formData.fee > 0
+                            ? Math.min(Math.max(sanitizeLectureFee(formData.fee), 30_000), 2_000_000)
+                            : 0
+                        )}
                         placeholder="0"
                         className="w-full h-full bg-transparent border-0 p-0 text-xs font-bold text-slate-800 text-right focus:outline-none min-w-0"
                       />

@@ -22,6 +22,7 @@ export const KOREAN_ADDRESS_REGEX =
  * 200만 원을 초과하는 숫자는 계좌번호, 사업자등록번호(예: 121-93-67090), 전화번호 등 비정상 번호이므로 강사료 대상에서 제외 (0원 처리)
  */
 export const MAX_LECTURE_FEE = 2_000_000;
+export const MIN_LECTURE_FEE = 30_000;
 
 /**
  * 강사료 안전 정제 함수
@@ -33,12 +34,12 @@ export function sanitizeLectureFee(fee: unknown): number {
     if (typeof fee === "string") {
       const num = parseInt(fee.replace(/[^0-9]/g, ""), 10);
       if (isNaN(num) || num <= 0 || num > MAX_LECTURE_FEE) return 0;
-      return num;
+      return Math.max(num, MIN_LECTURE_FEE);
     }
     return 0;
   }
   if (fee <= 0 || fee > MAX_LECTURE_FEE) return 0;
-  return Math.round(fee);
+  return Math.max(Math.round(fee), MIN_LECTURE_FEE);
 }
 
 /**

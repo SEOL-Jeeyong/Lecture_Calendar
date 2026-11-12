@@ -45,6 +45,12 @@ export function checkIfExcludedNonLectureEvent(summary: string, description: str
   const d = (description || "").trim();
   const combined = `${s}\n${d}`;
 
+  // Family gatherings and other personal events are never billable lectures,
+  // even when the title also contains an organization or training venue name.
+  if (/(?:가족\s*모임|가족\s*행사|친목\s*모임|동창\s*모임)/i.test(combined)) {
+    return true;
+  }
+
   // 1. 이동 및 출발 블록
   if (checkIfTravelEvent(s, d)) {
     return true;
