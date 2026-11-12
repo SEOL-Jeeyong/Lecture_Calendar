@@ -617,6 +617,8 @@ export default function HomePage() {
   const [isBatchParsing, setIsBatchParsing] = useState(false);
 
   const currentYM = getYearMonthString(currentDate);
+  const latestYMRef = useRef<string>(currentYM);
+  latestYMRef.current = currentYM;
 
   // 출발지 및 T맵/Gemini API 키 로컬 스토리지 불러오기 + PC/스마트폰 오늘 날짜 자동 동기화
   useEffect(() => {
@@ -1419,6 +1421,7 @@ export default function HomePage() {
   const RECENT_DELETE_TTL_MS = 10 * 60 * 1000; // 삭제 완료 후 10분간 구글 서버 지연 응답으로 인한 좀비 부활 원천 차단
 
   const isSyncingInFlightRef = useRef<boolean>(false);
+  const pendingSyncRef = useRef<boolean>(false);
   const upgradeToManualSyncRef = useRef<boolean>(false);
   const lastSyncCompletedAtRef = useRef<number>(0);
   const idleAutoSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1604,8 +1607,32 @@ export default function HomePage() {
   };
 
   const fetchLectures = async (isManual: boolean = false) => {
-    // 이미 동기화가 진행 중일 때 사용자가 수동 [동기화] 버튼을 클릭한 경우, 현재 진행 중인 동기화를 수동 모드로 승격하여 결과 알림 보장
+    const year = currentDate.getFullYear();
+    const month = currentDate.getMonth();
+    const targetYM = getYearMonthString(currentDate);
+    const localKey = `lecture_events_${targetYM}`;
+
+    // 💡 월이 변경된 직후에는 이전 달 동기화가 진행 중이더라도 락과 무관하게 즉시(0ms) 해당 월 로컬 캐시를 화면에 복원
+    if (loadedYMRef.current !== targetYM) {
+      const savedForTarget = localStorage.getItem(localKey);
+      let initialTargetList: LectureItem[] = [];
+      if (savedForTarget) {
+        try {
+          initialTargetList = filterLecturesForMonth(JSON.parse(savedForTarget), targetYM).filter(
+            (it) => !isEventRecentlyDeletedOrPending(it?.id)
+          );
+        } catch {
+          initialTargetList = [];
+        }
+      }
+      loadedYMRef.current = targetYM;
+      lecturesRef.current = initialTargetList;
+      setLectures(initialTargetList);
+    }
+
+    // 이미 동기화가 진행 중일 때 월이 바뀌었거나 수동 클릭한 경우, 요청을 버리지 않고 대기열(pendingSyncRef)에 예약하여 직후 실행 보장
     if (isSyncingInFlightRef.current) {
+      pendingSyncRef.current = true;
       if (isManual) {
         upgradeToManualSyncRef.current = true;
       }
@@ -1619,12 +1646,14 @@ export default function HomePage() {
         if (now - inFlightTravelSyncTimestampRef.current > 4000) {
           inFlightTravelSyncIdsRef.current.clear();
         } else {
+          pendingSyncRef.current = true;
           scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
           return;
         }
       }
     }
     isSyncingInFlightRef.current = true;
+    pendingSyncRef.current = false;
     upgradeToManualSyncRef.current = isManual;
     setIsLoading(true);
     const syncStartTime = Date.now();
@@ -1645,29 +1674,6 @@ export default function HomePage() {
             (r) => r.status === "fulfilled" && r.value === true
           ).length;
         }
-      }
-
-      const year = currentDate.getFullYear();
-      const month = currentDate.getMonth();
-      const targetYM = getYearMonthString(currentDate);
-      const localKey = `lecture_events_${targetYM}`;
-
-      // 💡 월이 변경된 직후에는 네트워크 응답 대기 중 이전 달의 메모리가 새 달의 스토리지를 덮어쓰지 않도록 즉시 해당 월 로컬 캐시로 전환
-      if (loadedYMRef.current !== targetYM) {
-        const savedForTarget = localStorage.getItem(localKey);
-        let initialTargetList: LectureItem[] = [];
-        if (savedForTarget) {
-          try {
-            initialTargetList = filterLecturesForMonth(JSON.parse(savedForTarget), targetYM).filter(
-              (it) => !isEventRecentlyDeletedOrPending(it?.id)
-            );
-          } catch {
-            initialTargetList = [];
-          }
-        }
-        loadedYMRef.current = targetYM;
-        lecturesRef.current = initialTargetList;
-        setLectures(initialTargetList);
       }
 
       // 💡 보고 있는 달의 1일 00:00:00 ~ 말일 23:59:59만 다운로드하여 진짜 '즉시' 번개처럼 빠른 속도 보장
@@ -2082,18 +2088,19 @@ export default function HomePage() {
           }
         }
       } else {
-        const localKey = `lecture_events_${currentYM}`;
         const saved = localStorage.getItem(localKey);
         if (saved) {
           const cleaned = sanitizeLectures(
-            filterLecturesForMonth(JSON.parse(saved), currentYM).filter(
+            filterLecturesForMonth(JSON.parse(saved), targetYM).filter(
               (it) => !isEventRecentlyDeletedOrPending(it?.id)
             )
           );
-          loadedYMRef.current = currentYM;
-          lecturesRef.current = cleaned;
-          setLectures(cleaned);
           safeSetLocalStorage(localKey, JSON.stringify(cleaned));
+          if (latestYMRef.current === targetYM) {
+            loadedYMRef.current = targetYM;
+            lecturesRef.current = cleaned;
+            setLectures(cleaned);
+          }
         }
         const effectiveIsManual = isManual || upgradeToManualSyncRef.current;
         upgradeToManualSyncRef.current = false;
@@ -2103,18 +2110,19 @@ export default function HomePage() {
       }
     } catch (e: any) {
       console.error(e);
-      const localKey = `lecture_events_${currentYM}`;
       const saved = localStorage.getItem(localKey);
       if (saved) {
         const cleaned = sanitizeLectures(
-          filterLecturesForMonth(JSON.parse(saved), currentYM).filter(
+          filterLecturesForMonth(JSON.parse(saved), targetYM).filter(
             (it) => !isEventRecentlyDeletedOrPending(it?.id)
           )
         );
-        loadedYMRef.current = currentYM;
-        lecturesRef.current = cleaned;
-        setLectures(cleaned);
         safeSetLocalStorage(localKey, JSON.stringify(cleaned));
+        if (latestYMRef.current === targetYM) {
+          loadedYMRef.current = targetYM;
+          lecturesRef.current = cleaned;
+          setLectures(cleaned);
+        }
       }
       const effectiveIsManual = isManual || upgradeToManualSyncRef.current;
       upgradeToManualSyncRef.current = false;
@@ -2125,6 +2133,15 @@ export default function HomePage() {
       // 데이터 병합이 끝난 즉시 동기화 락을 해제하여 후속 동기화 요청이 회전 애니메이션 대기 시간에 막히지 않도록 보장
       isSyncingInFlightRef.current = false;
       lastSyncCompletedAtRef.current = Date.now();
+
+      // 💡 동기화 진행 도중 사용자가 다른 달로 이동했거나 대기 중인 동기화 요청이 있다면 즉시 최신 달에 대해 이어서 동기화 실행
+      if (pendingSyncRef.current || latestYMRef.current !== targetYM) {
+        const shouldUpgradeManual = upgradeToManualSyncRef.current;
+        pendingSyncRef.current = false;
+        upgradeToManualSyncRef.current = false;
+        void fetchLecturesRef.current(shouldUpgradeManual);
+        return;
+      }
 
       // 💡 자동/수동 동기화 시 사용자가 아이콘 회전을 명확하게 눈으로 확인할 수 있도록 최소 800ms 동안 회전 유지
       const elapsed = Date.now() - syncStartTime;
@@ -2139,7 +2156,7 @@ export default function HomePage() {
 
   useEffect(() => {
     fetchLectures();
-  }, [currentDate, status]);
+  }, [currentYM, status]);
 
   // 🔄 자동 동기화 (1: 앱 화면 복귀 시 자동 동기화 / 2: 일정표 수정·조작 후 10초 유휴 시 1회 디바운스 동기화)
   useEffect(() => {
@@ -2206,15 +2223,18 @@ export default function HomePage() {
   const saveToLocal = (newLectures: LectureItem[], targetYM: string = currentYM) => {
     const filteredForMonth = filterLecturesForMonth(newLectures, targetYM);
     const cleaned = sanitizeLectures(filteredForMonth);
-    loadedYMRef.current = targetYM;
-    lecturesRef.current = cleaned;
-    setLectures(cleaned);
-    setSelectedLecture((prev) => {
-      if (!prev?.id) return prev;
-      const updated = cleaned.find((it) => it.id === prev.id);
-      return updated || prev;
-    });
     safeSetLocalStorage(`lecture_events_${targetYM}`, JSON.stringify(cleaned));
+    // 비동기 응답 도중 사용자가 다른 달로 이동한 경우, 이전 달의 데이터가 현재 화면(setLectures)을 덮어쓰지 않도록 격리
+    if (latestYMRef.current === targetYM) {
+      loadedYMRef.current = targetYM;
+      lecturesRef.current = cleaned;
+      setLectures(cleaned);
+      setSelectedLecture((prev) => {
+        if (!prev?.id) return prev;
+        const updated = cleaned.find((it) => it.id === prev.id);
+        return updated || prev;
+      });
+    }
   };
 
   // 🧠 AI 문맥 분석 기반 모호한 일정 정밀 분류 및 자동 보정
@@ -2273,6 +2293,7 @@ export default function HomePage() {
     if (!lectures || lectures.length === 0) return;
 
     let isCancelled = false;
+    const startYM = loadedYMRef.current || currentYM;
 
     const runAutoTravelSync = async () => {
       const currentList = lecturesRef.current;
@@ -2429,13 +2450,16 @@ export default function HomePage() {
               continue;
             }
 
-            saveToLocal(
-              latest.map((item) => {
-                if (item.id === latestTravel.id || item.id === travelEvent.id) return savedTravel;
-                if (item.id === activeLec.id) return { ...item, travelMinutes: resolvedMinutes };
-                return item;
-              })
-            );
+            if (loadedYMRef.current === startYM) {
+              saveToLocal(
+                latest.map((item) => {
+                  if (item.id === latestTravel.id || item.id === travelEvent.id) return savedTravel;
+                  if (item.id === activeLec.id) return { ...item, travelMinutes: resolvedMinutes };
+                  return item;
+                }),
+                startYM
+              );
+            }
           } else {
             await fetch("/api/calendar/events", {
               method: "PATCH",
@@ -2452,13 +2476,16 @@ export default function HomePage() {
               }
               continue;
             }
-            saveToLocal(
-              latest.map((item) => {
-                if (item.id === latestTravel.id || item.id === travelEvent.id) return updatedTravel;
-                if (item.id === activeLec.id) return { ...item, travelMinutes: resolvedMinutes };
-                return item;
-              })
-            );
+            if (loadedYMRef.current === startYM) {
+              saveToLocal(
+                latest.map((item) => {
+                  if (item.id === latestTravel.id || item.id === travelEvent.id) return updatedTravel;
+                  if (item.id === activeLec.id) return { ...item, travelMinutes: resolvedMinutes };
+                  return item;
+                }),
+                startYM
+              );
+            }
           }
         } catch (err) {
           console.warn("자동 출발일정 구글 캘린더 동기화 실패:", err);
