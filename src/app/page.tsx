@@ -122,8 +122,13 @@ export default function HomePage() {
   const [lectures, setLectures] = useState<LectureItem[]>([]);
   const lecturesRef = useRef<LectureItem[]>([]);
   const loadedYMRef = useRef<string>("");
+  // 월별 인메모리 캐시 (로컬 스토리지 용량 제한/삭제와 무관하게 한 번 조회한 월 데이터를 세션 내 100% 보존)
+  const monthMemoryCacheRef = useRef<Map<string, LectureItem[]>>(new Map());
   useEffect(() => {
     lecturesRef.current = lectures;
+    if (loadedYMRef.current && lectures.length > 0) {
+      monthMemoryCacheRef.current.set(loadedYMRef.current, lectures);
+    }
   }, [lectures]);
 
   // 특정 연월(YYYY-MM)에 속하는 일정만 엄격 필터링 (월 이동 시 타월 데이터 누적 및 로컬 스토리지 용량 폭증 원천 차단)
@@ -161,18 +166,9 @@ export default function HomePage() {
         localStorage.setItem(key, value);
       } catch {
         try {
-          // 2차: 버전 스냅샷 전체 정리 및 현재 저장하려는 월 이외의 오래된 월별 캐시 정리 후 재시도
+          // 2차: 버전 스냅샷 전체 정리 및 AI 캐시만 정리 후 재시도 (타월 강의 일정 캐시는 절대 삭제하지 않음)
           pruneVersionSnapshots(0);
           localStorage.removeItem("AI_LECTURE_CLASSIFICATION_CACHE_V5");
-          const currentActiveKey = `lecture_events_${getYearMonthString(currentDate)}`;
-          const keysToRemove: string[] = [];
-          for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && k.startsWith("lecture_events_") && k !== key && k !== currentActiveKey) {
-              keysToRemove.push(k);
-            }
-          }
-          keysToRemove.forEach((k) => localStorage.removeItem(k));
           localStorage.setItem(key, value);
         } catch (err) {
           console.warn(`[Storage] 로컬 스토리지 저장 생략 (${key}):`, err);
@@ -1611,19 +1607,33 @@ export default function HomePage() {
     const month = currentDate.getMonth();
     const targetYM = getYearMonthString(currentDate);
     const localKey = `lecture_events_${targetYM}`;
+    const isMonthSwitched = loadedYMRef.current !== targetYM;
 
-    // 💡 월이 변경된 직후에는 이전 달 동기화가 진행 중이더라도 락과 무관하게 즉시(0ms) 해당 월 로컬 캐시를 화면에 복원
-    if (loadedYMRef.current !== targetYM) {
-      const savedForTarget = localStorage.getItem(localKey);
+    // 💡 월이 변경된 직후에는 이전 달의 메모리를 인메모리 캐시에 보존하고, 새 달의 인메모리/로컬 캐시를 0ms로 즉시 복원
+    if (isMonthSwitched) {
+      if (loadedYMRef.current && lecturesRef.current && lecturesRef.current.length > 0) {
+        monthMemoryCacheRef.current.set(loadedYMRef.current, lecturesRef.current);
+      }
+      const memCached = monthMemoryCacheRef.current.get(targetYM);
       let initialTargetList: LectureItem[] = [];
-      if (savedForTarget) {
-        try {
-          initialTargetList = filterLecturesForMonth(JSON.parse(savedForTarget), targetYM).filter(
-            (it) => !isEventRecentlyDeletedOrPending(it?.id)
-          );
-        } catch {
-          initialTargetList = [];
+      if (memCached && memCached.length > 0) {
+        initialTargetList = filterLecturesForMonth(memCached, targetYM).filter(
+          (it) => !isEventRecentlyDeletedOrPending(it?.id)
+        );
+      } else {
+        const savedForTarget = localStorage.getItem(localKey);
+        if (savedForTarget) {
+          try {
+            initialTargetList = filterLecturesForMonth(JSON.parse(savedForTarget), targetYM).filter(
+              (it) => !isEventRecentlyDeletedOrPending(it?.id)
+            );
+          } catch {
+            initialTargetList = [];
+          }
         }
+      }
+      if (initialTargetList.length > 0) {
+        monthMemoryCacheRef.current.set(targetYM, initialTargetList);
       }
       loadedYMRef.current = targetYM;
       lecturesRef.current = initialTargetList;
@@ -1639,8 +1649,8 @@ export default function HomePage() {
       return;
     }
 
-    // 자동 동기화 호출 시 출발일정 생성 중이면 중복 실행 방지 (단, 4초 초과 시 락 해제)
-    if (!isManual) {
+    // 자동 동기화 호출 시 출발일정 생성 중이면 중복 실행 방지 (단, 월 전환 시에는 즉시 실행하고 동일 월일 때만 대기)
+    if (!isManual && !isMonthSwitched) {
       const now = Date.now();
       if (inFlightTravelSyncIdsRef.current.size > 0) {
         if (now - inFlightTravelSyncTimestampRef.current > 4000) {
@@ -1693,10 +1703,13 @@ export default function HomePage() {
         );
         const savedRaw = localStorage.getItem(localKey);
 
-        // 현재 메모리(동일 월인 경우) 또는 로컬 스토리지에 보관된 강의 캘린더의 일정 목록 로드 (해당 월 일정만 엄격 필터링)
+        // 현재 메모리(동일 월인 경우), 인메모리 월별 캐시, 또는 로컬 스토리지에 보관된 강의 캘린더의 일정 목록 로드 (해당 월 일정만 엄격 필터링)
         let localList: LectureItem[] = [];
+        const memCachedList = monthMemoryCacheRef.current.get(targetYM);
         if (loadedYMRef.current === targetYM && lecturesRef.current && lecturesRef.current.length > 0) {
           localList = filterLecturesForMonth(lecturesRef.current, targetYM);
+        } else if (memCachedList && memCachedList.length > 0) {
+          localList = filterLecturesForMonth(memCachedList, targetYM);
         } else if (savedRaw) {
           try {
             localList = filterLecturesForMonth(JSON.parse(savedRaw), targetYM);
@@ -2088,13 +2101,21 @@ export default function HomePage() {
           }
         }
       } else {
+        const memCached = monthMemoryCacheRef.current.get(targetYM);
         const saved = localStorage.getItem(localKey);
-        if (saved) {
+        const fallbackSource =
+          memCached && memCached.length > 0
+            ? memCached
+            : saved
+              ? JSON.parse(saved)
+              : null;
+        if (fallbackSource) {
           const cleaned = sanitizeLectures(
-            filterLecturesForMonth(JSON.parse(saved), targetYM).filter(
+            filterLecturesForMonth(fallbackSource, targetYM).filter(
               (it) => !isEventRecentlyDeletedOrPending(it?.id)
             )
           );
+          monthMemoryCacheRef.current.set(targetYM, cleaned);
           safeSetLocalStorage(localKey, JSON.stringify(cleaned));
           if (latestYMRef.current === targetYM) {
             loadedYMRef.current = targetYM;
@@ -2110,13 +2131,26 @@ export default function HomePage() {
       }
     } catch (e: any) {
       console.error(e);
+      const memCached = monthMemoryCacheRef.current.get(targetYM);
       const saved = localStorage.getItem(localKey);
-      if (saved) {
+      let fallbackSource: any = null;
+      try {
+        fallbackSource =
+          memCached && memCached.length > 0
+            ? memCached
+            : saved
+              ? JSON.parse(saved)
+              : null;
+      } catch {
+        fallbackSource = memCached || null;
+      }
+      if (fallbackSource) {
         const cleaned = sanitizeLectures(
-          filterLecturesForMonth(JSON.parse(saved), targetYM).filter(
+          filterLecturesForMonth(fallbackSource, targetYM).filter(
             (it) => !isEventRecentlyDeletedOrPending(it?.id)
           )
         );
+        monthMemoryCacheRef.current.set(targetYM, cleaned);
         safeSetLocalStorage(localKey, JSON.stringify(cleaned));
         if (latestYMRef.current === targetYM) {
           loadedYMRef.current = targetYM;
@@ -2223,6 +2257,7 @@ export default function HomePage() {
   const saveToLocal = (newLectures: LectureItem[], targetYM: string = currentYM) => {
     const filteredForMonth = filterLecturesForMonth(newLectures, targetYM);
     const cleaned = sanitizeLectures(filteredForMonth);
+    monthMemoryCacheRef.current.set(targetYM, cleaned);
     safeSetLocalStorage(`lecture_events_${targetYM}`, JSON.stringify(cleaned));
     // 비동기 응답 도중 사용자가 다른 달로 이동한 경우, 이전 달의 데이터가 현재 화면(setLectures)을 덮어쓰지 않도록 격리
     if (latestYMRef.current === targetYM) {
