@@ -21,7 +21,7 @@ export const DashboardStats: React.FC<DashboardStatsProps> = ({ stats, currentYe
       <div className="flex items-center justify-between mb-4">
         <div>
           <h2 className="text-sm font-semibold text-slate-500">
-            {currentYearMonth} 정산 및 강의 현황
+            {currentYearMonth} 정산 현황
           </h2>
           <div className="text-xl font-extrabold text-slate-900 tracking-tight mt-0.5">
             총 {stats.totalCount}건의 일정

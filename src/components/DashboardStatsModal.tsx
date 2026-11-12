@@ -164,7 +164,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                     </button>
                   )}
                   <h2 className="text-sm sm:text-base font-bold text-slate-800 px-1.5 whitespace-nowrap">
-                    {currentYearMonth} 정산 및 강의 현황
+                    {currentYearMonth} 정산 현황
                   </h2>
                   {onNextMonth && (
                     <button

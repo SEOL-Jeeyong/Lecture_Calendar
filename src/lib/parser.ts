@@ -164,6 +164,7 @@ export function cleanLectureRoomField(raw?: string): string {
 // 기관명으로 잘못 오인되면 안 되는 한국어 조사/어미/직함/인사말/일반어 목록
 export const INVALID_ORG_NAMES = new Set([
   ...Array.from(NON_SCHOOL_ABBR_WORDS),
+  "캠퍼스", "분원", "지점", "지사", "본원", "어학원", // 단독 보통명사는 유효한 기관명이 아님
   "매니저라고", "담당자라고", "선생님이라고", "교사라고", "강사라고",
   "안녕하세요", "안녕하세", "감사합니다", "감사합니", "부탁드립니다", "연락드렸습니다",
   "그리고", "하고", "라고", "모시고", "있고", "없고", "보고", "받고",
@@ -174,6 +175,21 @@ export const INVALID_ORG_NAMES = new Set([
   "개발하려고", "하려고", "개발하려고등학교", "쓰고등학교", "보고등학교", "풀고등학교", "놀고등학교", "듣고등학교", "먹고등학교", "쉬고등학교", "두고등학교",
   "기관", "교육기관", "강의기관", "출강기관", "대상기관", "참여기관", "신청기관", "해당기관", "타기관", "본기관", "유관기관", "공공기관", "산하기관", "전문기관", "위탁기관",
 ]);
+
+/**
+ * 알려진 주요 교육/강의 기관명과 공식 도로명 주소 매핑 딕셔너리
+ * - 일정에서 기관명이 확인되었으나 본문에 주소가 누락된 경우 기본 주소를 자동으로 보완합니다.
+ */
+export const KNOWN_INSTITUTION_ADDRESS_MAP: Record<string, string> = {
+  "YBM 잉글루 관악인헌캠퍼스": "서울특별시 관악구 봉천로 576",
+  "YBM 잉글루 관악인헌제1캠퍼스": "서울특별시 관악구 봉천로 576",
+  "잉글루 관악인헌캠퍼스": "서울특별시 관악구 봉천로 576",
+  "잉글루 관악구 인헌 캠퍼스": "서울특별시 관악구 봉천로 576",
+  "잉글루 관악구 인헌캠퍼스": "서울특별시 관악구 봉천로 576",
+  "잉글루 인헌캠퍼스": "서울특별시 관악구 봉천로 576",
+  "화성시 마인드스탭센터": "경기도 화성시 향남읍 행정서로3길 4-16",
+  "경기남부 스마트쉼센터": "경기도 수원시 장안구 경수대로 1150",
+};
 
 /**
  * 유효한 기관명/학교명인지 엄격히 검증
@@ -1246,6 +1262,22 @@ export function parseLectureText(params: {
     }
   }
 
+  // (5-1) 학원/어학원/캠퍼스 복합 명칭 패턴 매칭 (예: "잉글루 관악구 인헌 캠퍼스", "청담어학원 서초캠퍼스", "정상어학원 일산분원")
+  if (!candidateOrg) {
+    const academyCampusRegex =
+      /(?:^|[\s\r\n,()[\]])([가-힣A-Za-z0-9]{2,10}(?:\s+[가-힣A-Za-z0-9]{1,10}){1,3}\s*(?:캠퍼스|어학원|입시학원|보습학원|학원|분원))(?=[\s\r\n,()[\]]|$)/g;
+    const academyMatches = Array.from(combinedText.matchAll(academyCampusRegex));
+    for (const matchItem of academyMatches) {
+      let cleaned = matchItem[1]
+        .replace(/^(도박예방|부모교육|학부모교육|학부모|교원연수|교사연수|특강|강의|교육|연수|캠프|MBTI|진로|성교육|폭력예방|중독예방)+/i, "")
+        .trim();
+      if (cleaned && isValidOrganizationName(cleaned) && !INVALID_ORG_NAMES.has(cleaned)) {
+        candidateOrg = cleaned;
+        break;
+      }
+    }
+  }
+
   // (6) 학교/유치원/어린이집 약칭(초교/중교/고교/얼집/초/중/고/대/유) 및 협회 패턴 매칭 (예: 수달초->수달초등학교, 미산중->미산중학교, 오동고->오동고등학교, 영산대->영산대학교, 오미유->오미유치원, OO얼집->OO어린이집)
   // - 1단계: 명확한 2글자 학교 접미사(초교/중교/고교/여고/여중/여대/얼집) 및 협회/학원 우선 탐색
   // - 2단계: 단독 1글자 약칭(초/중/고/대/유)은 서술어/어미('겪고', '끝난다고', '듣고' 등)가 절대 아니어야 하며,
@@ -1318,6 +1350,16 @@ export function parseLectureText(params: {
     const candAddr = sanitizeAddressField(addressMatch[1].trim());
     if (isLikelyAddress(candAddr)) {
       result.orgAddress = candAddr;
+    }
+  }
+
+  // 3-1. 기관명이 등록되었으나 본문에 주소가 없는 경우 알려진 공식 교육기관 도로명 주소 자동 보완
+  if (result.organization && !result.orgAddress) {
+    const knownAddr =
+      KNOWN_INSTITUTION_ADDRESS_MAP[result.organization] ||
+      (candidateOrg ? KNOWN_INSTITUTION_ADDRESS_MAP[candidateOrg] : undefined);
+    if (knownAddr) {
+      result.orgAddress = knownAddr;
     }
   }
 
@@ -1659,23 +1701,49 @@ export function parseLectureText(params: {
   // 기관명이 아직 비어있다면 제목에서 불필요 태그 제거 후 학교/기관 형태인 경우에만 추출
   if (!result.organization && title) {
     const cleanTitle = title.replace(/\[.*?\]|\(.*?\)/g, "").trim();
-    const words = cleanTitle.split(/[\s\r\n]+/);
-    for (const word of words) {
-      if (isValidOrganizationName(word)) {
-        const isShortSuffix = ["초", "중", "고", "대", "유"].some((sfx) => word.endsWith(sfx));
-        const isFullSuffix = [
-          "얼집", "초교", "중교", "고교", "학교", "유치원", "어린이집", "센터",
-          "복지관", "도서관", "수련관", "문화의집", "문화관", "박물관", "미술관", "과학관", "기념관", "체육관", "회관",
-          "연수원", "진흥원", "교육원", "문화원", "연구원", "학원", "대학원", "의료원", "개발원", "평가원", "보육원", "요양원",
-          "교육청", "지원청", "시청", "구청", "군청", "경찰서", "소방서", "공단", "공사", "재단", "협회",
-          "캠퍼스", "이엔에스", "E&S", "홀딩스", "주식회사", "(주)"
-        ].some((sfx) => word.endsWith(sfx));
 
-        // 단독 초/중/고/대/유는 2~4글자일 때만 학교 약칭으로 인정
-        if ((isShortSuffix && word.length >= 2 && word.length <= 4) || (isFullSuffix && word.length >= 2)) {
-          result.organization = resolveShortLocationName(word);
-          break;
+    // 1단계: 제목에서 주제/과목 키워드 및 번호/차수를 제외한 연속 구문이 학원/캠퍼스/학교 등으로 끝나는지 복합 명칭 우선 점검
+    // (예: "잉글루 관악구 인헌 캠퍼스 부모교육" -> "잉글루 관악구 인헌 캠퍼스")
+    const titleWithoutTopic = cleanTitle
+      .replace(/^(도박예방|사이버도박|부모교육|학부모교육|학부모|교원연수|교사연수|특강|강의|교육|연수|캠프|MBTI|진로|성교육|폭력예방|중독예방|\d+차|\d+기|\d+회)\s*/i, "")
+      .replace(/\s*(도박예방|사이버도박|부모교육|학부모교육|학부모|교원연수|교사연수|특강|강의|교육|연수|캠프|MBTI|진로|성교육|폭력예방|중독예방|\d+차|\d+기|\d+회)$/i, "")
+      .trim();
+
+    if (
+      titleWithoutTopic &&
+      titleWithoutTopic.length >= 2 &&
+      /(?:캠퍼스|어학원|입시학원|보습학원|학원|분원|초등학교|중학교|고등학교|대학교|유치원|어린이집|센터|복지관|도서관|초교|중교|고교|초|중|고|대|유)$/.test(titleWithoutTopic) &&
+      isValidOrganizationName(titleWithoutTopic) &&
+      !INVALID_ORG_NAMES.has(titleWithoutTopic)
+    ) {
+      result.organization = resolveShortLocationName(titleWithoutTopic);
+    } else {
+      const words = cleanTitle.split(/[\s\r\n]+/);
+      for (const word of words) {
+        if (isValidOrganizationName(word) && !INVALID_ORG_NAMES.has(word)) {
+          const isShortSuffix = ["초", "중", "고", "대", "유"].some((sfx) => word.endsWith(sfx));
+          const isFullSuffix = [
+            "얼집", "초교", "중교", "고교", "학교", "유치원", "어린이집", "센터",
+            "복지관", "도서관", "수련관", "문화의집", "문화관", "박물관", "미술관", "과학관", "기념관", "체육관", "회관",
+            "연수원", "진흥원", "교육원", "문화원", "연구원", "학원", "대학원", "의료원", "개발원", "평가원", "보육원", "요양원",
+            "교육청", "지원청", "시청", "구청", "군청", "경찰서", "소방서", "공단", "공사", "재단", "협회",
+            "이엔에스", "E&S", "홀딩스", "주식회사", "(주)"
+          ].some((sfx) => word.endsWith(sfx));
+
+          // 단독 초/중/고/대/유는 2~4글자일 때만 학교 약칭으로 인정
+          if ((isShortSuffix && word.length >= 2 && word.length <= 4) || (isFullSuffix && word.length >= 2)) {
+            result.organization = resolveShortLocationName(word);
+            break;
+          }
         }
+      }
+    }
+
+    // 제목에서 기관명이 채워진 후에도 주소가 비어있다면 알려진 기관 주소 매핑 확인
+    if (result.organization && !result.orgAddress) {
+      const knownAddr = KNOWN_INSTITUTION_ADDRESS_MAP[result.organization];
+      if (knownAddr) {
+        result.orgAddress = knownAddr;
       }
     }
   }
