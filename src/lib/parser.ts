@@ -302,6 +302,10 @@ export const INVALID_CONTACT_NAMES = new Set([
   "성함",
   "성명",
   "이름",
+  "담당자명",
+  "담당교사명",
+  "담당선생님명",
+  "자명", // "담당자명" 라벨 오탐지 파편(담당 + 자명) 방지
   // 단독 직함/역할 목록 (이름 없이 직함만 있는 경우 단독 이름으로 불인정)
   "교사",
   "담당교사",
@@ -1054,11 +1058,14 @@ export function parseStructuredLectureSections(text?: string): {
     resolvedSection6Loc = cleanLectureRoomField(resolvedSection6Loc) || resolvedSection6Loc;
   }
 
+  const rawSection3Contact = getSectionText(3);
+  const validSection3Contact = isValidContactPerson(rawSection3Contact) ? rawSection3Contact : "";
+
   return {
     isStructured: true,
     organization: resolveShortLocationName(getSectionText(1)),
     orgAddress: getSectionText(2),
-    contactPerson: getSectionText(3),
+    contactPerson: validSection3Contact,
     contactPhone1,
     contactPhone2,
     visitLocation: getSectionText(5),
@@ -1419,7 +1426,7 @@ export function parseLectureText(params: {
 
     // 1-0) 멀티라인 헤더 연계: 이전 줄이 연락처/담당자 헤더 라인인 경우 (예: "기관 연락처\n천무길 선생님", "연락처\n홍길동 선생님")
     if (!result.contactPerson || !isValidContactPerson(result.contactPerson)) {
-      const isPrevContactHeader = /^(?:\[?(?:기관\s*연락처|학교\s*연락처|담당자\s*연락처|담당자|담당교사|담당선생님|담당관|담당|인솔자|인솔교사|인솔|주무관|성함|성명|문의처|문의|연락처)\]?\s*[:=-]?\s*)$/i.test(prevLine);
+      const isPrevContactHeader = /^(?:\[?(?:기관\s*연락처|학교\s*연락처|담당자\s*연락처|담당자\s*성함|담당자\s*성명|담당자\s*이름|담당자명|담당교사명|담당선생님명|담당자|담당교사|담당선생님|담당관|담당|인솔자|인솔교사|인솔|주무관|성함|성명|문의처|문의|연락처)\]?\s*[:=-]?\s*)$/i.test(prevLine);
       if (isPrevContactHeader) {
         const headerNextMatch = line.match(
           /^([가-힣]{2,4})\s*(선생님|교사|주무관(?:님)?|부장(?:님)?|팀장(?:님)?|과장(?:님)?|대리(?:님)?|차장(?:님)?|실장(?:님)?|원장(?:님)?|센터장(?:님)?|교감(?:선생님)?|교장(?:선생님)?)(?:\s*\([^)]+\))?$/
@@ -1497,10 +1504,11 @@ export function parseLectureText(params: {
       }
     }
 
-    // 2) 명시적 담당자 라벨 형태 (예: "담당자 : 박민혜 선생님", "담당: 박민혜", "담당자: 도준호 경사님", "인솔교사 : 김철수 주무관", "3. 담당자 : 교사" 등)
+    // 2) 명시적 담당자 라벨 형태 (예: "담당자 : 박민혜 선생님", "담당자명: 고미원", "담당: 박민혜", "담당자: 도준호 경사님", "인솔교사 : 김철수 주무관")
+    //    주의: "담당자명: 고미원"에서 "담당" 뒤의 "자명"을 이름으로 오인하지 않도록 긴 라벨 우선 매칭 및 라벨-이름 사이 구분자 필수화
     if (!result.contactPerson || !isValidContactPerson(result.contactPerson)) {
       const contactMatch = line.match(
-        /(?:담당자|담당교사|담당선생님|담당경찰|담당관|담당|인솔자|인솔교사|인솔|주무관|성함|성명|문의처|문의)\s*[:=-]?\s*([가-힣]{2,4})(?:\s*(경사|경위|경감|경정|총경|경장|순경|수사관|조사관|형사|소방[가-힣]{1,2}|주무관|사무관|서기관|선생님|교사|매니저|팀장|과장|대리|부장|차장|주임|실장|원장|센터장|교감|교장|연구원|선임|책임|지도사|상담사)(님)?)?/i
+        /(?:^|[\s\[○※■▶•\-\*\·\d.)(,:;/])\[?(?:담당자\s*성함|담당자\s*성명|담당자\s*이름|담당자명|담당교사명|담당선생님명|인솔자명|인솔교사명|담당자|담당교사|담당선생님|담당경찰|담당관|담당|인솔자|인솔교사|인솔|주무관|성함|성명|문의처|문의)\]?(?:\s*[:=-]\s*|\s+)([가-힣]{2,4})(?:\s*(경사|경위|경감|경정|총경|경장|순경|수사관|조사관|형사|소방[가-힣]{1,2}|주무관|사무관|서기관|선생님|교사|매니저|팀장|과장|대리|부장|차장|주임|실장|원장|센터장|교감|교장|연구원|선임|책임|지도사|상담사)(님)?)?/i
       );
       if (contactMatch && contactMatch[1]) {
         let candidateName = contactMatch[1].trim();
@@ -1810,10 +1818,10 @@ export function parseLectureText(params: {
       continue;
     }
 
-    // 4. 담당자 및 담당자연락처 줄인지 판별 (예: "○ 담당자: 홍길동 010-5245-9452", "010-7112-7987", "기관 연락처")
+    // 4. 담당자 및 담당자연락처 줄인지 판별 (예: "○ 담당자: 홍길동 010-5245-9452", "담당자명: 고미원", "010-7112-7987", "기관 연락처")
     let contactStripped = bulletStripped
       .replace(
-        /^(?:\[?(?:기관\s*연락처|학교\s*연락처|담당자\s*연락처|담당자|담당교사|담당선생님|담당관|담당|인솔자|인솔교사|인솔|주무관|성함|성명|연락처|전화번호|전화|휴대폰|핸드폰|문의처|문의)\]?\s*[:=-]?\s*)/i,
+        /^(?:\[?(?:기관\s*연락처|학교\s*연락처|담당자\s*연락처|담당자\s*성함|담당자\s*성명|담당자\s*이름|담당자명|담당교사명|담당선생님명|인솔자명|인솔교사명|담당자|담당교사|담당선생님|담당관|담당|인솔자|인솔교사|인솔|주무관|성함|성명|연락처|전화번호|전화|휴대폰|핸드폰|문의처|문의)\]?\s*[:=-]?\s*)/i,
         ""
       )
       .trim();
@@ -1948,7 +1956,9 @@ export function parseLectureText(params: {
   if (structured && structured.isStructured) {
     if (structured.organization) result.organization = structured.organization;
     if (structured.orgAddress) result.orgAddress = structured.orgAddress;
-    if (structured.contactPerson) result.contactPerson = structured.contactPerson;
+    if (structured.contactPerson && isValidContactPerson(structured.contactPerson)) {
+      result.contactPerson = structured.contactPerson;
+    }
     if (structured.contactPhone1) result.contactPhone1 = structured.contactPhone1;
     if (structured.contactPhone2) result.contactPhone2 = structured.contactPhone2;
     if (structured.visitLocation) result.visitLocation = structured.visitLocation;

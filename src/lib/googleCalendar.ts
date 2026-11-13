@@ -302,9 +302,15 @@ export function mapEventToLectureItem(event: any): LectureItem {
 
       const effectiveOrg = (activeStructured?.organization || finalOrg || "").trim();
       const effectiveOrgAddr = (activeStructured?.orgAddress || finalOrgAddr || "").trim();
-      const effectiveContactPerson = useGoogleStructuredDirectly
+      const structuredGoogleContact = isValidContactPerson(structuredFromGoogle?.contactPerson)
         ? structuredFromGoogle!.contactPerson.trim()
-        : (activeStructured?.contactPerson || finalContactPerson || "").trim();
+        : "";
+      const activeStructuredContact = isValidContactPerson(activeStructured?.contactPerson)
+        ? activeStructured!.contactPerson.trim()
+        : "";
+      const effectiveContactPerson = useGoogleStructuredDirectly
+        ? (structuredGoogleContact || finalContactPerson || "").trim()
+        : (activeStructuredContact || finalContactPerson || "").trim();
       const { contactPhone1: effectivePhone1, contactPhone2: effectivePhone2 } = sortContactPhones(
         useGoogleStructuredDirectly
           ? structuredFromGoogle!.contactPhone1

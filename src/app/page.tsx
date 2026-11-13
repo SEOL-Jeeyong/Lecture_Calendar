@@ -44,6 +44,7 @@ import {
   mergeNotesWithReparsed,
   cleanLectureRoomField,
   isValidOrganizationName,
+  isValidContactPerson,
   KOREAN_ADDRESS_REGEX,
   mergeConsecutiveLectures,
   formatStructuredLectureText,
@@ -1107,11 +1108,12 @@ export default function HomePage() {
         const resolvedShortOrg = resolveShortLocationName(candidateOrg);
         const finalOrganization = isValidOrganizationName(resolvedShortOrg) ? resolvedShortOrg : "";
 
-        // 5. 담당자 결정 ("매니저라고", "안녕하세" 등 오탐지 단어 배제)
+        // 5. 담당자 결정 ("매니저라고", "안녕하세", "자명" 등 오탐지 단어 배제)
         const rawContact = (it.contactPerson || "").trim();
         const isInvalidContact =
           !rawContact ||
-          ["안녕하세", "안녕하세요", "선생님", "담당자", "감사합니", "감사합니다", "괜찮으신", "성함", "성명", "이름", "매니저라고"].includes(
+          !isValidContactPerson(rawContact) ||
+          ["안녕하세", "안녕하세요", "선생님", "담당자", "감사합니", "감사합니다", "괜찮으신", "성함", "성명", "이름", "매니저라고", "자명"].includes(
             rawContact
           );
         const resolvedContact = isInvalidContact ? (reparsed?.contactPerson || "") : rawContact;
