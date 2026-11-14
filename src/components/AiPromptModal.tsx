@@ -312,16 +312,6 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
             </div>
           </div>
 
-          {/* AI 분석 진행 중 안내 박스 */}
-          {isLoading && (
-            <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs flex items-center space-x-2 animate-in fade-in duration-150">
-              <Loader2 className="w-4 h-4 text-indigo-600 shrink-0 animate-spin" />
-              <div className="flex-1 font-medium">
-                AI가 일정을 분석하고 있습니다...
-              </div>
-            </div>
-          )}
-
           {/* 에러 메시지 알림 박스 */}
           {errorMessage && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start space-x-2 animate-in fade-in duration-150">
@@ -354,7 +344,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
             {isLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-white" />
-                <span>AI 일정 분석 중...</span>
+                <span>AI가 일정을 분석하고 있습니다.</span>
               </>
             ) : (
               <>
