@@ -57,8 +57,12 @@ function scoreModel(modelId: string, preferLite: boolean): number {
   const lower = modelId.toLowerCase();
   let score = 0;
 
-  // 버전 가점 (3.x > 2.5 > 2.0 > latest > 1.5)
-  if (lower.includes("3.5") || lower.includes("3.0") || lower.includes("gemini-3")) {
+  // 버전 가점 (4-hydrogen > 4 > 3.x > 2.5 > 2.0 > latest > 1.5)
+  if (lower.includes("gemini-4-hydrogen")) {
+    score += 700;
+  } else if (lower.includes("gemini-4")) {
+    score += 600;
+  } else if (lower.includes("3.5") || lower.includes("3.0") || lower.includes("gemini-3")) {
     score += 500;
   } else if (lower.includes("2.5")) {
     score += 400;
