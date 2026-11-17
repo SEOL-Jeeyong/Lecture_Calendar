@@ -1603,7 +1603,8 @@ export default function HomePage() {
       const sentUpdatedAt = patchItem.updatedAt;
       const prevPromise = inFlightPatchMapRef.current.get(itemId);
 
-      const patchPromise = (async () => {
+      let patchPromise: Promise<LectureItem | null> | null = null;
+      patchPromise = (async () => {
         try {
           if (prevPromise) {
             await prevPromise.catch(() => null);
