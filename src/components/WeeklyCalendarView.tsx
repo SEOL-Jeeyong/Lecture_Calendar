@@ -18,7 +18,6 @@ import { Car, Bell, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2,
 import {
   format24HourTime,
   getSavedAutoDeletePassedTravel,
-  getSavedTravelDeleteCriterion,
   isLectureTimePassed,
   isRelatedTravelEventCommon,
   isEarlyDepartureTime,
@@ -1814,7 +1813,6 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
     const allDay: LectureItem[] = [];
     const timed: LectureItem[] = [];
     const autoDeleteEnabled = getSavedAutoDeletePassedTravel();
-    const deleteCriterion = getSavedTravelDeleteCriterion();
     const now = new Date();
 
     const validLectures = (lectures || []).filter((it) => it.isLecture && !it.isTravelItem);
@@ -1831,12 +1829,12 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
         (it.summary || "").startsWith("[출발]") ||
         (it.summary || "").includes("출발 (권장)");
 
-      // 💡 강의시간이 지난 강의에 명시적으로 연결된 출발 일정표만 주간 캘린더 화면에서 숨김 (수동 등록하거나 겹치는 출발 일정은 모두 표시)
+      // 💡 이동시간(종료시간)이 끝난 출발 일정표만 주간 캘린더 화면에서 숨김 (수동 등록하거나 겹치는 출발 일정은 모두 표시)
       if (isTravel && autoDeleteEnabled) {
         const matchedLecture = validLectures.find((lec) =>
           isRelatedTravelEventCommon(it, lec, validLectureIds)
         );
-        if (matchedLecture && isLectureTimePassed(matchedLecture, now, deleteCriterion)) {
+        if (matchedLecture && isLectureTimePassed(it, now, "end")) {
           return;
         }
       }

@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     const timeMin = searchParams.get("timeMin");
     const timeMax = searchParams.get("timeMax");
 
-    if (!session || !session.accessToken) {
+    if (!session || !session.accessToken || session.error === "RefreshAccessTokenError") {
       return NextResponse.json({
         success: false,
         message: "Google 로그인이 필요합니다.",
@@ -130,8 +130,8 @@ export async function GET(req: NextRequest) {
       let shouldDelete = false;
 
       if (relatedLecture) {
-        // 연관 강의의 강의 시작시간(startDateTime)이 현재 시각보다 과거인 경우에만 자동 삭제
-        if (isLectureTimePassed(relatedLecture, now, "start")) {
+        // 연관 강의의 이동 일정은 이동시간(종료시간 endDateTime)이 현재 시각보다 과거인 경우 자동 삭제
+        if (isLectureTimePassed(travelItem, now, "end")) {
           shouldDelete = true;
         }
       } else if (hasExplicitRelatedLectureId && isLectureTimePassed(travelItem, now, "end")) {
@@ -447,10 +447,22 @@ export async function PATCH(req: NextRequest) {
     if (!session || !session.accessToken) {
       return NextResponse.json({
         success: true,
+        isMock: true,
         message: "로컬 모드로 업데이트되었습니다.",
         item: validItems[0],
         items: validItems,
       });
+    }
+
+    if (session.error === "RefreshAccessTokenError") {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Google 인증 토큰이 만료되었습니다. 다시 로그인해 주세요.",
+          updatedCount: 0,
+        },
+        { status: 401 }
+      );
     }
 
     const calendar = getCalendarClient(session.accessToken, session.refreshToken);
@@ -489,9 +501,7 @@ export async function PATCH(req: NextRequest) {
       const isAllDayPatch = Boolean(
         patchRange &&
         (patchRange.isAllDay ||
-          /^\d{4}-\d{2}-\d{2}$/.test((item.startDateTime || "").trim()) ||
-          ((item.startDateTime || "").includes("T00:00:00") &&
-            ((item.endDateTime || "").includes("T00:00:00") || (item.endDateTime || "").includes("T23:59"))))
+          /^\d{4}-\d{2}-\d{2}$/.test((item.startDateTime || "").trim()))
       );
 
       if (isAllDayPatch && patchRange) {
@@ -672,10 +682,21 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         success: true,
+        isMock: true,
         message: "로컬 모드로 일괄 등록되었습니다.",
         createdCount: localItems.length,
         items: localItems,
       });
+    }
+
+    if (session.error === "RefreshAccessTokenError") {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Google 인증 토큰이 만료되었습니다. 다시 로그인해 주세요.",
+        },
+        { status: 401 }
+      );
     }
 
     const calendar = getCalendarClient(session.accessToken, session.refreshToken);
@@ -714,9 +735,7 @@ export async function POST(req: NextRequest) {
       const isAllDayEvent = Boolean(
         range &&
         (range.isAllDay ||
-          /^\d{4}-\d{2}-\d{2}$/.test((it.startDateTime || "").trim()) ||
-          ((it.startDateTime || "").includes("T00:00:00") &&
-            ((it.endDateTime || "").includes("T00:00:00") || (it.endDateTime || "").includes("T23:59"))))
+          /^\d{4}-\d{2}-\d{2}$/.test((it.startDateTime || "").trim()))
       );
 
       const requestBody: any = {
@@ -821,13 +840,24 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    // 구글 로그인 세션이 없는 경우 로컬 삭제 성공 처리
+    // 구글 로그인 세션이 없는 경우 로컬 삭제 성공 처리 (isMock으로 실제 구글 삭제와 구분)
     if (!session || !session.accessToken) {
       return NextResponse.json({
         success: true,
+        isMock: true,
         message: "로컬에서 일정이 삭제되었습니다.",
         id: eventId,
       });
+    }
+
+    if (session.error === "RefreshAccessTokenError") {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Google 인증 토큰이 만료되었습니다. 다시 로그인해 주세요.",
+        },
+        { status: 401 }
+      );
     }
 
     // 구글 캘린더에서 실제 삭제 (이미 삭제된 404/410 상태는 정상 성공으로 처리)

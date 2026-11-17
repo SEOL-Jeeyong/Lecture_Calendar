@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { useSession } from "next-auth/react";
 import { LectureItem } from "@/types/lecture";
 import { formatCurrency, formatDateTimeRange, getEventDateRange, addDaysToDateStr } from "@/lib/utils";
@@ -29,9 +30,7 @@ import {
   isLectureTimePassed,
   isRelatedTravelEventCommon,
   getSavedAutoDeletePassedTravel,
-  getSavedTravelDeleteCriterion,
   AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY,
-  TRAVEL_DELETE_CRITERION_STORAGE_KEY,
   EARLY_DEPARTURE_ALARM_STORAGE_KEY,
   getSavedEarlyDepartureAlarm,
   isEarlyDepartureTime,
@@ -255,7 +254,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   // 출발 일정표 자동 삭제 옵션 모달 상태
   const [isTravelDeleteModalOpen, setIsTravelDeleteModalOpen] = useState(false);
   const [autoDeleteTravel, setAutoDeleteTravel] = useState<boolean>(true);
-  const [travelDeleteCriterion, setTravelDeleteCriterion] = useState<"start" | "end">("start");
   const [earlyDepartureAlarm, setEarlyDepartureAlarm] = useState<boolean>(true);
   // 스마트폰(모바일) 환경 감지 (전화번호 활성화 및 모바일 전용 기능 분기)
   const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() => checkIsMobileDevice());
@@ -458,6 +456,19 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     }
   };
 
+  // 스마트폰 환경에서 보기 모드 -> 편집 모드 전환 시 사용자 제스처 컨텍스트를 유지한 채 즉시 커서 포커스 부여
+  const enterDescriptionEditMode = () => {
+    // 텍스트 드래그 선택(복사) 직후에는 편집 모드 전환을 건너뜀
+    if (typeof window !== "undefined" && window.getSelection()?.toString()) {
+      return;
+    }
+    flushSync(() => {
+      setIsEditingDescription(true);
+    });
+    adjustTextareaHeight();
+    textareaRef.current?.focus();
+  };
+
   useEffect(() => {
     if (isOpen) {
       const t = setTimeout(adjustTextareaHeight, 0);
@@ -531,7 +542,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     if (isOpen) {
       setBufferRules(getSavedArrivalBufferRules());
       setAutoDeleteTravel(getSavedAutoDeletePassedTravel());
-      setTravelDeleteCriterion(getSavedTravelDeleteCriterion());
       setEarlyDepartureAlarm(getSavedEarlyDepartureAlarm());
     }
   }, [isOpen]);
@@ -2086,7 +2096,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       type="button"
                       onClick={() => {
                         setAutoDeleteTravel(getSavedAutoDeletePassedTravel());
-                        setTravelDeleteCriterion(getSavedTravelDeleteCriterion());
                         setEarlyDepartureAlarm(getSavedEarlyDepartureAlarm());
                         pushModalHistoryStep();
                         setIsTravelDeleteModalOpen(true);
@@ -2629,13 +2638,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => {
-                        setIsEditingDescription(true);
-                        setTimeout(() => {
-                          adjustTextareaHeight();
-                          textareaRef.current?.focus();
-                        }, 50);
-                      }}
+                      onClick={enterDescriptionEditMode}
                       className="flex items-center space-x-1 px-2 py-0.5 text-[11px] font-bold text-slate-600 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 rounded-md transition-all active:scale-95 cursor-pointer"
                       title="세부 내용 직접 타이핑 및 편집"
                     >
@@ -2649,20 +2652,14 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               {/* 스마트폰 환경이면서 보기 모드일 때만 전화번호 활성화 뷰 제공, PC에서는 항상 기본 textarea 제공 */}
               {isMobileDevice && !isEditingDescription ? (
                 <div
+                  onClick={enterDescriptionEditMode}
                   style={dynamicNotesMaxHeight ? { maxHeight: `${dynamicNotesMaxHeight}px` } : undefined}
-                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] leading-relaxed font-normal text-slate-800 bg-white min-h-[88px] whitespace-pre-wrap select-text shadow-2xs"
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] leading-relaxed font-normal text-slate-800 bg-white min-h-[88px] whitespace-pre-wrap select-text shadow-2xs cursor-text"
                 >
                   {((formData.rawDescription && formData.rawDescription.trim()) || (formData.notes && formData.notes.trim())) ? (
                     renderTextWithPhoneLinks((formData.rawDescription && formData.rawDescription.trim()) || formData.notes || "", true)
                   ) : (
                     <div
-                      onClick={() => {
-                        setIsEditingDescription(true);
-                        setTimeout(() => {
-                          adjustTextareaHeight();
-                          textareaRef.current?.focus();
-                        }, 50);
-                      }}
                       className="text-slate-400 italic cursor-pointer select-none py-2 hover:text-blue-600 transition-colors"
                     >
                       {formData.isLecture
@@ -2888,12 +2885,12 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 </p>
               </div>
 
-              {/* 2. 지난 강의 출발일정 자동 삭제 설정 */}
+              {/* 2. 이동시간 종료 시 출발일정 자동 삭제 설정 */}
               <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <label className="flex items-center space-x-2 text-xs font-bold text-slate-800 cursor-pointer">
                     <Trash2 className="w-4 h-4 text-red-500" />
-                    <span>지난 강의 출발일정표(🚗) 자동 삭제</span>
+                    <span>이동시간 종료 시 출발일정표(🚗) 자동 삭제</span>
                   </label>
                   <input
                     type="checkbox"
@@ -2903,45 +2900,8 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   />
                 </div>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  강의시간이 지난 강의의 출발/이동 일정표는 캘린더와 구글 캘린더에서 자동으로 안전하게 삭제됩니다.
+                  이동시간이 끝나면(도착 목표시간 경과 시) 해당 출발/이동 일정표는 캘린더와 구글 캘린더에서 자동으로 안전하게 삭제됩니다.
                 </p>
-
-                {autoDeleteTravel && (
-                  <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
-                    <span className="text-[11px] font-bold text-slate-600 block">자동 삭제 기준 시점</span>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setTravelDeleteCriterion("start")}
-                        className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                          travelDeleteCriterion === "start"
-                            ? "bg-blue-50 border-blue-400 text-blue-700 shadow-2xs font-bold"
-                            : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-                        }`}
-                      >
-                        <span>강의 시작 시</span>
-                        {travelDeleteCriterion === "start" && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTravelDeleteCriterion("end")}
-                        className={`flex items-center justify-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                          travelDeleteCriterion === "end"
-                            ? "bg-blue-50 border-blue-400 text-blue-700 shadow-2xs font-bold"
-                            : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
-                        }`}
-                      >
-                        <span>강의 종료 시</span>
-                        {travelDeleteCriterion === "end" && <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />}
-                      </button>
-                    </div>
-                    <p className="text-[10px] text-slate-400">
-                      {travelDeleteCriterion === "start"
-                        ? "• 강의 시작 시간에 도달하면 해당 출발일정표가 즉시 삭제됩니다. (권장)"
-                        : "• 강의가 끝날 때까지 유지된 후 종료 시간에 도달하면 삭제됩니다."}
-                    </p>
-                  </div>
-                )}
               </div>
 
               {/* 3. 오전 출발 기상 알림 설정 */}
@@ -2985,7 +2945,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 onClick={() => {
                   if (typeof window !== "undefined") {
                     localStorage.setItem(AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY, String(autoDeleteTravel));
-                    localStorage.setItem(TRAVEL_DELETE_CRITERION_STORAGE_KEY, travelDeleteCriterion);
                     localStorage.setItem(EARLY_DEPARTURE_ALARM_STORAGE_KEY, String(earlyDepartureAlarm));
                   }
                   // 서버 user_settings.json에도 기상 알림 설정 동기화
