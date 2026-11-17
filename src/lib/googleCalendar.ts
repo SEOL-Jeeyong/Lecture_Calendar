@@ -2,6 +2,7 @@
 
 import { google } from "googleapis";
 import { LectureItem } from "@/types/lecture";
+import { getGoogleOAuthCredentials } from "@/lib/auth";
 import {
   parseLectureText,
   mergeNotesWithReparsed,
@@ -40,10 +41,8 @@ export {
 };
 
 export function getCalendarClient(accessToken: string, refreshToken?: string) {
-  const auth = new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET
-  );
+  const { clientId, clientSecret } = getGoogleOAuthCredentials();
+  const auth = new google.auth.OAuth2(clientId, clientSecret);
   auth.setCredentials({
     access_token: accessToken,
     ...(refreshToken ? { refresh_token: refreshToken } : {}),
@@ -142,33 +141,45 @@ export function mapEventToLectureItem(event: any): LectureItem {
 
       const savedUpdatedAt = parsed.updatedAt || "";
 
-      // 구글 캘린더 웹/앱에서 직접 수정되었는지 판별:
+      // 구글 캘린더 웹/앱(또는 연동된 삼성 캘린더)에서 직접 수정되었는지 판별:
       // 1) 구글 서버의 updated 타임스탬프가 저장된 updatedAt보다 3초 이상 최신이거나
-      // 2) 구글 캘린더의 실제 시작/종료 시각 또는 제목이 저장 당시의 값과 달라진 경우 (PC 시스템 시계 오차 무관)
+      // 2) 구글 캘린더의 실제 시작/종료 시각, 제목, 장소, 또는 설명(본문)이 저장 당시의 값과 달라진 경우 (PC 시스템 시계 오차 무관)
       const startChangedInGoogle = Boolean(
         parsed.startDateTime &&
         startDateTime &&
-        new Date(startDateTime).getTime() !== new Date(parsed.startDateTime).getTime()
+        (startDateTime !== parsed.startDateTime &&
+          new Date(startDateTime).getTime() !== new Date(parsed.startDateTime).getTime())
       );
       const endChangedInGoogle = Boolean(
         parsed.endDateTime &&
         endDateTime &&
-        new Date(endDateTime).getTime() !== new Date(parsed.endDateTime).getTime()
+        (endDateTime !== parsed.endDateTime &&
+          new Date(endDateTime).getTime() !== new Date(parsed.endDateTime).getTime())
       );
       const summaryChangedInGoogle = Boolean(
         parsed.summary &&
         parsed.summary.replace(/\s+/g, " ").trim() !== summary.replace(/\s+/g, " ").trim()
       );
+      const locationChangedInGoogle = Boolean(
+        parsed.rawLocation !== undefined &&
+        (parsed.rawLocation || "").trim() !== rawLocation.trim()
+      );
+      const expectedSavedDesc = cleanHtmlToPlainText(
+        parsed.rawDescription || formatLectureDescription(parsed as Partial<LectureItem>) || parsed.notes || ""
+      )
+        .replace(/\r\n/g, "\n")
+        .trim();
+      const currentCleanGoogleDesc = rawDescription.replace(/\r\n/g, "\n").trim();
       const descriptionChangedInGoogle = Boolean(
         !recoveredPaymentRollback &&
-        parsed.rawDescription &&
-        rawDescription.trim() !== cleanHtmlToPlainText(parsed.rawDescription || "").trim()
+        currentCleanGoogleDesc !== expectedSavedDesc
       );
       const isUpdatedInGoogleDirectly = Boolean(
         !recoveredPaymentRollback && (
           startChangedInGoogle ||
           endChangedInGoogle ||
           summaryChangedInGoogle ||
+          locationChangedInGoogle ||
           descriptionChangedInGoogle ||
           (googleEventUpdated &&
             savedUpdatedAt &&
@@ -265,13 +276,16 @@ export function mapEventToLectureItem(event: any): LectureItem {
       const fallbackFeeCandidate = sanitizeLectureFee(fallbackParsed.fee || 0);
 
       // 200만원 초과 숫자는 계좌/사업자번호 등 오인식이므로 0 처리 (MAX_LECTURE_FEE = 2,000,000)
+      // 구글/삼성 캘린더 본문에서 직접 강사료를 수정한 경우에는 구글 본문의 강사료(structuredFeeCandidate)를 최우선 적용
       const finalFee = isTravel
         ? 0
-        : parsedFeeCandidate > 0
-          ? parsedFeeCandidate
-          : structuredFeeCandidate > 0
-            ? structuredFeeCandidate
-            : fallbackFeeCandidate;
+        : descriptionChangedInGoogle && structuredFeeCandidate > 0
+          ? structuredFeeCandidate
+          : parsedFeeCandidate > 0
+            ? parsedFeeCandidate
+            : structuredFeeCandidate > 0
+              ? structuredFeeCandidate
+              : fallbackFeeCandidate;
 
       // 제외 대상(건강/생활 루틴, 개발 업무, 강의 사후 사진/자료정리, 이동 블록, 단순 식사/통화/민원/메모)인 경우 과거 잘못 켜진 isLecture 플래그를 강제 해제
       const isExcludedRoutineOrDev = checkIfExcludedNonLectureEvent(restoredSummary, rawDescription);

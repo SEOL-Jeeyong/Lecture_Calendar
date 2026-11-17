@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { useSession } from "next-auth/react";
+import { useSession, signIn } from "next-auth/react";
 import { LectureItem, MonthlyStats } from "@/types/lecture";
 import { Header } from "@/components/Header";
 import { DashboardStats } from "@/components/DashboardStats";
@@ -1677,10 +1677,6 @@ export default function HomePage() {
     }
     idleAutoSyncTimerRef.current = setTimeout(() => {
       idleAutoSyncTimerRef.current = null;
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        // 화면이 가려진 상태라면 대기 상태를 유지하고 화면 복귀 시 10초 유휴 후 동기화
-        return;
-      }
       if (isEditingOrBusy() || isSyncingInFlightRef.current) {
         // 상세 모달이 열려 있거나 작업 중이면 입력 방해를 막기 위해 10초 뒤로 재연기
         scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
@@ -2025,11 +2021,12 @@ export default function HomePage() {
             !endDiffers &&
             !summaryDiffers;
 
-          // 💡 구글 캘린더에 종일 일정이 dateTime(시간 지정)으로 저장되어 스마트폰 앱 상단 종일 바에 표시되지 않는 경우, date(종일)로 자동 보정 전송!
+          // 💡 로컬에서 수정한 종일 일정이 구글에 시간 지정(dateTime)으로 남아있는 경우에만 date(종일)로 자동 보정 전송
+          //    (삼성/구글 캘린더에서 종일 일정을 시간 지정으로 수정한 경우에는 로컬의 옛날 종일 상태로 롤백하지 않음)
           const localRange = getEventDateRange(localItem.startDateTime, localItem.endDateTime);
           const isAllDayLoc = Boolean(localRange && localRange.isAllDay);
           const googleIsIso = (googleItem.startDateTime || "").includes("T");
-          const needsAllDayFixToGoogle = isAllDayLoc && googleIsIso;
+          const needsAllDayFixToGoogle = isPendingLocalSync && isAllDayLoc && googleIsIso;
 
           // 💡 현재 기기에서 사용자가 강사료(fee), 수납여부(isPaid), 입금일(paidDate)을 직접 수정했거나(isPendingLocalSync),
           //    로컬의 수정 시각이 구글보다 최신이면서 로컬에 수납 완료가 기록되어 있는 경우 구글 캘린더로 즉시 동기화 보장!
@@ -2243,7 +2240,21 @@ export default function HomePage() {
         }
         const effectiveIsManual = isManual || upgradeToManualSyncRef.current;
         upgradeToManualSyncRef.current = false;
-        if (effectiveIsManual && data.message) {
+
+        // 이미 프로필 로그인이 되어 있는데(authenticated) 구글 캘린더 토큰만 만료된 경우 자동 재연결 실행
+        if (status === "authenticated" && (data.authExpired || res.status === 401 || data.isMock)) {
+          if (effectiveIsManual) {
+            alert("Google 캘린더 보안 연결 기한이 만료되어 계정을 자동으로 다시 연결합니다.");
+            void signIn("google", { callbackUrl: window.location.href });
+          } else {
+            const reauthKey = "lc_auto_reauth_ts";
+            const lastReauth = Number(sessionStorage.getItem(reauthKey) || "0");
+            if (Date.now() - lastReauth > 60000) {
+              sessionStorage.setItem(reauthKey, String(Date.now()));
+              void signIn("google", { callbackUrl: window.location.href });
+            }
+          }
+        } else if (effectiveIsManual && data.message) {
           alert(data.message);
         }
       }
@@ -2307,14 +2318,86 @@ export default function HomePage() {
   fetchLecturesRef.current = fetchLectures;
 
   useEffect(() => {
+    if (status === "loading") return;
     fetchLectures();
   }, [currentYM, status]);
 
-  // 🔄 자동 동기화 (1: 앱 화면 복귀 시 자동 동기화 / 2: 일정표 수정·조작 후 10초 유휴 시 1회 디바운스 동기화)
+  // 📱 스마트폰/태블릿 '화면을 아래로 당겼다가 놓기(Pull-to-Refresh)' 수동 동기화 제스처 상태
+  const [pullToRefreshDist, setPullToRefreshDist] = useState<number>(0);
+  const pullStartYRef = useRef<number | null>(null);
+  const pullActiveRef = useRef<boolean>(false);
+  const PULL_REFRESH_THRESHOLD = 68;
+
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // 1. 앱 화면으로 돌아올 때 (창 클릭 / 스마트폰 화면 켜짐 / 네트워크 복구)
+    const handleTouchStartPull = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || isEditingOrBusy() || isSyncingInFlightRef.current) {
+        pullStartYRef.current = null;
+        pullActiveRef.current = false;
+        return;
+      }
+      // 페이지 최상단(window.scrollY <= 2)일 때만 당겨서 새로고침 제스처 시작 허용
+      if (window.scrollY <= 2) {
+        pullStartYRef.current = e.touches[0].clientY;
+        pullActiveRef.current = false;
+      } else {
+        pullStartYRef.current = null;
+        pullActiveRef.current = false;
+      }
+    };
+
+    const handleTouchMovePull = (e: TouchEvent) => {
+      if (pullStartYRef.current === null || e.touches.length !== 1) return;
+      if (window.scrollY > 5) {
+        pullStartYRef.current = null;
+        pullActiveRef.current = false;
+        setPullToRefreshDist(0);
+        return;
+      }
+      const dy = e.touches[0].clientY - pullStartYRef.current;
+      if (dy > 14) {
+        pullActiveRef.current = true;
+        const damped = Math.min(110, Math.round((dy - 14) * 0.55));
+        setPullToRefreshDist(damped);
+      } else if (pullActiveRef.current) {
+        setPullToRefreshDist(0);
+      }
+    };
+
+    const handleTouchEndPull = () => {
+      if (pullActiveRef.current && pullToRefreshDist >= PULL_REFRESH_THRESHOLD) {
+        setPullToRefreshDist(0);
+        pullStartYRef.current = null;
+        pullActiveRef.current = false;
+        void fetchLecturesRef.current(true);
+        return;
+      }
+      if (pullToRefreshDist > 0) {
+        setPullToRefreshDist(0);
+      }
+      pullStartYRef.current = null;
+      pullActiveRef.current = false;
+    };
+
+    window.addEventListener("touchstart", handleTouchStartPull, { passive: true });
+    window.addEventListener("touchmove", handleTouchMovePull, { passive: true });
+    window.addEventListener("touchend", handleTouchEndPull, { passive: true });
+    window.addEventListener("touchcancel", handleTouchEndPull, { passive: true });
+
+    return () => {
+      window.removeEventListener("touchstart", handleTouchStartPull);
+      window.removeEventListener("touchmove", handleTouchMovePull);
+      window.removeEventListener("touchend", handleTouchEndPull);
+      window.removeEventListener("touchcancel", handleTouchEndPull);
+    };
+  }, [pullToRefreshDist]);
+
+  // 🔄 자동 동기화 (1: 앱 화면 복귀 시 즉시 동기화 / 2: 화면 전환 시 대기분 즉시 전송 / 3: 60초 주기 백그라운드 동기화)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    // 1. 앱 화면으로 돌아올 때 (창 클릭 / 스마트폰 화면 켜짐 / 삼성 캘린더에서 복귀 / 네트워크 복구) 즉시 동기화
     const handleAppReturnImmediateSync = () => {
       if (document.visibilityState === "hidden") return;
       if (isEditingOrBusy()) {
@@ -2322,14 +2405,12 @@ export default function HomePage() {
         scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
         return;
       }
-      // 💡 일정을 수정/조작한 직후 대기 중인 유휴 타이머가 있다면, 창을 다시 클릭하더라도 즉시 동기화가 새치기하지 않고 10초 유휴 타이머 유지
-      if (hasPendingScheduleIdleSyncRef.current) {
-        scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
+      if (isSyncingInFlightRef.current) {
+        pendingSyncRef.current = true;
         return;
       }
-      if (isSyncingInFlightRef.current) return;
-      // visibilitychange와 focus 이벤트가 동시에 발생하는 경우 중복 호출 방지 (3초 쿨다운)
-      if (Date.now() - lastSyncCompletedAtRef.current < 3000) return;
+      // visibilitychange와 focus 이벤트가 동시에 발생하는 경우 중복 호출 방지 (2초 쿨다운)
+      if (Date.now() - lastSyncCompletedAtRef.current < 2000) return;
 
       if (idleAutoSyncTimerRef.current) {
         clearTimeout(idleAutoSyncTimerRef.current);
@@ -2342,14 +2423,29 @@ export default function HomePage() {
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         handleAppReturnImmediateSync();
+      } else if (document.visibilityState === "hidden" && hasPendingScheduleIdleSyncRef.current) {
+        // 다른 앱(삼성 캘린더 등)으로 화면을 전환할 때 대기 중인 변경사항이 있으면 미루지 않고 즉시 구글에 동기화
+        if (idleAutoSyncTimerRef.current) {
+          clearTimeout(idleAutoSyncTimerRef.current);
+          idleAutoSyncTimerRef.current = null;
+        }
+        hasPendingScheduleIdleSyncRef.current = false;
+        fetchLecturesRef.current(false);
       }
     };
 
-    // 2. 일정 수정·조작 후 대기 중인 10초 타이머가 있을 때, 사용자의 추가 조작(버튼 클릭, 터치, 키보드)이 감지되면 10초 카운트다운 리셋
+    // 2. 일정 수정·조작 후 대기 중인 10초 타이머가 있을 때, 사용자의 추가 조작이 감지되면 10초 카운트다운 리셋
     const handleUserActivityResetIdleTimer = () => {
       if (!hasPendingScheduleIdleSyncRef.current) return;
       scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
     };
+
+    // 3. 화면을 켜둔 상태에서도 삼성/구글 캘린더 변경사항이 자동 반영되도록 60초 주기 백그라운드 동기화
+    const periodicSyncTimer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (isEditingOrBusy() || isSyncingInFlightRef.current || hasPendingScheduleIdleSyncRef.current) return;
+      fetchLecturesRef.current(false);
+    }, 60000);
 
     window.addEventListener("focus", handleAppReturnImmediateSync);
     window.addEventListener("online", handleAppReturnImmediateSync);
@@ -2359,6 +2455,7 @@ export default function HomePage() {
     window.addEventListener("touchstart", handleUserActivityResetIdleTimer, { passive: true });
 
     return () => {
+      clearInterval(periodicSyncTimer);
       window.removeEventListener("focus", handleAppReturnImmediateSync);
       window.removeEventListener("online", handleAppReturnImmediateSync);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
@@ -4003,6 +4100,27 @@ export default function HomePage() {
           : "pb-16 sm:pb-3"
       }`}
     >
+      {/* 📱 스마트폰 화면을 아래로 당겼다가 놓을 때(Pull-to-Refresh) 표시되는 상단 동기화 인디케이터 */}
+      {pullToRefreshDist > 0 && (
+        <div
+          style={{ height: `${pullToRefreshDist}px` }}
+          className="fixed top-12 left-0 right-0 z-[65] flex items-center justify-center pointer-events-none transition-all duration-75"
+        >
+          <div className="px-3.5 py-1.5 rounded-full bg-blue-600 text-white text-xs font-bold shadow-lg flex items-center gap-1.5 border border-blue-400">
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${
+                pullToRefreshDist >= PULL_REFRESH_THRESHOLD ? "animate-spin" : ""
+              }`}
+            />
+            <span>
+              {pullToRefreshDist >= PULL_REFRESH_THRESHOLD
+                ? "손을 떼면 즉시 동기화합니다"
+                : "아래로 당겨서 캘린더 동기화"}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* 🔴 화면 상단 영역: 스마트폰에서는 '강의 캘린더' 라인이 최상단(top-0)에 상시 고정되고(하단엔 요일/종일 박스 고정), PC(sm 이상)에서는 상단 전체 고정 */}
       <div className="relative sm:sticky sm:top-0 z-40 bg-white sm:bg-white/95 sm:backdrop-blur-md border-b border-slate-200/90 shadow-xs transition-all shrink-0">
         <Header

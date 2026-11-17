@@ -1,6 +1,9 @@
 // 구글 캘린더 일정 조회, 수정, 일괄 생성 API 라우트
 
 import { NextRequest, NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getCalendarClient, mapEventToLectureItem, formatLectureToPrivateProps, checkIfTravelEvent, formatLectureDescription } from "@/lib/googleCalendar";
@@ -28,7 +31,7 @@ export async function GET(req: NextRequest) {
     const timeMin = searchParams.get("timeMin");
     const timeMax = searchParams.get("timeMax");
 
-    if (!session || !session.accessToken || session.error === "RefreshAccessTokenError") {
+    if (!session || (!session.accessToken && !session.refreshToken)) {
       return NextResponse.json({
         success: false,
         message: "Google 로그인이 필요합니다.",
@@ -425,6 +428,25 @@ export async function GET(req: NextRequest) {
     });
   } catch (error: any) {
     console.error("캘린더 일정 조회 실패:", error);
+    const errStatus = error?.code || error?.status || error?.response?.status;
+    const errMsg = String(error?.message || "");
+    const isAuthError =
+      errStatus === 401 ||
+      errMsg.includes("Invalid Credentials") ||
+      errMsg.includes("invalid_grant") ||
+      errMsg.includes("No access, refresh token");
+
+    if (isAuthError) {
+      return NextResponse.json(
+        {
+          success: false,
+          authExpired: true,
+          message: "Google 캘린더 보안 인증 기한이 만료되었습니다. 구글 계정을 자동으로 다시 연결합니다.",
+        },
+        { status: 401 }
+      );
+    }
+
     return NextResponse.json(
       { success: false, message: error?.message || "캘린더 일정 조회 오류" },
       { status: 500 }
@@ -444,7 +466,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: false, message: "유효하지 않은 일정 데이터입니다." }, { status: 400 });
     }
 
-    if (!session || !session.accessToken) {
+    if (!session || (!session.accessToken && !session.refreshToken)) {
       return NextResponse.json({
         success: true,
         isMock: true,
@@ -452,17 +474,6 @@ export async function PATCH(req: NextRequest) {
         item: validItems[0],
         items: validItems,
       });
-    }
-
-    if (session.error === "RefreshAccessTokenError") {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Google 인증 토큰이 만료되었습니다. 다시 로그인해 주세요.",
-          updatedCount: 0,
-        },
-        { status: 401 }
-      );
     }
 
     const calendar = getCalendarClient(session.accessToken, session.refreshToken);
@@ -653,7 +664,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, message: "등록할 일정이 없습니다." }, { status: 400 });
     }
 
-    if (!session || !session.accessToken) {
+    if (!session || (!session.accessToken && !session.refreshToken)) {
       const localItems: LectureItem[] = items.map((it, idx) => ({
         id: "local_" + Date.now() + "_" + idx,
         summary: it.summary || `${it.organization || "강의"} 특강`,
@@ -687,16 +698,6 @@ export async function POST(req: NextRequest) {
         createdCount: localItems.length,
         items: localItems,
       });
-    }
-
-    if (session.error === "RefreshAccessTokenError") {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Google 인증 토큰이 만료되었습니다. 다시 로그인해 주세요.",
-        },
-        { status: 401 }
-      );
     }
 
     const calendar = getCalendarClient(session.accessToken, session.refreshToken);
@@ -841,23 +842,13 @@ export async function DELETE(req: NextRequest) {
     }
 
     // 구글 로그인 세션이 없는 경우 로컬 삭제 성공 처리 (isMock으로 실제 구글 삭제와 구분)
-    if (!session || !session.accessToken) {
+    if (!session || (!session.accessToken && !session.refreshToken)) {
       return NextResponse.json({
         success: true,
         isMock: true,
         message: "로컬에서 일정이 삭제되었습니다.",
         id: eventId,
       });
-    }
-
-    if (session.error === "RefreshAccessTokenError") {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Google 인증 토큰이 만료되었습니다. 다시 로그인해 주세요.",
-        },
-        { status: 401 }
-      );
     }
 
     // 구글 캘린더에서 실제 삭제 (이미 삭제된 404/410 상태는 정상 성공으로 처리)
