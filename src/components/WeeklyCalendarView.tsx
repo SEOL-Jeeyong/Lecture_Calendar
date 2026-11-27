@@ -2781,8 +2781,9 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                                   </div>
                                 );
                               })() : null}
+                              {/* 한국어 어절 단위로 줄바꿈하여 단어 중간이 잘리지 않도록 word-break: keep-all 적용 (칸보다 긴 단어만 overflow-wrap: anywhere로 줄바꿈) */}
                               <span
-                                className={`w-full sm:w-auto sm:flex-1 font-normal whitespace-pre-line break-all sm:break-words [word-break:break-all] sm:[word-break:break-word] leading-[1.16] min-w-0 ${
+                                className={`w-full sm:w-auto sm:flex-1 font-normal whitespace-pre-line break-keep [overflow-wrap:anywhere] leading-[1.16] min-w-0 ${
                                   isMultiColumn
                                     ? "text-[9px] sm:text-[10px] tracking-tighter"
                                     : mobileWideMode
