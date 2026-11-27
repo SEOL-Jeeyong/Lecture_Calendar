@@ -40,3 +40,16 @@ body {
 button, input, select, textarea {
   -webkit-tap-highlight-color: transparent;
 }
+
+/* 모바일 주간 캘린더(7일 한눈에): 일정 카드 내부 폭에 맞춰 한글 4글자가 여백 없이 꽉 차도록 동적 폰트 크기 적용 */
+@media (max-width: 639px) {
+  .weekly-event-card {
+    container-type: inline-size;
+  }
+
+  .weekly-event-title-4char {
+    font-size: 11.5px; /* cqw 미지원 구형 브라우저용 폴백 */
+    font-size: clamp(9.5px, 25.8cqw, 14.5px);
+    letter-spacing: -0.045em;
+  }
+}

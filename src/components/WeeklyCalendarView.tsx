@@ -2694,12 +2694,12 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                           color: colors.text,
                           borderColor: colors.border,
                         }}
-                        className={`group/ev absolute rounded-[2px] sm:rounded-[3px] cursor-grab active:cursor-grabbing shadow-2xs hover:shadow-md transition-shadow select-none overflow-hidden z-10 hover:z-30 border ${
+                        className={`weekly-event-card group/ev absolute rounded-[2px] sm:rounded-[3px] cursor-grab active:cursor-grabbing shadow-2xs hover:shadow-md transition-shadow select-none overflow-hidden z-10 hover:z-30 border ${
                           isBeingDragged ? "opacity-45 ring-2 ring-indigo-400" : ""
                         } ${
                           isTravelBlock
                             ? "px-0.5 sm:px-1.5 py-0.5 border-dashed opacity-95 ring-1 ring-slate-400 flex flex-col justify-start gap-0.5 min-h-[46px] cursor-pointer"
-                            : "px-1 py-0.5 sm:px-1.5 sm:py-1"
+                            : "px-[1.5px] py-0.5 sm:px-1.5 sm:py-1"
                         }`}
                         title={`${item.summary} (${startTimeFormatted} ~ ${endTimeFullFormatted}) · 우클릭: 강의 ON/OFF · 드래그: 이동 · 상하단 가장자리 드래그: 시작/종료시간 조정`}
                       >
@@ -2785,7 +2785,9 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                                 className={`w-full sm:w-auto sm:flex-1 font-normal whitespace-pre-line break-all sm:break-words [word-break:break-all] sm:[word-break:break-word] leading-[1.16] min-w-0 ${
                                   isMultiColumn
                                     ? "text-[9px] sm:text-[10px] tracking-tighter"
-                                    : "text-[9.5px] sm:text-xs tracking-tight"
+                                    : mobileWideMode
+                                    ? "text-xs tracking-tight"
+                                    : "weekly-event-title-4char sm:text-xs sm:tracking-tight"
                                 }`}
                               >
                                 {item.summary || item.organization || "제목 없음"}
