@@ -38,6 +38,34 @@ const nextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  async headers() {
+    return [
+      {
+        // 서비스 워커는 항상 최신 버전을 즉시 반영하도록 캐시 검증 강제
+        source: "/sw.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=0, must-revalidate",
+          },
+          {
+            key: "Service-Worker-Allowed",
+            value: "/",
+          },
+        ],
+      },
+      {
+        // PWA 매니페스트 최신 상태 유지
+        source: "/manifest.json",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=0, must-revalidate",
+          },
+        ],
+      },
+    ];
+  },
   webpack: (config, { isServer, dev }) => {
     // 개발 모드(dev): 윈도우 환경 파일 잠금(PackFileCacheStrategy ENOENT) 및 청크/CSS 404 방지를 위해 메모리 캐시 사용
     // 프로덕션 빌드: 배포 시 이전 캐시 충돌 방지를 위해 캐시 비활성화

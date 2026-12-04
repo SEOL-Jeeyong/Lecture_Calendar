@@ -6,6 +6,14 @@ import { RefreshCw, LogIn, LogOut, Navigation, Loader2, Smartphone } from "lucid
 import { InstallPromptModal } from "./InstallPromptModal";
 import { TrialStatusInfo } from "./SettingsModal";
 import { pushModalHistoryStep } from "@/lib/useModalEscape";
+import {
+  consumeAutoInstallQueryFlag,
+  detectInstallEnvironment,
+  ensurePwaInstallListeners,
+  getDeferredInstallPrompt,
+  openInExternalBrowser,
+  triggerNativePwaInstall,
+} from "@/lib/pwaInstall";
 
 interface HeaderProps {
   onRefresh: () => void;
@@ -26,8 +34,53 @@ export const Header: React.FC<HeaderProps> = ({
   const { data: session, status } = useSession();
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
+  const [isAutoOpenedInstallModal, setIsAutoOpenedInstallModal] = useState(false);
+  const [externalRedirectTriggered, setExternalRedirectTriggered] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const [mobileHeaderHeight, setMobileHeaderHeight] = useState<number>(49);
+
+  // PWA 서비스 워커 등록·설치 이벤트 리스너 초기화 및 외부 브라우저 전환(?install_app=1) 자동 팝업 처리
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    ensurePwaInstallListeners();
+
+    const env = detectInstallEnvironment();
+    const shouldAutoOpen = consumeAutoInstallQueryFlag();
+    if (shouldAutoOpen && !env.isStandalone) {
+      setIsAutoOpenedInstallModal(true);
+      setExternalRedirectTriggered(false);
+      setIsInstallModalOpen(true);
+    }
+  }, []);
+
+  // 상단 [앱 설치] 버튼 클릭 핸들러
+  // 1) 네이티브 설치 프롬프트가 준비된 브라우저(Chrome/삼성 인터넷/Edge) -> 즉시 공식 설치 창 호출
+  // 2) 카카오톡·안드로이드 인앱 브라우저 -> 외부 브라우저(?install_app=1) 자동 전환 + 보조 안내 모달 표시
+  // 3) 그 외 환경(iOS Safari, 이미 설치됨 등) -> 설치 안내 모달 표시
+  const handleAppInstallClick = async () => {
+    const env = detectInstallEnvironment();
+
+    if (!env.isStandalone && getDeferredInstallPrompt()) {
+      const outcome = await triggerNativePwaInstall();
+      if (outcome === "accepted" || outcome === "dismissed") {
+        return;
+      }
+    }
+
+    if (!env.isStandalone && env.isInAppBrowser && env.canAutoOpenExternal) {
+      setIsAutoOpenedInstallModal(false);
+      setExternalRedirectTriggered(true);
+      pushModalHistoryStep();
+      setIsInstallModalOpen(true);
+      openInExternalBrowser({ withInstallFlag: true });
+      return;
+    }
+
+    setIsAutoOpenedInstallModal(false);
+    setExternalRedirectTriggered(false);
+    pushModalHistoryStep();
+    setIsInstallModalOpen(true);
+  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -77,10 +130,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  pushModalHistoryStep();
-                  setIsInstallModalOpen(true);
-                }}
+                onClick={handleAppInstallClick}
                 className="inline-flex text-[10px] min-[360px]:text-[11px] sm:text-xs px-1 min-[360px]:px-1.5 sm:px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200/80 hover:bg-blue-100 hover:border-blue-300 active:scale-95 transition-all cursor-pointer items-center gap-0.5 sm:gap-1 shadow-2xs shrink-0"
                 title="스마트폰 또는 윈도우 앱으로 설치하기 (PWA)"
               >
@@ -197,7 +247,13 @@ export const Header: React.FC<HeaderProps> = ({
       {/* 앱 설치 안내 모달 */}
       <InstallPromptModal
         isOpen={isInstallModalOpen}
-        onClose={() => setIsInstallModalOpen(false)}
+        onClose={() => {
+          setIsInstallModalOpen(false);
+          setIsAutoOpenedInstallModal(false);
+          setExternalRedirectTriggered(false);
+        }}
+        autoOpenedFromExternal={isAutoOpenedInstallModal}
+        externalRedirectTriggered={externalRedirectTriggered}
       />
     </>
   );

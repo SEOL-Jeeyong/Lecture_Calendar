@@ -42,12 +42,19 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="강의 캘린더" />
-        <link rel="apple-touch-icon" href="/icons/icon-192.png?v=4" />
+        <link rel="apple-touch-icon" href="/icons/icon-192.png?v=5" />
 
         {/* 스마트폰 PWA / 모바일 브라우저 배포 즉시 최신 버전 반영 (캐시 방지) */}
         <meta httpEquiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
         <meta httpEquiv="Pragma" content="no-cache" />
         <meta httpEquiv="Expires" content="0" />
+
+        {/* React 하이드레이션 전 발생하는 PWA 설치 이벤트(beforeinstallprompt) 조기 캡처 및 서비스 워커 등록 */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){if(typeof window==='undefined')return;window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__deferredPwaPrompt=e;window.dispatchEvent(new Event('pwa-prompt-available'));});window.addEventListener('appinstalled',function(){window.__pwaAppInstalled=true;window.__deferredPwaPrompt=null;window.dispatchEvent(new Event('pwa-app-installed'));});if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(function(){});}})();`,
+          }}
+        />
       </head>
       <body className="antialiased selection:bg-blue-100 selection:text-blue-900">
         <Providers>{children}</Providers>
