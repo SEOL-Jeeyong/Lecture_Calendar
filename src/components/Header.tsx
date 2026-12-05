@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useRef, useEffect } from "react";
 import { useSession, signIn, signOut } from "next-auth/react";
@@ -31,6 +32,7 @@ export const Header: React.FC<HeaderProps> = ({
   originAddress,
   trialStatus = null,
 }) => {
+  const { isSocialWorker } = useUserRole();
   const { data: session, status } = useSession();
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
@@ -120,10 +122,10 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex items-center space-x-1 sm:space-x-3 shrink-0 min-w-0">
             <h1 className="flex items-center gap-1 sm:gap-2.5 whitespace-nowrap">
               <img
-                src="/logo.png?v=2"
-                alt="강의 캘린더"
-                width={466}
-                height={97}
+                src={isSocialWorker ? "/welfare-logo.png" : "/logo.png?v=2"}
+                alt={isSocialWorker ? "복지캘린더" : "강의 캘린더"}
+                width={isSocialWorker ? 479 : 466}
+                height={isSocialWorker ? 146 : 97}
                 className="h-5 min-[360px]:h-6 sm:h-9 w-auto object-contain select-none shrink-0"
                 draggable={false}
               />

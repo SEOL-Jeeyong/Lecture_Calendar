@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useMemo, useRef, useEffect, useState } from "react";
 import { LectureItem } from "@/types/lecture";
@@ -201,6 +202,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
   monthlyLectureOnly = false,
   onToggleMonthlyLectureOnly,
 }) => {
+  const { isSocialWorker, roleText } = useUserRole();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const headerWrapperRef = useRef<HTMLDivElement>(null);
   const headerScrollRef = useRef<HTMLDivElement>(null);
@@ -2065,7 +2067,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
               onChange={(e) => onToggleMonthlyLectureOnly?.(e.target.checked)}
               className="w-3 h-3 rounded accent-blue-600"
             />
-            <span>강의만 보기</span>
+            <span>{roleText("강의만 보기")}</span>
           </label>
         </div>
       </div>
@@ -2758,7 +2760,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                             <div className="flex flex-col sm:flex-row items-start gap-0.5 mb-0.5 min-w-0">
                               {item.isLecture ? (() => {
                                 // 1. 수납 완료 상태: 선명한 초록 배경 뱃지 + 흰색 모자
-                                if (item.isPaid) {
+                                if (!isSocialWorker && item.isPaid) {
                                   return (
                                     <div
                                       className="p-0.5 rounded sm:mt-0.5 shrink-0 shadow-xs"
@@ -2775,7 +2777,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                                   <div
                                     className="p-0.5 rounded sm:mt-0.5 shrink-0"
                                     style={{ backgroundColor: "rgba(0,0,0,0.2)" }}
-                                    title="강의 일정 (미수납)"
+                                    title={isSocialWorker ? "수급자 방문 일정" : "강의 일정 (미수납)"}
                                   >
                                     <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ffffff" }} />
                                   </div>

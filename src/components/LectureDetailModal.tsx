@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
@@ -228,6 +229,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   tmapApiKey = "",
   onOpenSettings,
 }) => {
+  const { isSocialWorker, roleText } = useUserRole();
   const { data: session } = useSession();
   const currentEmail = (session?.user?.email || "").toLowerCase().trim();
   const isMaster = currentEmail === MASTER_EMAIL;
@@ -2113,7 +2115,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       title={
                         formData.isLecture
                           ? "강사료 관리 대상에 포함되며, 30분 전 도착 기준 출발시간 일정표가 자동 기록됩니다."
-                          : "강의ON이 해제되어 연결된 출발시간 일정표가 삭제됩니다."
+                          : roleText("강의ON이 해제되어 연결된 출발시간 일정표가 삭제됩니다.")
                       }
                       className={`px-2.5 py-1 rounded-lg border cursor-pointer select-none transition-all flex items-center space-x-2 text-xs font-bold ${
                         formData.isLecture
@@ -2123,7 +2125,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     >
                       <GraduationCap className="w-3.5 h-3.5 shrink-0" />
                       <span>
-                        {formData.isLecture ? "📘 강의 일정" : "🗓️ 일반 개인 일정"}
+                        {formData.isLecture ? roleText("📘 강의 일정") : "🗓️ 일반 개인 일정"}
                       </span>
                       <span
                         className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
@@ -2132,7 +2134,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                             : "bg-white text-slate-600 border border-slate-200"
                         }`}
                       >
-                        {formData.isLecture ? "강의ON" : "강의OFF"}
+                        {formData.isLecture ? roleText("강의ON") : roleText("강의OFF")}
                       </span>
                     </button>
                   )}
@@ -2394,7 +2396,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                         setIsBufferModalOpen(true);
                       }}
                       className="p-1 bg-white hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-300 hover:border-blue-300 rounded-md shadow-2xs transition-all active:scale-95 shrink-0"
-                      title="이동시간별 강의 도착 여유시간 설정 변경"
+                      title={roleText("이동시간별 강의 도착 여유시간 설정 변경")}
                     >
                       <Settings className="w-3.5 h-3.5" />
                     </button>
@@ -2415,7 +2417,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     ? "bg-blue-600 text-white border-blue-600 hover:bg-blue-700"
                     : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
-                title={formData.isCompleted ? "클릭 시 강의 미완료로 변경" : "클릭 시 강의 완료로 변경"}
+                title={formData.isCompleted ? roleText("클릭 시 강의 미완료로 변경") : roleText("클릭 시 강의 완료로 변경")}
               >
                 <div className="flex items-center space-x-1.5">
                   {formData.isCompleted ? (
@@ -2424,13 +2426,13 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     <Circle className="w-4 h-4 text-slate-400 shrink-0" />
                   )}
                   <div className="font-bold text-xs whitespace-nowrap">
-                    {formData.isCompleted ? "강의 완료됨" : "강의 미완료"}
+                    {formData.isCompleted ? roleText("강의 완료됨") : roleText("강의 미완료")}
                   </div>
                 </div>
               </div>
 
               {/* 수납 관리 통합 박스: 어떤 경우에도 2줄로 꺾이지 않도록 flex-nowrap 강제 적용 */}
-              <div
+              {!isSocialWorker && <div
                 onClick={() => handleChange("isPaid", !formData.isPaid)}
                 className={`flex-1 flex flex-nowrap items-center justify-between gap-1 sm:gap-2 px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-lg border cursor-pointer select-none transition-all min-w-0 ${
                   formData.isPaid
@@ -2579,7 +2581,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     </div>
                   </div>
                 </div>
-              </div>
+              </div>}
             </div>
           )}
 
@@ -2717,7 +2719,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   }}
                   placeholder={
                     formData.isLecture
-                      ? "1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 강사료\n\n\n8. 참고사항\n"
+                      ? roleText("1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 강사료\n\n\n8. 참고사항\n")
                       : "세부 내용을 입력하세요 (엔터키로 줄바꿈 가능)"
                   }
                   className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white touch-pan-y min-h-[88px] sm:max-h-[360px] transition-[height] duration-75"

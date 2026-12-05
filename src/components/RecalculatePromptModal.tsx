@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React from "react";
 import { X, Navigation, RefreshCw, CalendarCheck, ArrowRight, Ban, MapPin } from "lucide-react";
@@ -21,6 +22,7 @@ export const RecalculatePromptModal: React.FC<RecalculatePromptModalProps> = ({
   newAddress,
   onSelectOption,
 }) => {
+  const { roleText } = useUserRole();
   // ESC 키 누르면 취소(닫기)
   useModalEscape(isOpen, onClose, 35);
   const { backdropProps, contentProps } = useBackdropClose(onClose);
@@ -44,8 +46,7 @@ export const RecalculatePromptModal: React.FC<RecalculatePromptModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900 leading-tight">
-                강의 출발시간 재계산
-              </h2>
+                {roleText("강의 출발시간 재계산\n              ")}</h2>
               <p className="text-[11px] text-slate-500">기본 출발지 주소 변경 감지</p>
             </div>
           </div>
@@ -62,11 +63,9 @@ export const RecalculatePromptModal: React.FC<RecalculatePromptModalProps> = ({
         <div className="p-5 sm:p-6 space-y-4">
           <div className="text-center sm:text-left space-y-1.5">
             <h3 className="text-sm sm:text-base font-bold text-slate-800">
-              강의 출발시간을 다시 계산하시겠습니까?
-            </h3>
+              {roleText("강의 출발시간을 다시 계산하시겠습니까?\n            ")}</h3>
             <p className="text-xs text-slate-500 leading-relaxed">
-              기본 출발지가 새 주소로 변경되었습니다. 변경된 주소를 기준으로 강의 장소까지의 권장 출발시간(🚗)을 다시 계산할 범위를 선택해 주세요.
-            </p>
+              {roleText("기본 출발지가 새 주소로 변경되었습니다. 변경된 주소를 기준으로 강의 장소까지의 권장 출발시간(🚗)을 다시 계산할 범위를 선택해 주세요.\n            ")}</p>
           </div>
 
           {/* 변경된 새 주소 미리보기 카드 */}
@@ -98,14 +97,13 @@ export const RecalculatePromptModal: React.FC<RecalculatePromptModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-blue-950 flex items-center gap-1.5">
-                    <span>전체 강의 다시 계산</span>
+                    <span>{roleText("전체 강의 다시 계산")}</span>
                     <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-600 text-white">
                       전체 일정
                     </span>
                   </div>
                   <div className="text-xs text-blue-700/80 truncate mt-0.5">
-                    등록된 모든 강의(강의ON)의 출발시간을 다시 계산합니다
-                  </div>
+                    {roleText("등록된 모든 강의(강의ON)의 출발시간을 다시 계산합니다\n                  ")}</div>
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 text-blue-500 shrink-0 ml-2 group-hover:translate-x-0.5 transition-transform" />
@@ -126,14 +124,13 @@ export const RecalculatePromptModal: React.FC<RecalculatePromptModalProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-indigo-950 flex items-center gap-1.5">
-                    <span>내일까지의 강의만 다시 계산</span>
+                    <span>{roleText("내일까지의 강의만 다시 계산")}</span>
                     <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-600 text-white">
                       빠른 갱신
                     </span>
                   </div>
                   <div className="text-xs text-indigo-700/80 truncate mt-0.5">
-                    오늘 및 내일 예정된 강의 일정의 출발시간만 빠르게 다시 계산합니다
-                  </div>
+                    {roleText("오늘 및 내일 예정된 강의 일정의 출발시간만 빠르게 다시 계산합니다\n                  ")}</div>
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 text-indigo-500 shrink-0 ml-2 group-hover:translate-x-0.5 transition-transform" />

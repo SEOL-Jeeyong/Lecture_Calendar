@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import { LectureItem } from "@/types/lecture";
@@ -57,6 +58,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   onPrevMonth,
   onNextMonth,
 }) => {
+  const { isSocialWorker } = useUserRole();
   const containerRef = useRef<HTMLDivElement>(null);
   const swipeStateRef = useRef<{
     startX: number;
@@ -319,7 +321,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                       {/* 스마트폰에서는 모자 아이콘이 먼저 나오고 줄바꿈 후 일정 제목이 한 줄에 4글자까지 나오도록 세로(flex-col) 배치 */}
                       <div className="flex flex-col sm:flex-row items-start gap-0.5 sm:gap-1 min-w-0">
                         {item.isLecture ? (
-                          item.isPaid ? (
+                          !isSocialWorker && item.isPaid ? (
                             <div
                               className="inline-flex p-0.5 rounded shrink-0 shadow-2xs sm:mr-0.5"
                               style={{ backgroundColor: "#10b981", boxShadow: "0 0 0 1px rgba(255,255,255,0.4)" }}

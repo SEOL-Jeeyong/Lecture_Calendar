@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { LectureItem } from "@/types/lecture";
@@ -54,6 +55,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
   userName,
   onOpenSettings,
 }) => {
+  const { roleText } = useUserRole();
   const [promptText, setPromptText] = useState("");
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
   const [isDragging, setIsDragging] = useState(false);
@@ -468,8 +470,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center space-x-2">
                 <h2 className="text-base sm:text-lg font-black tracking-tight truncate">
-                  AI 프롬프트로 강의 등록
-                </h2>
+                  {roleText("AI 프롬프트로 강의 등록\n                ")}</h2>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/20 text-white font-bold tracking-wide shrink-0">
                   Gemini AI
                 </span>
@@ -526,7 +527,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
             <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-700">
               <label htmlFor="ai-prompt-input" className="flex items-center space-x-1.5 min-w-0">
                 <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                <span className="truncate">강의 일정 이미지 &amp; 텍스트</span>
+                <span className="truncate">{roleText("강의 일정 이미지 &amp; 텍스트")}</span>
               </label>
             </div>
 
@@ -632,7 +633,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
                     if (errorMessage) setErrorMessage(null);
                   }}
                   disabled={isLoading}
-                  placeholder="자연어 일정 문장이나 이미지 분석 추가 지시사항을 입력하세요.&#10;예시 1) 첨부한 강의배정표에서 내 이름이 매칭된 강의들만 일정표에 추가해줘.&#10;예시 2) 다음 주 수요일 오후 2시부터 4시까지 판교고등학교 강당에서 IT 진로특강, 강사료 25만원"
+                  placeholder={roleText("자연어 일정 문장이나 이미지 분석 추가 지시사항을 입력하세요.&#10;예시 1) 첨부한 강의배정표에서 내 이름이 매칭된 강의들만 일정표에 추가해줘.&#10;예시 2) 다음 주 수요일 오후 2시부터 4시까지 판교고등학교 강당에서 IT 진로특강, 강사료 25만원")}
                   className="w-full p-3.5 pb-7 text-xs sm:text-sm text-slate-800 placeholder-slate-400 resize-none outline-hidden leading-relaxed bg-transparent disabled:bg-slate-50 disabled:text-slate-400 block"
                 />
                 <div className="absolute right-3 bottom-2 text-[11px] text-slate-400 pointer-events-none">

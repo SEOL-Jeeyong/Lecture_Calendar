@@ -1,5 +1,6 @@
 "use client";
 
+import { useUserRole, UserRole } from "./UserRoleProvider";
 import React, { useState, useEffect, useRef } from "react";
 import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock, QrCode, Smartphone, Laptop } from "lucide-react";
 import { QrSyncModal } from "@/components/QrSyncModal";
@@ -57,6 +58,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveOriginAddress,
 }) => {
   // 🏠 기본 출발지 & 📍 오늘 하루 임시 출발지 분리 관리
+  const { role, setRole } = useUserRole();
+  const [draftRole, setDraftRole] = useState<UserRole>(role);
+  useEffect(() => { if (isOpen) setDraftRole(role); }, [isOpen, role]);
   const [baseAddress, setBaseAddress] = useState(originAddress);
   const [localTrialStatus, setLocalTrialStatus] = useState<TrialStatusInfo | null>(trialStatus);
   const baseAddressInputRef = useRef<HTMLInputElement>(null);
@@ -443,6 +447,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
     const cleanedGeminiKey = normalizeGeminiApiKey(geminiKey);
     setGeminiKey(cleanedGeminiKey);
+    setRole(draftRole);
     onSaveOriginAddress(
       baseAddress.trim(),
       tempAddress.trim(),
@@ -550,6 +555,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
           )}
+
+          <fieldset className="rounded-xl border border-blue-200 bg-blue-50 p-4 mb-4">
+            <legend className="px-1 font-bold text-slate-800">사용자 신분</legend>
+            <div className="flex gap-3">
+              {([{ value: "lecturer", label: "강사" }, { value: "socialWorker", label: "복지사" }] as const).map((option) => (
+                <label key={option.value} className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white p-3 cursor-pointer">
+                  <input type="radio" name="userRole" value={option.value} checked={draftRole === option.value} onChange={() => setDraftRole(option.value)} />
+                  <span className="font-semibold">{option.label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
           {/* 📂 상단 안내 영역: 기기별 맞춤 보관 원칙 및 동기화 팁 */}
           <div className="flex flex-col gap-2 pt-0.5 pb-1 text-center">

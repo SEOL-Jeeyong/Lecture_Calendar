@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useSession, signIn } from "next-auth/react";
@@ -109,6 +110,7 @@ function cleanSyncUrlHash() {
 }
 
 export default function HomePage() {
+  const { isSocialWorker, roleText } = useUserRole();
   const { data: session, status } = useSession();
   const [currentDate, setCurrentDate] = useState<Date>(() => getKstNow());
   const lastKstDateStrRef = useRef<string>(getKstDateString());
@@ -4208,7 +4210,7 @@ export default function HomePage() {
             </button>
 
             {/* 중앙: 수납확인 (산뜻한 에메랄드 톤, h-9 통일) */}
-            <FilterTabs
+            {!isSocialWorker && <FilterTabs
               currentDate={currentDate}
               onPrevMonth={handlePrevMonth}
               onNextMonth={handleNextMonth}
@@ -4219,7 +4221,7 @@ export default function HomePage() {
                 pushModalHistoryStep();
                 setIsStatsModalOpen(true);
               }}
-            />
+            />}
 
             {/* 우측: + 새 강의 등록 (부드러운 파란 톤, h-9 통일) */}
             <div className="relative flex-1" ref={mobileAddMenuRef}>
@@ -4229,7 +4231,7 @@ export default function HomePage() {
                 className="w-full flex items-center justify-center h-9 space-x-1 px-2.5 rounded-xl text-xs font-bold text-white bg-blue-500/85 hover:bg-blue-500 border border-blue-400/30 active:scale-95 transition-all shadow-2xs whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>새 강의 등록</span>
+                <span>{roleText("새 강의 등록")}</span>
                 <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
               </button>
 
@@ -4283,7 +4285,7 @@ export default function HomePage() {
                   className="flex items-center justify-center space-x-1 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-400 bg-white border border-slate-200 active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
                 >
                   <Sparkles className={`w-3.5 h-3.5 text-slate-400 shrink-0 ${isBatchParsing ? "animate-spin" : ""}`} />
-                  <span>강의정보 전체 다시정리</span>
+                  <span>{roleText("강의정보 전체 다시정리")}</span>
                 </button>
               </div>
             </div>
@@ -4300,7 +4302,7 @@ export default function HomePage() {
               onClick={() => handleBatchRecalculateTmap("all", false)}
               disabled={isBatchCalculatingTmap}
               className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-medium text-slate-300 hover:text-slate-400 bg-white hover:bg-slate-50 border border-slate-200/70 hover:border-slate-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
-              title="일정표에 있는 모든 강의 일정(강의ON)의 출발시간을 다시 계산하여 출발시간 일정표를 정정합니다"
+              title={roleText("일정표에 있는 모든 강의 일정(강의ON)의 출발시간을 다시 계산하여 출발시간 일정표를 정정합니다")}
             >
               <RefreshCw className={`w-3.5 h-3.5 text-slate-300 shrink-0 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
               <span>
@@ -4316,11 +4318,11 @@ export default function HomePage() {
               onClick={handleBatchAutoParseAll}
               disabled={isBatchParsing}
               className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-medium text-slate-300 hover:text-slate-400 bg-white hover:bg-slate-50 border border-slate-200/70 hover:border-slate-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
-              title="모든 일정의 기관명 정제, 실내 강의장소 추출, 도로명 주소 분리, 단축장소 변환을 일괄 실행하고 구글 캘린더에 동기화합니다"
+              title={roleText("모든 일정의 기관명 정제, 실내 강의장소 추출, 도로명 주소 분리, 단축장소 변환을 일괄 실행하고 구글 캘린더에 동기화합니다")}
             >
               <Sparkles className={`w-3.5 h-3.5 text-slate-300 shrink-0 ${isBatchParsing ? "animate-spin" : ""}`} />
               <span>
-                {isBatchParsing ? "강의정보 정리 중..." : "강의정보 전체 다시정리"}
+                {isBatchParsing ? roleText("강의정보 정리 중...") : roleText("강의정보 전체 다시정리")}
               </span>
             </button>
           </div>
@@ -4345,7 +4347,7 @@ export default function HomePage() {
 
           {/* 3. 우측: 수납확인 정산 요약 + 새 강의 등록 버튼 */}
           <div className="flex items-center space-x-2 lg:justify-self-end shrink-0">
-            <FilterTabs
+            {!isSocialWorker && <FilterTabs
               currentDate={currentDate}
               onPrevMonth={handlePrevMonth}
               onNextMonth={handleNextMonth}
@@ -4356,7 +4358,7 @@ export default function HomePage() {
                 pushModalHistoryStep();
                 setIsStatsModalOpen(true);
               }}
-            />
+            />}
 
             <div className="relative shrink-0" ref={desktopAddMenuRef}>
               <button
@@ -4365,7 +4367,7 @@ export default function HomePage() {
                 className="flex items-center h-9 space-x-1.5 px-3.5 rounded-xl text-xs font-bold text-white bg-blue-500/85 hover:bg-blue-500 border border-blue-400/30 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>새 강의 등록</span>
+                <span>{roleText("새 강의 등록")}</span>
                 <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
               </button>
 
@@ -4538,7 +4540,7 @@ export default function HomePage() {
                   onChange={(e) => handleToggleMonthlyLectureOnly(e.target.checked)}
                   className="w-3 h-3 rounded accent-blue-600"
                 />
-                <span>강의만 보기</span>
+                <span>{roleText("강의만 보기")}</span>
               </label>
             </div>
 
@@ -4657,7 +4659,7 @@ export default function HomePage() {
 
       {/* 📊 정산 및 강의 현황 모달 (수납확인 클릭 시 팝업으로 표시) */}
       <DashboardStatsModal
-        isOpen={isStatsModalOpen}
+        isOpen={!isSocialWorker && isStatsModalOpen}
         onClose={() => setIsStatsModalOpen(false)}
         stats={stats}
         currentYearMonth={`${currentDate.getFullYear()}년 ${currentDate.getMonth() + 1}월`}
@@ -4702,8 +4704,7 @@ export default function HomePage() {
 
             {/* 상세 설명 */}
             <p className="text-xs text-slate-500 mb-5 leading-relaxed">
-              전체 강의 일정의 실시간 교통정보와 권장 출발시간(🚗)을 정정하고 있습니다.
-              <br className="hidden sm:inline" />
+              {roleText("전체 강의 일정의 실시간 교통정보와 권장 출발시간(🚗)을 정정하고 있습니다.\r\n              ")}<br className="hidden sm:inline" />
               데이터 정합성을 위해 계산이 완료될 때까지 잠시만 기다려주세요.
             </p>
 

@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React from "react";
 import {
@@ -46,6 +47,7 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
   onToggleMonthlyLectureOnly,
   rightAction,
 }) => {
+  const { roleText } = useUserRole();
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth() + 1;
   const weekOfMonth = getWeekOfMonth(currentDate, { weekStartsOn: 0 });
@@ -153,7 +155,7 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
                 ? "bg-blue-600 text-white border-blue-600 shadow-sm"
                 : "bg-slate-50 text-slate-700 border-slate-200/80 hover:bg-blue-50 hover:border-blue-300"
             }`}
-            title="체크 시 개인/일반 일정을 숨기고 강의 일정만 표시합니다"
+            title={roleText("체크 시 개인/일반 일정을 숨기고 강의 일정만 표시합니다")}
           >
             <input
               type="checkbox"
@@ -162,7 +164,7 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
               className="w-3.5 h-3.5 rounded accent-blue-600 cursor-pointer"
             />
             <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-            <span>강의 일정만 보기</span>
+            <span>{roleText("강의 일정만 보기")}</span>
           </label>
         )}
       </div>

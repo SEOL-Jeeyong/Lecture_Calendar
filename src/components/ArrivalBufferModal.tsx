@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useEffect } from "react";
 import { X, Clock, RotateCcw, Check, Save, Info } from "lucide-react";
@@ -22,6 +23,7 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { roleText } = useUserRole();
   const [rules, setRules] = useState<ArrivalBufferRule[]>(DEFAULT_ARRIVAL_BUFFER_RULES);
 
   useEffect(() => {
@@ -108,11 +110,9 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                이동시간별 강의 도착 여유시간 설정
-              </h2>
+                {roleText("이동시간별 강의 도착 여유시간 설정\n              ")}</h2>
               <p className="text-xs text-slate-500">
-                이동 소요시간에 따라 강의 전 도착 여유시간을 자동으로 산출합니다.
-              </p>
+                {roleText("이동 소요시간에 따라 강의 전 도착 여유시간을 자동으로 산출합니다.\n              ")}</p>
             </div>
           </div>
           <button
@@ -132,8 +132,7 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
             <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="font-semibold">
-                예: 이동시간이 84분인 경우 60~90분 구간(50분 전)이 적용되어, 16:00 강의 시 15:10 도착 목표로 출발시간이 계산됩니다.
-              </p>
+                {roleText("예: 이동시간이 84분인 경우 60~90분 구간(50분 전)이 적용되어, 16:00 강의 시 15:10 도착 목표로 출발시간이 계산됩니다.\n              ")}</p>
               <p className="text-blue-600 text-[11px]">
                 각 구간의 도착 여유시간을 원하는 분(min) 단위로 조정할 수 있습니다.
               </p>
@@ -144,7 +143,7 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
           <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs divide-y divide-slate-100">
             <div className="grid grid-cols-12 bg-slate-50/80 px-4 py-2.5 text-xs font-bold text-slate-600">
               <div className="col-span-6 flex items-center">T맵 이동 소요시간 구간</div>
-              <div className="col-span-6 flex items-center justify-end">강의 전 도착 목표</div>
+              <div className="col-span-6 flex items-center justify-end">{roleText("강의 전 도착 목표")}</div>
             </div>
 
             {rules.map((rule, idx) => (
@@ -157,7 +156,7 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
                   {renderRangeLabel(rule)}
                 </div>
                 <div className="col-span-6 flex items-center justify-end space-x-2">
-                  <span className="text-xs text-slate-500">강의 시작</span>
+                  <span className="text-xs text-slate-500">{roleText("강의 시작")}</span>
                   <div className="relative flex items-center">
                     <input
                       type="number"

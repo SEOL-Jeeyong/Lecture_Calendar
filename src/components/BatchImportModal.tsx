@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState } from "react";
 import { LectureItem } from "@/types/lecture";
@@ -43,6 +44,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
   onOpenSettings,
   geminiApiKey,
 }) => {
+  const { roleText } = useUserRole();
   const [selectedIndices, setSelectedIndices] = useState<number[]>(
     items.map((_, i) => i)
   );
@@ -360,7 +362,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                         type="text"
                         value={it.summary || ""}
                         onChange={(e) => handleFieldChange(idx, "summary", e.target.value)}
-                        placeholder="[강의] 기관명 (연속 시 (2), (4) 등)"
+                        placeholder={roleText("[강의] 기관명 (연속 시 (2), (4) 등)")}
                         className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-blue-700"
                       />
                     </div>
@@ -467,8 +469,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                     {/* 강의장소 (교내/사내 구체적 장소) */}
                     <div className="sm:col-span-4">
                       <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                        강의장소
-                      </label>
+                        {roleText("강의장소\n                      ")}</label>
                       <input
                         type="text"
                         value={it.lectureLocation || ""}
@@ -481,8 +482,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                     {/* 강의대상연령/학년 */}
                     <div className="sm:col-span-4">
                       <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                        강의대상연령/학년
-                      </label>
+                        {roleText("강의대상연령/학년\n                      ")}</label>
                       <input
                         type="text"
                         value={it.targetAgeOrGrade || ""}
@@ -495,8 +495,7 @@ export const BatchImportModal: React.FC<BatchImportModalProps> = ({
                     {/* 강의대상인원 */}
                     <div className="sm:col-span-4">
                       <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                        강의대상인원
-                      </label>
+                        {roleText("강의대상인원\n                      ")}</label>
                       <input
                         type="text"
                         value={it.targetHeadcount || ""}
