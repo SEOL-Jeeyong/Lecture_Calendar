@@ -1,4 +1,4 @@
-// 자연어 AI 프롬프트 및 텍스트 강의일정 자동 파싱 API
+// 자연어 AI 프롬프트, 텍스트 및 이미지(멀티모달) 강의일정 자동 파싱 API
 
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
@@ -10,9 +10,17 @@ import {
   mergeConsecutiveLectures,
   extractLectureTopic,
 } from "@/lib/parser";
-import { resolveShortLocationName, normalizeGeminiApiKey } from "@/lib/traffic";
+import { resolveShortLocationName } from "@/lib/traffic";
 import { resolveAvailableGeminiModels } from "@/lib/geminiModelResolver";
 import { resolveEffectiveServerKey } from "@/lib/serverUserConfig";
+
+const MAX_IMAGES = 5;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB
+
+interface ParsedImagePayload {
+  base64: string;
+  mimeType: string;
+}
 
 /**
  * Gemini API 호출 에러 분류 헬퍼
@@ -131,14 +139,98 @@ function extractJsonArrayFromText(responseText: string): Partial<LectureItem>[] 
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const promptText = (body.prompt || body.text || "").trim();
-    const clientApiKey = body.apiKey as string | undefined;
-    const clientNow = body.clientNow as string | undefined; // 클라이언트 현재 KST 시각 기준
+    const contentType = req.headers.get("content-type") || "";
 
-    if (!promptText) {
+    let promptText = "";
+    let clientApiKey: string | undefined;
+    let clientNow: string | undefined;
+    let ocrText = "";
+    let skipGemini = false;
+    let prevErrorReason = "";
+    let prevErrorDetail = "";
+    const parsedImages: ParsedImagePayload[] = [];
+
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await req.formData();
+      promptText = String(formData.get("prompt") || formData.get("text") || "").trim();
+      clientApiKey = (formData.get("apiKey") as string | null) || undefined;
+      clientNow = (formData.get("clientNow") as string | null) || undefined;
+      ocrText = String(formData.get("ocrText") || "").trim();
+      skipGemini = formData.get("skipGemini") === "true";
+      prevErrorReason = String(formData.get("prevErrorReason") || "");
+      prevErrorDetail = String(formData.get("prevErrorDetail") || "");
+
+      const imageEntries = [
+        ...formData.getAll("images"),
+        ...formData.getAll("image"),
+      ].filter((entry): entry is File => entry instanceof File && entry.size > 0);
+
+      if (imageEntries.length > MAX_IMAGES) {
+        return NextResponse.json(
+          { success: false, message: `이미지는 최대 ${MAX_IMAGES}장까지 한 번에 업로드할 수 있습니다.` },
+          { status: 400 }
+        );
+      }
+
+      for (const file of imageEntries) {
+        if (!file.type.startsWith("image/")) {
+          return NextResponse.json(
+            { success: false, message: `이미지 파일만 업로드할 수 있습니다. (${file.name})` },
+            { status: 400 }
+          );
+        }
+        if (file.size > MAX_IMAGE_BYTES) {
+          return NextResponse.json(
+            { success: false, message: `이미지 파일 크기는 10MB 이하여야 합니다. (${file.name})` },
+            { status: 400 }
+          );
+        }
+        const buffer = await file.arrayBuffer();
+        parsedImages.push({
+          base64: Buffer.from(buffer).toString("base64"),
+          mimeType: file.type || "image/png",
+        });
+      }
+    } else {
+      const body = await req.json();
+      promptText = String(body.prompt || body.text || "").trim();
+      clientApiKey = body.apiKey as string | undefined;
+      clientNow = body.clientNow as string | undefined;
+      ocrText = String(body.ocrText || "").trim();
+      skipGemini = Boolean(body.skipGemini);
+      prevErrorReason = String(body.prevErrorReason || "");
+      prevErrorDetail = String(body.prevErrorDetail || "");
+
+      if (Array.isArray(body.images)) {
+        if (body.images.length > MAX_IMAGES) {
+          return NextResponse.json(
+            { success: false, message: `이미지는 최대 ${MAX_IMAGES}장까지 한 번에 업로드할 수 있습니다.` },
+            { status: 400 }
+          );
+        }
+        for (const img of body.images) {
+          if (typeof img === "string" && img.trim()) {
+            const match = img.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+            if (match) {
+              parsedImages.push({ mimeType: match[1], base64: match[2] });
+            } else {
+              parsedImages.push({ mimeType: "image/png", base64: img });
+            }
+          } else if (img && typeof img === "object" && img.base64) {
+            parsedImages.push({
+              mimeType: img.mimeType || "image/png",
+              base64: String(img.base64),
+            });
+          }
+        }
+      }
+    }
+
+    const hasImages = parsedImages.length > 0;
+
+    if (!promptText && !hasImages && !ocrText) {
       return NextResponse.json(
-        { success: false, message: "분석할 프롬프트 또는 일정 문장을 입력해 주세요." },
+        { success: false, message: "분석할 프롬프트 문장이나 이미지를 입력해 주세요." },
         { status: 400 }
       );
     }
@@ -158,15 +250,18 @@ export async function POST(req: NextRequest) {
     const currentDayName = daysOfWeek[now.getDay()];
     const currentFormatted = `${currentYear}-${String(currentMonth).padStart(2, "0")}-${String(currentDate).padStart(2, "0")} (${currentDayName}) ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
-    let geminiErrorReason = "";
-    let geminiErrorDetail = "";
+    let geminiErrorReason = prevErrorReason;
+    let geminiErrorDetail = prevErrorDetail;
 
-    // 1. Gemini API 키가 있는 경우 Gemini LLM을 통한 고지능 자연어 파싱 수행
-    if (hasApiKey) {
+    // 1. Gemini API 키가 있는 경우 Gemini 멀티모달 LLM을 통한 고지능 자연어/이미지 파싱 수행
+    if (hasApiKey && !skipGemini) {
       const genAI = new GoogleGenerativeAI(apiKey);
       const systemPrompt = `
 당신은 대한민국 전문 강사를 위한 지능형 일정 등록 비서입니다.
-사용자가 입력한 자연어 프롬프트 문장, 카카오톡 배정 메시지, 일정 안내문 등을 분석하여 실제 강의 일정을 정밀 추출해 주세요.
+사용자가 입력한 자연어 프롬프트 문장, 카카오톡 배정 메시지, 일정 안내문, 또는 첨부한 이미지(배정표, 엑셀 화면 캡처, 공문, 카카오톡/문자 캡처 등)를 분석하여 실제 강의 일정을 정밀 추출해 주세요.
+이미지와 텍스트가 함께 제공된 경우, 이미지의 표/내용을 정확히 읽고 사용자가 텍스트로 남긴 추가 조건이나 수정 지시사항(예: 특정 강사 이름 필터링, 강사료, 특정 날짜 필터, 장소 보완 등)을 우선 반영하여 최종 일정을 구성하세요.
+특히 사용자가 특정 강사 이름으로 필터링을 요청한 경우(예: "'홍길동' 이름이 매칭된 강의들만 추가해줘"), 배정표에서 해당 강사명이 매칭되는 행만 추출하고 다른 강사에게 배정된 일정은 반드시 제외하세요.
+이미지에 일정이 1건뿐이라면 반드시 1개의 객체만 담긴 배열([ { ... } ])을 반환하고, 절대 임의의 일정을 지어내어 추가하지 마세요.
 
 [현재 기준 일시 정보 (KST 기준)]
 - 기준 시각: ${currentFormatted}
@@ -177,7 +272,7 @@ export async function POST(req: NextRequest) {
 
 [8대 핵심 항목 추출 규칙]
 1. 기관이름 (organization): 학교, 복지관, 기업 등 정식 명칭 (예: 화성금곡초등학교, 수원중학교, 판교고등학교). 약칭('현민초' -> '현민초등학교')은 정식 명칭으로 변환. 문장 서술어는 제외.
-2. 기관주소 (orgAddress): 우편번호 제외한 도로명 또는 지번 주소. 텍스트에 없으면 빈 문자열 "".
+2. 기관주소 (orgAddress): 우편번호 제외한 도로명 또는 지번 주소. 텍스트/이미지에 없으면 빈 문자열 "".
 3. 강의장소 (lectureLocation): 교내/사내 구체적 실내 장소 (예: 후관 1층 시청각실, 2층 방송실, 강당, 각 반 교실 등). 대상 학년은 강의장소가 아님. 없으면 빈 문자열 "".
 4. 담당자 이름 (contactPerson): 교육 담당자 성함 (예: '김정서 선생님', '박민호'). 학교명이나 직함 단독은 제외. 없으면 빈 문자열 "".
 5. 담당자 전화번호1 (contactPhone1): 010 휴대전화 또는 지역번호 유선전화. 없으면 빈 문자열 "".
@@ -233,9 +328,28 @@ export async function POST(req: NextRequest) {
       for (const modelName of skipModelCalls ? [] : candidateModels) {
         try {
           const model = genAI.getGenerativeModel({ model: modelName });
-          const userContent = `[사용자 입력 프롬프트 / 일정 텍스트]:\n${promptText}`;
+          const parts: any[] = [systemPrompt];
 
-          const result = await model.generateContent([systemPrompt, userContent]);
+          for (const img of parsedImages) {
+            parts.push({
+              inlineData: {
+                data: img.base64,
+                mimeType: img.mimeType,
+              },
+            });
+          }
+
+          if (promptText) {
+            parts.push(
+              hasImages
+                ? `[사용자 추가 지시사항 / 텍스트]:\n${promptText}`
+                : `[사용자 입력 프롬프트 / 일정 텍스트]:\n${promptText}`
+            );
+          } else if (hasImages) {
+            parts.push("[사용자 입력]: 첨부된 이미지에서 강의 일정을 모두 추출해 주세요.");
+          }
+
+          const result = await model.generateContent(parts);
           const responseText = result.response.text();
           const parsedList = extractJsonArrayFromText(responseText);
 
@@ -271,7 +385,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({
               success: true,
               items: mergedList,
-              source: "gemini-prompt",
+              source: hasImages ? "gemini-vision" : "gemini-prompt",
               hasApiKey: true,
               model: modelName,
               count: mergedList.length,
@@ -294,77 +408,89 @@ export async function POST(req: NextRequest) {
       console.error("[AI 프롬프트] 모든 Gemini 모델 호출 실패:", lastError?.message || lastError);
     }
 
-    // 2. Gemini 키가 없거나 모든 모델 호출 실패 시: 로컬 정규식/휴리스틱 파서로 폴백 파싱 시도
-    const heuristicRows = parseScheduleRowsFromText(promptText);
-    if (heuristicRows && heuristicRows.length > 0) {
-      const items = heuristicRows.map((it) => ({
-        ...it,
-        isLecture: true,
-        isTravelItem: false,
-        hasTravelEvent: true,
-      }));
+    // 2. Gemini 키가 없거나 모든 모델 호출 실패 시: 로컬 텍스트/OCR 폴백 파싱 시도
+    const fallbackText = [promptText, ocrText].filter(Boolean).join("\n").trim();
 
-      return NextResponse.json({
-        success: true,
-        items,
-        source: "local-parser",
-        hasApiKey,
-        trialExpired: isTrialExpired,
-        errorReason: hasApiKey ? geminiErrorReason || "호출 실패" : isTrialExpired ? "기본 키 적용 만료" : undefined,
-        message: hasApiKey
-          ? geminiErrorDetail || "Gemini 호출에 실패하여 기본 텍스트 파서로 일정을 추출했습니다."
-          : isTrialExpired
-          ? keyResolution.message || "기본 제공 제미나이 API 키 적용 기간(3일)이 만료되어 기본 파서로 추출했습니다. 상단 [사용자 기본정보]에서 본인의 무료 API 키를 입력해 주세요."
-          : "기본 텍스트 파서로 일정을 추출했습니다. (상단 설정에서 Gemini API 키를 등록하시면 대화형 자연어 분석이 가능합니다)",
-        count: items.length,
+    if (fallbackText) {
+      const heuristicRows = parseScheduleRowsFromText(fallbackText);
+      if (heuristicRows && heuristicRows.length > 0) {
+        const items = heuristicRows.map((it) => ({
+          ...it,
+          isLecture: true,
+          isTravelItem: false,
+          hasTravelEvent: true,
+        }));
+
+        return NextResponse.json({
+          success: true,
+          items,
+          source: ocrText ? "local-ocr" : "local-parser",
+          hasApiKey,
+          trialExpired: isTrialExpired,
+          errorReason: hasApiKey ? geminiErrorReason || "호출 실패" : isTrialExpired ? "기본 키 적용 만료" : undefined,
+          message: hasApiKey
+            ? geminiErrorDetail || "Gemini 호출에 실패하여 기본 파서로 일정을 추출했습니다."
+            : isTrialExpired
+            ? keyResolution.message || "기본 제공 제미나이 API 키 적용 기간(3일)이 만료되어 기본 파서로 추출했습니다. 상단 [사용자 기본정보]에서 본인의 무료 API 키를 입력해 주세요."
+            : ocrText
+            ? "로컬 OCR 엔진으로 이미지에서 추출했습니다. (상단 설정에서 Gemini API 키를 등록하시면 더 정밀하게 분석됩니다)"
+            : "기본 텍스트 파서로 일정을 추출했습니다. (상단 설정에서 Gemini API 키를 등록하시면 대화형 자연어 분석이 가능합니다)",
+          count: items.length,
+        });
+      }
+
+      // 3. 단일 문장 파싱 2차 시도 (parseLectureText)
+      const singleParsed = parseLectureText({
+        title: fallbackText,
+        description: fallbackText,
+        location: "",
       });
+
+      if (singleParsed && (singleParsed.organization || singleParsed.startDateTime)) {
+        const item: Partial<LectureItem> = {
+          ...singleParsed,
+          summary: singleParsed.summary || (singleParsed.organization ? `[강의] ${singleParsed.organization}` : "[강의] 출강"),
+          startDateTime:
+            singleParsed.startDateTime ||
+            `${currentYear}-${String(currentMonth).padStart(2, "0")}-${String(currentDate).padStart(2, "0")}T10:00:00`,
+          endDateTime:
+            singleParsed.endDateTime ||
+            `${currentYear}-${String(currentMonth).padStart(2, "0")}-${String(currentDate).padStart(2, "0")}T11:00:00`,
+          notes: singleParsed.notes || fallbackText,
+          isLecture: true,
+          isTravelItem: false,
+          hasTravelEvent: true,
+        };
+
+        return NextResponse.json({
+          success: true,
+          items: [item],
+          source: ocrText ? "local-ocr" : "local-parser",
+          hasApiKey,
+          trialExpired: isTrialExpired,
+          count: 1,
+          message: hasApiKey ? geminiErrorDetail : isTrialExpired ? keyResolution.message : undefined,
+        });
+      }
     }
 
-    // 3. 단일 문장 파싱 2차 시도 (parseLectureText)
-    const singleParsed = parseLectureText({
-      title: promptText,
-      description: promptText,
-      location: "",
-    });
-
-    if (singleParsed && (singleParsed.organization || singleParsed.startDateTime)) {
-      const item: Partial<LectureItem> = {
-        ...singleParsed,
-        summary: singleParsed.summary || (singleParsed.organization ? `[강의] ${singleParsed.organization}` : "[강의] 출강"),
-        startDateTime:
-          singleParsed.startDateTime ||
-          `${currentYear}-${String(currentMonth).padStart(2, "0")}-${String(currentDate).padStart(2, "0")}T10:00:00`,
-        endDateTime:
-          singleParsed.endDateTime ||
-          `${currentYear}-${String(currentMonth).padStart(2, "0")}-${String(currentDate).padStart(2, "0")}T11:00:00`,
-        notes: singleParsed.notes || promptText,
-        isLecture: true,
-        isTravelItem: false,
-        hasTravelEvent: true,
-      };
-
-      return NextResponse.json({
-        success: true,
-        items: [item],
-        source: "local-parser",
-        hasApiKey,
-        trialExpired: isTrialExpired,
-        count: 1,
-        message: hasApiKey ? geminiErrorDetail : isTrialExpired ? keyResolution.message : undefined,
-      });
-    }
-
-    // 4. 일정을 전혀 추출할 수 없는 경우 친절한 안내 메시지 반환
+    // 4. 일정을 전혀 추출할 수 없는 경우 친절한 안내 메시지 반환 (이미지가 있고 OCR 미시도면 needsOcr 안내)
     return NextResponse.json(
       {
         success: false,
+        needsOcr: hasImages && !ocrText,
         hasApiKey,
         trialExpired: isTrialExpired,
         errorReason: hasApiKey ? geminiErrorReason || "추출 실패" : isTrialExpired ? "기본 키 적용 만료" : "키 없음",
         message: hasApiKey
-          ? geminiErrorDetail || "입력하신 문장에서 강의 일정 정보를 찾지 못했습니다. 날짜, 시간, 기관명이 포함되도록 자세히 입력해 주세요."
+          ? geminiErrorDetail ||
+            (hasImages
+              ? "첨부하신 이미지/문장에서 강의 일정 정보를 찾지 못했습니다. 더 선명한 이미지를 사용하거나 날짜와 기관명을 함께 입력해 주세요."
+              : "입력하신 문장에서 강의 일정 정보를 찾지 못했습니다. 날짜, 시간, 기관명이 포함되도록 자세히 입력해 주세요.")
           : isTrialExpired
           ? keyResolution.message || "기본 제공 제미나이 API 키의 3일 자동 적용 기간이 만료되었습니다. 상단 [사용자 기본정보]에서 본인의 무료 API 키를 입력해 주세요."
+          : hasImages
+          ? "이미지에서 일정을 추출하지 못했습니다. 상단 [사용자 기본정보]에서 Gemini API 키를 등록하시면 이미지를 정밀하게 분석할 수 있습니다."
           : "Gemini API 키가 등록되지 않았으며 기본 파서로 일정을 분석할 수 없습니다. 상단 [사용자 기본정보]에서 Gemini API 키를 등록해 주세요.",
       },
       { status: 422 }

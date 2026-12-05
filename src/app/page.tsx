@@ -78,7 +78,7 @@ import {
   isRelatedTravelEventCommon,
 } from "@/lib/traffic";
 import { addWeeks, subWeeks, addMonths, subMonths, isSameMonth } from "date-fns";
-import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp, PenLine, FileUp, Car, CheckCircle2 } from "lucide-react";
+import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp, PenLine, Car, CheckCircle2 } from "lucide-react";
 
 /**
  * QR 코드 스캔을 통한 기기 간 설정 데이터 Base64 URL-safe 디코딩 헬퍼
@@ -2505,7 +2505,6 @@ export default function HomePage() {
         );
 
         if (!isCancelled && loadedYMRef.current === startYM && changedCount > 0 && !isSyncingInFlightRef.current) {
-          console.log(`[AI Classify] ${changedCount}개 일정 문맥 분석 완료 및 정제 반영`);
           // 비동기 질의 도중 구글 캘린더에서 새로 추가된 일정이 덮어씌워지지 않도록 최신 목록(lecturesRef.current)에 ID 기준으로 안전하게 병합
           const aiUpdatedMap = new Map(updatedLectures.map((it) => [it.id, it]));
           const safelyMerged = lecturesRef.current.map((cur) => {
@@ -3934,12 +3933,6 @@ export default function HomePage() {
     setIsDetailModalOpen(true);
   };
 
-  // 파일 업로드(이미지 선택) 열기
-  const handleOpenFileUpload = () => {
-    setIsAddMenuOpen(false);
-    imageParserRef.current?.openFilePicker();
-  };
-
   const handlePrev = () => {
     if (viewMode === "week") {
       setCurrentDate((prev) => subWeeks(prev, 1));
@@ -4249,7 +4242,7 @@ export default function HomePage() {
                   >
                     <div className="flex items-center space-x-2">
                       <Sparkles className="w-3.5 h-3.5 text-indigo-600 group-hover:scale-110 transition-transform shrink-0" />
-                      <span>AI 프롬프트 등록</span>
+                      <span>AI 등록</span>
                     </div>
                     <span className="text-[9px] px-1 py-0.5 rounded bg-indigo-100 text-indigo-700 font-bold shrink-0">
                       Gemini
@@ -4263,15 +4256,6 @@ export default function HomePage() {
                   >
                     <PenLine className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                     <span>직접 입력</span>
-                  </button>
-                  <div className="my-1 border-t border-slate-100" />
-                  <button
-                    type="button"
-                    onClick={handleOpenFileUpload}
-                    className="w-full flex items-center space-x-2.5 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors text-left"
-                  >
-                    <FileUp className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                    <span>파일 업로드</span>
                   </button>
                 </div>
               )}
@@ -4386,7 +4370,7 @@ export default function HomePage() {
               </button>
 
               {isAddMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-56 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-xl shadow-xl border border-slate-200/90 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
                   <button
                     type="button"
                     onClick={handleOpenAiPrompt}
@@ -4394,7 +4378,7 @@ export default function HomePage() {
                   >
                     <div className="flex items-center space-x-2.5">
                       <Sparkles className="w-4 h-4 text-indigo-600 group-hover:scale-110 transition-transform shrink-0" />
-                      <span>AI 프롬프트 등록</span>
+                      <span>AI 등록</span>
                     </div>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 font-bold shrink-0">
                       Gemini
@@ -4408,20 +4392,6 @@ export default function HomePage() {
                   >
                     <PenLine className="w-4 h-4 text-blue-600 shrink-0" />
                     <span>직접 입력</span>
-                  </button>
-                  <div className="my-1 border-t border-slate-100" />
-                  <button
-                    type="button"
-                    onClick={handleOpenFileUpload}
-                    className="w-full flex items-center justify-between px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors text-left"
-                  >
-                    <div className="flex items-center space-x-2.5">
-                      <FileUp className="w-4 h-4 text-indigo-600 shrink-0" />
-                      <span>파일 업로드</span>
-                    </div>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-semibold border border-amber-200 whitespace-nowrap">
-                      Ctrl+V
-                    </span>
                   </button>
                 </div>
               )}
@@ -4618,6 +4588,7 @@ export default function HomePage() {
           handleImageParsed(items, meta);
         }}
         geminiApiKey={geminiApiKey}
+        userName={session?.user?.name || undefined}
         onOpenSettings={() => {
           pushModalHistoryStep();
           setIsSettingsOpen(true);

@@ -1,29 +1,49 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { LectureItem } from "@/types/lecture";
 import { useModalEscape } from "@/lib/useModalEscape";
 import { useBackdropClose } from "@/lib/useBackdropClose";
 import { normalizeGeminiApiKey, isValidGeminiApiKey } from "@/lib/traffic";
+import { runBrowserOcr } from "@/components/ImageParserDropzone";
 import {
   Sparkles,
   X,
   Send,
   Loader2,
-  ClipboardPaste,
   Key,
   AlertCircle,
   Lightbulb,
-  CheckCircle2,
   Calendar,
+  ImagePlus,
+  UploadCloud,
+  Trash2,
 } from "lucide-react";
+
+const MAX_IMAGES = 5;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB
+
+interface AttachedImage {
+  id: string;
+  file: File;
+  previewUrl: string;
+  name: string;
+  size: number;
+}
 
 interface AiPromptModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (items: Partial<LectureItem>[], meta?: any) => void;
   geminiApiKey?: string;
+  userName?: string;
   onOpenSettings?: () => void;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes}B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)}KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
 }
 
 export const AiPromptModal: React.FC<AiPromptModalProps> = ({
@@ -31,12 +51,21 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
   onClose,
   onSuccess,
   geminiApiKey,
+  userName,
   onOpenSettings,
 }) => {
   const [promptText, setPromptText] = useState("");
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingMessage, setLoadingMessage] = useState("AI가 일정을 분석하고 있습니다.");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragCounterRef = useRef(0);
+  const attachedImagesRef = useRef<AttachedImage[]>([]);
+  attachedImagesRef.current = attachedImages;
 
   const cleanedApiKey = normalizeGeminiApiKey(geminiApiKey);
   const hasValidKey = isValidGeminiApiKey(cleanedApiKey);
@@ -47,11 +76,97 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
   // 배경 클릭 시 닫기 및 팝업 내부 텍스트 드래그 시 닫힘 방지
   const { backdropProps, contentProps } = useBackdropClose(onClose);
 
-  // 모달이 열릴 때 자동 포커스 및 초기화
+  // 이미지 파일 추가 공통 핸들러 (Ctrl+V, 드래그&드롭, 파일 선택 공용)
+  const addImageFiles = useCallback((files: FileList | File[]) => {
+    const incoming = Array.from(files);
+    if (incoming.length === 0) return;
+
+    const validFiles: File[] = [];
+    let rejectedType = 0;
+    let rejectedSize = 0;
+
+    for (const file of incoming) {
+      if (!file.type.startsWith("image/")) {
+        rejectedType += 1;
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        rejectedSize += 1;
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    if (validFiles.length === 0) {
+      if (rejectedSize > 0) {
+        setErrorMessage("이미지 파일 크기는 10MB 이하만 업로드할 수 있습니다.");
+      } else if (rejectedType > 0) {
+        setErrorMessage("이미지 파일(PNG, JPG, WEBP 등)만 업로드할 수 있습니다.");
+      }
+      return;
+    }
+
+    setAttachedImages((prev) => {
+      const remainingSlots = MAX_IMAGES - prev.length;
+      if (remainingSlots <= 0) {
+        setErrorMessage(`이미지는 최대 ${MAX_IMAGES}장까지 첨부할 수 있습니다.`);
+        return prev;
+      }
+
+      const toAdd = validFiles.slice(0, remainingSlots);
+      const nextItems: AttachedImage[] = toAdd.map((file, idx) => {
+        const ext = (file.type.split("/")[1] || "png").replace("jpeg", "jpg");
+        const fallbackName = `이미지_${prev.length + idx + 1}.${ext}`;
+        const displayName =
+          file.name && file.name !== "image.png" ? file.name : fallbackName;
+        return {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${idx}`,
+          file,
+          previewUrl: URL.createObjectURL(file),
+          name: displayName,
+          size: file.size,
+        };
+      });
+
+      if (validFiles.length > remainingSlots) {
+        setErrorMessage(`이미지는 최대 ${MAX_IMAGES}장까지만 첨부됩니다. (${toAdd.length}장 추가됨)`);
+      } else if (rejectedSize > 0) {
+        setErrorMessage("10MB를 초과한 이미지는 제외되었습니다.");
+      } else if (rejectedType > 0) {
+        setErrorMessage("이미지가 아닌 파일은 제외하고 업로드했습니다.");
+      } else {
+        setErrorMessage(null);
+      }
+
+      return [...prev, ...nextItems];
+    });
+  }, []);
+
+  // 개별 이미지 삭제
+  const handleRemoveImage = useCallback((id: string) => {
+    setAttachedImages((prev) => {
+      const target = prev.find((img) => img.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((img) => img.id !== id);
+    });
+  }, []);
+
+  // 전체 이미지 삭제
+  const clearAllImages = useCallback(() => {
+    setAttachedImages((prev) => {
+      prev.forEach((img) => URL.revokeObjectURL(img.previewUrl));
+      return [];
+    });
+  }, []);
+
+  // 모달이 열릴 때 자동 포커스 및 닫힐 때 초기화 + ObjectURL 정리
   useEffect(() => {
     if (isOpen) {
       setErrorMessage(null);
-      // 약간의 지연 후 textarea에 포커스
+      dragCounterRef.current = 0;
+      setIsDragging(false);
       const timer = setTimeout(() => {
         textareaRef.current?.focus();
       }, 100);
@@ -59,29 +174,92 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
     } else {
       setPromptText("");
       setIsLoading(false);
+      setLoadingMessage("AI가 일정을 분석하고 있습니다.");
       setErrorMessage(null);
+      dragCounterRef.current = 0;
+      setIsDragging(false);
+      clearAllImages();
     }
-  }, [isOpen]);
+  }, [isOpen, clearAllImages]);
 
-  // 클립보드 붙여넣기 핸들러
-  const handlePasteClipboard = async () => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.readText) {
-        const text = await navigator.clipboard.readText();
-        if (text) {
-          setPromptText(text);
-          setErrorMessage(null);
-          textareaRef.current?.focus();
+  // 언마운트 시 ObjectURL 정리
+  useEffect(() => {
+    return () => {
+      attachedImagesRef.current.forEach((img) => URL.revokeObjectURL(img.previewUrl));
+    };
+  }, []);
+
+  // 모달이 열려 있을 때 Ctrl+V 이미지 붙여넣기 전역 감지 (textarea 포커스 여부와 무관하게 동작)
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleWindowPaste = (e: ClipboardEvent) => {
+      if (isLoading) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+
+      const imageFiles: File[] = [];
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.startsWith("image/")) {
+          const file = items[i].getAsFile();
+          if (file) {
+            imageFiles.push(file);
+          }
         }
-      } else {
-        alert("브라우저 클립보드 접근 권한이 없습니다. 직접 Ctrl+V로 붙여넣어 주세요.");
       }
-    } catch {
-      alert("클립보드 내용을 읽어오지 못했습니다. 직접 Ctrl+V로 붙여넣어 주세요.");
+
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        addImageFiles(imageFiles);
+      }
+    };
+
+    window.addEventListener("paste", handleWindowPaste, true);
+    return () => window.removeEventListener("paste", handleWindowPaste, true);
+  }, [isOpen, isLoading, addImageFiles]);
+
+  // 드래그 앤 드롭 핸들러
+  const handleDragEnter = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.dataTransfer.types.includes("Files")) return;
+    dragCounterRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer.types.includes("Files")) {
+      e.dataTransfer.dropEffect = "copy";
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragCounterRef.current = 0;
+    setIsDragging(false);
+    if (isLoading) return;
+
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      addImageFiles(e.dataTransfer.files);
+      textareaRef.current?.focus();
     }
   };
 
   // 빠른 예시 입력 칩
+  const trimmedUserName = (userName || "").trim();
   const samplePrompts = [
     {
       label: "자연어 문장 예시",
@@ -95,139 +273,213 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
       label: "연속강의 예시",
       text: "11월 25일 수원중학교 1교시(09:00~09:45), 2교시(09:55~10:40) 2개 반 연속 도박예방교육 (장소: 2층 시청각실)",
     },
+    {
+      label: "배정표 내 이름 필터 예시",
+      text: trimmedUserName
+        ? `첨부한 강의배정표에서 '${trimmedUserName}' 이름이 매칭된 강의들만 일정표에 추가해줘.`
+        : "첨부한 강의배정표에서 내 이름(홍길동)이 매칭된 강의들만 일정표에 추가해줘.",
+    },
   ];
 
   // AI 분석 요청 실행
-  const handleSubmit = async () => {
+  const handleSubmit = useCallback(async () => {
     const trimmed = promptText.trim();
-    if (!trimmed) {
-      setErrorMessage("분석할 일정 문장이나 안내문을 입력해 주세요.");
+    const currentImages = attachedImagesRef.current;
+
+    if (!trimmed && currentImages.length === 0) {
+      setErrorMessage("분석할 일정 문장이나 이미지를 입력해 주세요.");
       return;
     }
 
     setIsLoading(true);
+    setLoadingMessage(
+      currentImages.length > 0
+        ? "AI가 첨부 이미지와 내용을 분석하고 있습니다."
+        : "AI가 일정을 분석하고 있습니다."
+    );
     setErrorMessage(null);
+
+    const buildFormData = (extra?: {
+      ocrText?: string;
+      skipGemini?: boolean;
+      prevErrorReason?: string;
+      prevErrorDetail?: string;
+    }) => {
+      const fd = new FormData();
+      if (trimmed) fd.append("prompt", trimmed);
+      if (cleanedApiKey) fd.append("apiKey", cleanedApiKey);
+      fd.append("clientNow", new Date().toISOString());
+      for (const img of currentImages) {
+        fd.append("images", img.file, img.name);
+      }
+      if (extra?.ocrText) fd.append("ocrText", extra.ocrText);
+      if (extra?.skipGemini) fd.append("skipGemini", "true");
+      if (extra?.prevErrorReason) fd.append("prevErrorReason", extra.prevErrorReason);
+      if (extra?.prevErrorDetail) fd.append("prevErrorDetail", extra.prevErrorDetail);
+      return fd;
+    };
 
     try {
       const res = await fetch("/api/parse-prompt", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          prompt: trimmed,
-          apiKey: cleanedApiKey,
-          clientNow: new Date().toISOString(),
-        }),
+        body: buildFormData(),
       });
 
       const data = await res.json();
 
-      if (!res.ok || !data.success) {
-        setErrorMessage(
-          data.message || data.errorReason || "일정 분석에 실패했습니다. 내용을 다시 확인해 주세요."
-        );
-        setIsLoading(false);
+      if (res.ok && data.success && data.items && data.items.length > 0) {
+        onClose();
+        onSuccess(data.items, {
+          source: data.source,
+          message: data.message,
+          hasApiKey: data.hasApiKey,
+          errorReason: data.errorReason,
+          model: data.model,
+        });
         return;
       }
 
-      if (!data.items || data.items.length === 0) {
-        setErrorMessage("입력하신 문장에서 일정 정보를 찾지 못했습니다. 날짜와 기관명을 포함해 주세요.");
-        setIsLoading(false);
-        return;
+      // 이미지가 첨부되었으나 Gemini 사용 불가/실패 시 브라우저 로컬 OCR 폴백
+      if (data.needsOcr && currentImages.length > 0) {
+        const extractedTexts: string[] = [];
+        for (let i = 0; i < currentImages.length; i++) {
+          const prefix = currentImages.length > 1 ? `(${i + 1}/${currentImages.length}) ` : "";
+          const text = await runBrowserOcr(currentImages[i].file, (msg) =>
+            setLoadingMessage(`${prefix}${msg}`)
+          );
+          if (text && text.trim()) {
+            extractedTexts.push(text.trim());
+          }
+        }
+
+        const combinedOcr = extractedTexts.join("\n");
+        if (combinedOcr) {
+          setLoadingMessage("추출된 텍스트에서 강의 일정을 구조화하는 중...");
+          const ocrRes = await fetch("/api/parse-prompt", {
+            method: "POST",
+            body: buildFormData({
+              ocrText: combinedOcr,
+              skipGemini: true,
+              prevErrorReason: data.errorReason,
+              prevErrorDetail: data.message,
+            }),
+          });
+          const ocrData = await ocrRes.json();
+
+          if (ocrRes.ok && ocrData.success && ocrData.items && ocrData.items.length > 0) {
+            onClose();
+            onSuccess(ocrData.items, {
+              source: ocrData.source,
+              message: ocrData.message || data.message,
+              hasApiKey: ocrData.hasApiKey,
+              errorReason: ocrData.errorReason || data.errorReason,
+              model: ocrData.model,
+            });
+            return;
+          }
+        }
       }
 
-      // 성공 시 모달 닫고 결과 전달
-      onClose();
-      onSuccess(data.items, {
-        source: data.source,
-        hasApiKey: data.hasApiKey,
-        model: data.model,
-      });
+      setErrorMessage(
+        data.message ||
+          data.errorReason ||
+          "일정 분석에 실패했습니다. 내용을 다시 확인해 주세요."
+      );
     } catch (err: any) {
       console.error("[AiPromptModal] 분석 요청 오류:", err);
       setErrorMessage(err?.message || "서버 통신 중 오류가 발생했습니다.");
     } finally {
       setIsLoading(false);
+      setLoadingMessage("AI가 일정을 분석하고 있습니다.");
     }
-  };
+  }, [promptText, cleanedApiKey, onClose, onSuccess]);
 
-  // Ctrl+Enter 또는 Cmd+Enter 단축키로 즉시 분석 실행
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-      e.preventDefault();
-      handleSubmit();
-    }
-  };
+  // 모달이 열려 있을 때 Ctrl+Enter / Cmd+Enter로 즉시 실행 (이미지만 첨부한 상태에서도 동작)
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleWindowKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isLoading) {
+        if (promptText.trim() || attachedImagesRef.current.length > 0) {
+          e.preventDefault();
+          handleSubmit();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleWindowKeyDown);
+    return () => window.removeEventListener("keydown", handleWindowKeyDown);
+  }, [isOpen, isLoading, promptText, handleSubmit]);
+
+  const canSubmit = !isLoading && (Boolean(promptText.trim()) || attachedImages.length > 0);
 
   if (!isOpen) return null;
 
   return (
     <div
+      data-ai-prompt-modal="open"
       className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
       {...backdropProps}
     >
       <div
-        className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-150"
+        className="relative w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-150"
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
         {...contentProps}
       >
-        {/* 1. 모달 헤더 */}
-        <div className="flex items-center justify-between px-5 py-4 bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 text-white shrink-0 shadow-sm">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-xl bg-white/15 backdrop-blur-xs border border-white/20">
-              <Sparkles className="w-5 h-5 text-amber-300" />
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <h2 className="text-base sm:text-lg font-black tracking-tight">
-                  AI 프롬프트로 강의 등록
-                </h2>
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/20 text-white font-bold tracking-wide">
-                  Gemini AI
-                </span>
+        {/* 드래그 앤 드롭 오버레이 */}
+        {isDragging && (
+          <div className="absolute inset-0 z-30 bg-indigo-600/15 backdrop-blur-[2px] flex items-center justify-center p-5 pointer-events-none animate-in fade-in duration-100">
+            <div className="w-full h-full rounded-2xl border-2 border-dashed border-indigo-500 bg-white/90 flex flex-col items-center justify-center gap-2 shadow-lg">
+              <div className="p-3 rounded-2xl bg-indigo-50 text-indigo-600">
+                <UploadCloud className="w-8 h-8" />
               </div>
-              <p className="text-xs text-blue-100/90 mt-0.5">
-                자연어 문장이나 카톡/문자 안내문을 입력하면 AI가 일정을 자동으로 분석합니다.
+              <p className="text-sm sm:text-base font-bold text-indigo-900">
+                여기에 이미지를 놓아 업로드하세요
+              </p>
+              <p className="text-xs text-slate-500">
+                배정표, 카톡 캡처, 공문 이미지 (최대 {MAX_IMAGES}장, 각 10MB 이하)
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors"
-            title="닫기 (Esc)"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        )}
 
-        {/* 2. 본문 영역 */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5">
-          {/* Gemini API 키 상태 배너 */}
-          <div
-            className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
-              hasValidKey
-                ? "bg-emerald-50/80 border-emerald-200 text-emerald-800"
-                : "bg-amber-50/90 border-amber-200 text-amber-900"
-            }`}
-          >
-            <div className="flex items-center space-x-2 min-w-0">
-              {hasValidKey ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="truncate">
-                    <strong className="font-semibold text-emerald-900">Gemini AI 연동 활성화</strong>: 자연어 문맥과 상대 날짜를 완벽하게 분석합니다.
-                  </span>
-                </>
-              ) : (
-                <>
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span className="truncate">
-                    <strong className="font-semibold text-amber-900">Gemini API 키 미등록</strong>: 기본 텍스트 파서로 동작합니다.
-                  </span>
-                </>
-              )}
+        {/* 숨김 이미지 파일 선택 input */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0) {
+              addImageFiles(e.target.files);
+              e.target.value = "";
+            }
+          }}
+        />
+
+        {/* 1. 모달 헤더 */}
+        <div className="flex items-center justify-between gap-2 px-5 py-4 bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 text-white shrink-0 shadow-sm">
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-white/15 backdrop-blur-xs border border-white/20 shrink-0">
+              <Sparkles className="w-5 h-5 text-amber-300" />
             </div>
+            <div className="min-w-0">
+              <div className="flex items-center space-x-2">
+                <h2 className="text-base sm:text-lg font-black tracking-tight truncate">
+                  AI 프롬프트로 강의 등록
+                </h2>
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/20 text-white font-bold tracking-wide shrink-0">
+                  Gemini AI
+                </span>
+              </div>
+              <p className="text-xs text-blue-100/90 mt-0.5 truncate">
+                배정표 이미지나 자연어 문장을 입력하면 AI가 일정을 분석합니다.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
             {onOpenSettings && (
               <button
                 type="button"
@@ -235,55 +487,159 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
                   onClose();
                   onOpenSettings();
                 }}
-                className={`text-[11px] font-bold px-2.5 py-1 rounded-lg shrink-0 border transition-all ${
+                className={`flex items-center space-x-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition-all ${
                   hasValidKey
-                    ? "bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                    : "bg-amber-500 text-white border-amber-600 hover:bg-amber-600"
+                    ? "bg-white/15 hover:bg-white/25 text-white border-white/25"
+                    : "bg-amber-400 hover:bg-amber-300 text-slate-900 border-amber-300 shadow-xs"
                 }`}
+                title={hasValidKey ? "Gemini API 키 확인" : "Gemini API 키 등록하기"}
               >
-                <div className="flex items-center space-x-1">
-                  <Key className="w-3 h-3" />
-                  <span>{hasValidKey ? "키 확인" : "키 등록하기"}</span>
-                </div>
+                <Key className="w-3 h-3" />
+                <span>{hasValidKey ? "키 확인" : "키 등록하기"}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors"
+              title="닫기 (Esc)"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
+        </div>
 
-          {/* 텍스트 입력창 영역 */}
+        {/* 2. 본문 영역 */}
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5">
+          {/* Gemini API 키 미등록 시에만 안내 배너 표시 */}
+          {!hasValidKey && (
+            <div className="p-2.5 rounded-xl border text-xs flex items-center gap-2 bg-amber-50/90 border-amber-200 text-amber-900">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span className="truncate">
+                <strong className="font-semibold text-amber-900">Gemini API 키 미등록</strong>: 기본 텍스트/OCR 파서로 동작합니다. 우측 상단에서 키를 등록해 주세요.
+              </span>
+            </div>
+          )}
+
+          {/* 단일 통합 카드 (상단: 이미지 드래그&드롭 / 하단: 텍스트 입력) */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-              <label htmlFor="ai-prompt-input" className="flex items-center space-x-1.5">
-                <Calendar className="w-3.5 h-3.5 text-indigo-600" />
-                <span>강의 일정 문장 또는 안내문 텍스트</span>
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-700">
+              <label htmlFor="ai-prompt-input" className="flex items-center space-x-1.5 min-w-0">
+                <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span className="truncate">강의 일정 이미지 &amp; 텍스트</span>
               </label>
-              <button
-                type="button"
-                onClick={handlePasteClipboard}
-                className="flex items-center space-x-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 transition-colors"
-                title="클립보드 복사 내용 붙여넣기"
-              >
-                <ClipboardPaste className="w-3 h-3" />
-                <span>클립보드 붙여넣기</span>
-              </button>
             </div>
 
-            <div className="relative">
-              <textarea
-                ref={textareaRef}
-                id="ai-prompt-input"
-                rows={6}
-                value={promptText}
-                onChange={(e) => {
-                  setPromptText(e.target.value);
-                  if (errorMessage) setErrorMessage(null);
-                }}
-                onKeyDown={handleKeyDown}
-                disabled={isLoading}
-                placeholder="예시 1) 다음 주 수요일 오후 2시부터 4시까지 판교고등학교 강당에서 IT 진로특강, 강사료 25만원, 담당 박민호 010-9876-5432&#10;예시 2) 내일 10시 성남초등학교 5학년 1반 사이버폭력 예방교육 등록해줘&#10;예시 3) 배정받은 카카오톡 메시지나 안내 공문 전체를 그대로 복사해서 붙여넣으셔도 됩니다."
-                className="w-full p-3.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 text-xs sm:text-sm text-slate-800 placeholder-slate-400 resize-none transition-all outline-hidden leading-relaxed shadow-inner disabled:bg-slate-50 disabled:text-slate-400"
-              />
-              <div className="absolute right-3 bottom-3 text-[11px] text-slate-400 pointer-events-none">
-                {promptText.length}자 | <span className="font-semibold text-slate-500">Ctrl + Enter</span> 즉시 실행
+            <div
+              className={`rounded-xl border transition-all overflow-hidden bg-white shadow-inner ${
+                isDragging
+                  ? "border-indigo-500 ring-2 ring-indigo-200"
+                  : "border-slate-300 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100"
+              }`}
+            >
+              {/* 상단: 이미지 드래그&드롭 또는 첨부 이미지 미리보기 영역 */}
+              {attachedImages.length > 0 ? (
+                <div className="px-3.5 py-3 bg-slate-50/90 border-b border-dashed border-slate-300 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-indigo-700 flex items-center gap-1.5">
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      첨부된 이미지 ({attachedImages.length}/{MAX_IMAGES})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearAllImages}
+                      disabled={isLoading}
+                      className="flex items-center gap-1 text-slate-500 hover:text-red-600 font-medium transition-colors"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>전체 삭제</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {attachedImages.map((img) => (
+                      <div
+                        key={img.id}
+                        className="group relative w-20 h-20 rounded-lg border border-slate-200 bg-white overflow-hidden shadow-xs shrink-0"
+                        title={`${img.name} (${formatFileSize(img.size)})`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={img.previewUrl}
+                          alt={img.name}
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-slate-900/65 px-1 py-0.5 text-[9px] text-white truncate">
+                          {img.name}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(img.id)}
+                          disabled={isLoading}
+                          className="absolute top-1 right-1 p-0.5 rounded-full bg-slate-900/75 text-white hover:bg-red-600 transition-colors shadow-xs"
+                          title="이미지 제거"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+
+                    {attachedImages.length < MAX_IMAGES && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={isLoading}
+                        className="w-20 h-20 rounded-lg border border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/50 text-slate-400 hover:text-indigo-600 flex flex-col items-center justify-center gap-1 transition-colors shrink-0"
+                        title="이미지 추가 업로드"
+                      >
+                        <ImagePlus className="w-4 h-4" />
+                        <span className="text-[10px] font-semibold">추가</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-4 py-3.5 bg-slate-50/85 hover:bg-indigo-50/50 border-b border-dashed border-slate-300 flex items-center gap-3 cursor-pointer transition-colors group"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200/80 text-indigo-600 group-hover:bg-indigo-100/80 flex items-center justify-center shrink-0 transition-colors">
+                    <ImagePlus className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-extrabold text-slate-800 group-hover:text-indigo-800 transition-colors">
+                      여기로 이미지를 드래그&amp;드롭
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      또는 클릭해서 파일 선택 · <strong className="font-semibold text-slate-600">Ctrl+V</strong> 붙여넣기 (최대 {MAX_IMAGES}장)
+                    </div>
+                  </div>
+                  <span className="hidden sm:inline-flex text-[10px] font-bold text-indigo-600 bg-white border border-indigo-200/80 px-2 py-0.5 rounded-md shrink-0">
+                    Ctrl+V
+                  </span>
+                </div>
+              )}
+
+              {/* 하단: 텍스트 프롬프트 입력 영역 */}
+              <div className="relative">
+                <textarea
+                  ref={textareaRef}
+                  id="ai-prompt-input"
+                  rows={attachedImages.length > 0 ? 4 : 5}
+                  value={promptText}
+                  onChange={(e) => {
+                    setPromptText(e.target.value);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  disabled={isLoading}
+                  placeholder="자연어 일정 문장이나 이미지 분석 추가 지시사항을 입력하세요.&#10;예시 1) 첨부한 강의배정표에서 내 이름이 매칭된 강의들만 일정표에 추가해줘.&#10;예시 2) 다음 주 수요일 오후 2시부터 4시까지 판교고등학교 강당에서 IT 진로특강, 강사료 25만원"
+                  className="w-full p-3.5 pb-7 text-xs sm:text-sm text-slate-800 placeholder-slate-400 resize-none outline-hidden leading-relaxed bg-transparent disabled:bg-slate-50 disabled:text-slate-400 block"
+                />
+                <div className="absolute right-3 bottom-2 text-[11px] text-slate-400 pointer-events-none">
+                  {promptText.length}자
+                  {attachedImages.length > 0 ? ` · 이미지 ${attachedImages.length}장` : ""} |{" "}
+                  <span className="font-semibold text-slate-500">Ctrl + Enter</span> 즉시 실행
+                </div>
               </div>
             </div>
           </div>
@@ -338,13 +694,13 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
           <button
             type="button"
             onClick={handleSubmit}
-            disabled={isLoading || !promptText.trim()}
+            disabled={!canSubmit}
             className="flex items-center space-x-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 hover:from-indigo-700 hover:to-blue-700 active:scale-95 transition-all shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {isLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-white" />
-                <span>AI가 일정을 분석하고 있습니다.</span>
+                <span>{loadingMessage}</span>
               </>
             ) : (
               <>

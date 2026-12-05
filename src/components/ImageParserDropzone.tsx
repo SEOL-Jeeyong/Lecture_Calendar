@@ -21,11 +21,12 @@ interface ImageParserDropzoneProps {
   onParsed: (items: Partial<LectureItem>[], meta?: ParseImageMeta) => void;
   compact?: boolean;
   hidden?: boolean;
+  disabled?: boolean;
   geminiApiKey?: string;
 }
 
 // 브라우저에서 동적으로 Tesseract.js CDN 스크립트를 로드하여 한글+영문 OCR 수행
-async function runBrowserOcr(
+export async function runBrowserOcr(
   fileOrBase64: File | string,
   onProgress?: (msg: string) => void
 ): Promise<string> {
@@ -61,6 +62,7 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
   onParsed,
   compact = false,
   hidden = false,
+  disabled = false,
   geminiApiKey,
 }, ref) => {
   const [isDragging, setIsDragging] = useState(false);
@@ -180,9 +182,15 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
   const processImageRef = useRef(processImage);
   processImageRef.current = processImage;
 
-  // 전역 클립보드 Ctrl+V 감지 (입력창 내부 붙여넣기는 방해하지 않음)
+  // 전역 클립보드 Ctrl+V 감지 (입력창 내부 붙여넣기 및 disabled 상태는 방해하지 않음)
   useEffect(() => {
+    if (disabled) return;
+
     const handlePaste = (e: ClipboardEvent) => {
+      if (document.querySelector('[data-ai-prompt-modal="open"]')) {
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -216,7 +224,7 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
 
     window.addEventListener("paste", handlePaste);
     return () => window.removeEventListener("paste", handlePaste);
-  }, []);
+  }, [disabled]);
 
   // 드래그 앤 드롭 핸들러
   const handleDragOver = (e: React.DragEvent) => {
