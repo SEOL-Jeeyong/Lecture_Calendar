@@ -8,7 +8,7 @@ const QRCode=require('qrcode');
 const jsQR=require('jsqr');
 const moduleExports={};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/lib/qrSync.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2021}}).outputText,{exports:moduleExports,URL,URLSearchParams,atob,TextDecoder,Uint8Array});
-const {parseQrSyncText}=moduleExports;
+const {parseQrSyncText,reconcileUserConfigSync}=moduleExports;
 const link=data=>'https://example.invalid/#sync_config='+Buffer.from(JSON.stringify(data)).toString('base64url');
 test('reads the existing transfer format with Korean address and API keys',()=>{
  const payload={originAddress:'서울시 중구 세종대로 110',tmapApiKey:'test-key',geminiApiKey:'',timestamp:Date.now(),arrivalBufferRules:[{minMinutes:0,maxMinutes:null,bufferMinutes:20}]};
@@ -30,4 +30,50 @@ test('rejects empty configurations and wrong field types',()=>{
 });
 test('does not invent empty keys when only an address is supplied',()=>{
  const data=parseQrSyncText(link({originAddress:'수신 주소'}));assert.equal(data.tmapApiKey,'');assert.equal(data.geminiApiKey,'');
+});
+test('suppresses onboarding modal and localStorage wipe when QR sync is pending',()=>{
+ const res=reconcileUserConfigSync({
+  needsOnboarding:true,needsExpiredAlert:false,hasPendingQrSync:true,isAccountSwitched:false,
+  defaultOriginAddress:'서울시청',
+  local:{originAddress:'서울시청',tmapApiKey:'',geminiApiKey:''},
+  server:{originAddress:'',tmapApiKey:'',geminiApiKey:''},
+ });
+ assert.equal(res.shouldShowOnboarding,false);
+ assert.equal(res.shouldClearLocal,false);
+ assert.equal(res.effectiveOrigin,null);
+});
+test('preserves synced local settings on serverless cold start when server returns needsOnboarding',()=>{
+ const res=reconcileUserConfigSync({
+  needsOnboarding:true,needsExpiredAlert:false,hasPendingQrSync:false,isAccountSwitched:false,
+  defaultOriginAddress:'서울시청',
+  local:{originAddress:'경기도 화성시 동탄대로 706',tmapApiKey:'tmap-123',geminiApiKey:'AIzaSyTestKey1234567890123456789012345'},
+  server:{originAddress:'',tmapApiKey:'',geminiApiKey:''},
+ });
+ assert.equal(res.shouldShowOnboarding,false);
+ assert.equal(res.shouldClearLocal,false);
+ assert.equal(res.shouldBackfillServerFromLocal,true);
+ assert.equal(res.effectiveOrigin,'경기도 화성시 동탄대로 706');
+ assert.equal(res.effectiveTmapKey,'tmap-123');
+});
+test('does not wipe local API keys when server returns empty keys after cold start',()=>{
+ const res=reconcileUserConfigSync({
+  needsOnboarding:false,needsExpiredAlert:false,hasPendingQrSync:false,isAccountSwitched:false,
+  defaultOriginAddress:'서울시청',
+  local:{originAddress:'경기도 화성시 동탄대로 706',tmapApiKey:'tmap-123',geminiApiKey:'AIzaSyTestKey1234567890123456789012345'},
+  server:{originAddress:'경기도 화성시 동탄대로 706',tmapApiKey:'',geminiApiKey:''},
+ });
+ assert.equal(res.shouldClearLocal,false);
+ assert.equal(res.effectiveTmapKey,null);
+ assert.equal(res.effectiveGeminiKey,null);
+ assert.equal(res.shouldBackfillServerFromLocal,true);
+});
+test('still opens onboarding for genuinely new user without QR sync or local settings',()=>{
+ const res=reconcileUserConfigSync({
+  needsOnboarding:true,needsExpiredAlert:false,hasPendingQrSync:false,isAccountSwitched:false,
+  defaultOriginAddress:'서울시청',
+  local:{originAddress:'서울시청',tmapApiKey:'',geminiApiKey:''},
+  server:{originAddress:'',tmapApiKey:'',geminiApiKey:''},
+ });
+ assert.equal(res.shouldShowOnboarding,true);
+ assert.equal(res.shouldClearLocal,true);
 });

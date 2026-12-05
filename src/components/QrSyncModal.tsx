@@ -75,7 +75,9 @@ export const QrSyncModal: React.FC<QrSyncModalProps> = ({
           originAddress: (config.originAddress || "").trim(),
           tmapApiKey: (config.tmapApiKey || "").trim(),
           geminiApiKey: (config.geminiApiKey || "").trim(),
-          arrivalBufferRules: config.arrivalBufferRules,
+          ...(Array.isArray(config.arrivalBufferRules) && config.arrivalBufferRules.length > 0
+            ? { arrivalBufferRules: config.arrivalBufferRules }
+            : {}),
           timestamp: Date.now(),
         };
 
@@ -85,13 +87,13 @@ export const QrSyncModal: React.FC<QrSyncModalProps> = ({
         setSyncUrl(targetUrl);
 
         const dataUrl = await QRCode.toDataURL(targetUrl, {
-          width: 320,
-          margin: 2,
+          width: 360,
+          margin: 3,
           color: {
-            dark: "#1e293b",
+            dark: "#0f172a",
             light: "#ffffff",
           },
-          errorCorrectionLevel: "M",
+          errorCorrectionLevel: "L",
         });
 
         setQrDataUrl(dataUrl);

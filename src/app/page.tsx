@@ -15,7 +15,7 @@ import { BatchImportModal } from "@/components/BatchImportModal";
 import { AiPromptModal } from "@/components/AiPromptModal";
 import { ImageParserDropzone, ImageParserDropzoneHandle, ParseImageMeta } from "@/components/ImageParserDropzone";
 import { SettingsModal, SettingsAlertMode, TrialStatusInfo } from "@/components/SettingsModal";
-import { parseQrSyncText } from "@/lib/qrSync";
+import { parseQrSyncText, reconcileUserConfigSync } from "@/lib/qrSync";
 import { SyncImportModal, SyncImportData } from "@/components/SyncImportModal";
 import { RecalculatePromptModal } from "@/components/RecalculatePromptModal";
 import { WeeklyCalendarView } from "@/components/WeeklyCalendarView";
@@ -471,6 +471,8 @@ export default function HomePage() {
   // QR 코드를 통한 기기 간 설정 동기화 상태
   const [syncImportData, setSyncImportData] = useState<SyncImportData | null>(null);
   const [isSyncImportModalOpen, setIsSyncImportModalOpen] = useState(false);
+  const isSyncImportModalOpenRef = useRef(false);
+  isSyncImportModalOpenRef.current = isSyncImportModalOpen;
   const processedSyncHashRef = useRef<string>("");
 
   // 📱 QR 기기 동기화 성공 시 화면 중앙 플로팅 알림 상태
@@ -533,6 +535,7 @@ export default function HomePage() {
 
     if (data.originAddress) {
       setOriginAddress(data.originAddress);
+      originAddressRef.current = data.originAddress;
       localStorage.setItem("user_origin_address", data.originAddress);
       localStorage.setItem("user_origin_address_base", data.originAddress);
     }
@@ -562,6 +565,8 @@ export default function HomePage() {
 
     setIsSyncImportModalOpen(false);
     setSyncImportData(null);
+    setIsSettingsOpen(false);
+    setSettingsAlertMode(null);
 
     // 화면 중앙에 깔끔한 성공 알림 표시 후 부드럽게 페이드아웃
     if (syncCenterTimerRef.current) clearTimeout(syncCenterTimerRef.current);
@@ -587,6 +592,8 @@ export default function HomePage() {
     }
     setIsSyncImportModalOpen(false);
     setSyncImportData(null);
+    setIsSettingsOpen(false);
+    setSettingsAlertMode(null);
   };
 
   useEffect(() => {
@@ -799,21 +806,74 @@ export default function HomePage() {
         const fileTmap = (fileCfg.tmapApiKey || "").trim();
         const fileGemini = normalizeGeminiApiKey(fileCfg.geminiApiKey || "");
 
-        // 1. 처음 구글로 로그인한 사용자(또는 출발지 주소 미등록 사용자) 처리
-        if (data.needsOnboarding) {
-          setOriginAddress("");
-          originAddressRef.current = DEFAULT_ORIGIN_ADDRESS;
-          setTmapApiKey("");
-          setGeminiApiKey("");
-          localStorage.removeItem("user_origin_address");
-          localStorage.removeItem("user_origin_address_base");
-          localStorage.removeItem(TMAP_API_KEY_STORAGE_KEY);
-          localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+        const localOrigin = (
+          localStorage.getItem("user_origin_address_base") ||
+          localStorage.getItem("user_origin_address") ||
+          ""
+        ).trim();
+        const localTmap = (localStorage.getItem(TMAP_API_KEY_STORAGE_KEY) || "").trim();
+        const localGemini = normalizeGeminiApiKey(
+          localStorage.getItem(GEMINI_API_KEY_STORAGE_KEY) || ""
+        );
+        const hasPendingQrSync = Boolean(
+          isSyncImportModalOpenRef.current ||
+          (typeof window !== "undefined" && window.location.hash.includes("sync_config="))
+        );
+
+        const reconciled = reconcileUserConfigSync({
+          needsOnboarding: Boolean(data.needsOnboarding),
+          needsExpiredAlert: Boolean(data.needsExpiredAlert),
+          hasPendingQrSync,
+          isAccountSwitched,
+          defaultOriginAddress: DEFAULT_ORIGIN_ADDRESS,
+          local: {
+            originAddress: localOrigin,
+            tmapApiKey: localTmap,
+            geminiApiKey: localGemini,
+          },
+          server: {
+            originAddress: fileOrigin,
+            tmapApiKey: fileTmap,
+            geminiApiKey: fileGemini,
+          },
+        });
+
+        // QR 동기화 팝업이 열려 있거나 URL 해시(#sync_config) 처리 대기 중이면 온보딩/초기화로 덮어쓰지 않음
+        if (hasPendingQrSync) {
+          return;
+        }
+
+        // 1. 처음 구글로 로그인한 사용자(로컬 설정도 없는 경우)만 온보딩 모달 표시
+        if (reconciled.shouldShowOnboarding) {
+          if (reconciled.shouldClearLocal) {
+            setOriginAddress("");
+            originAddressRef.current = DEFAULT_ORIGIN_ADDRESS;
+            setTmapApiKey("");
+            setGeminiApiKey("");
+            localStorage.removeItem("user_origin_address");
+            localStorage.removeItem("user_origin_address_base");
+            localStorage.removeItem(TMAP_API_KEY_STORAGE_KEY);
+            localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+          }
 
           setSettingsAlertMode("onboarding");
           pushModalHistoryStep();
           setIsSettingsOpen(true);
           return;
+        }
+
+        // 2. 서버리스 Cold Start 등으로 서버가 비어있지만 기기 로컬에 유효한 설정이 있으면 보존 후 서버에 백필
+        if (reconciled.shouldBackfillServerFromLocal) {
+          fetch("/api/settings/user-config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              originAddress: fileOrigin || (localOrigin !== DEFAULT_ORIGIN_ADDRESS ? localOrigin : ""),
+              tmapApiKey: fileTmap || localTmap,
+              geminiApiKey: fileGemini || localGemini,
+              arrivalBufferRules: getSavedArrivalBufferRules(),
+            }),
+          }).catch(() => {});
         }
 
         // 2. 기존 등록된 출발지 주소 및 본인 API 키 상태 반영
@@ -826,35 +886,37 @@ export default function HomePage() {
           if (fileOrigin) {
             localStorage.setItem("user_origin_address_base", fileOrigin);
           }
-        } else if (fileOrigin) {
-          setOriginAddress(fileOrigin);
-          originAddressRef.current = fileOrigin;
-          localStorage.setItem("user_origin_address", fileOrigin);
-          localStorage.setItem("user_origin_address_base", fileOrigin);
+        } else if (reconciled.effectiveOrigin) {
+          setOriginAddress(reconciled.effectiveOrigin);
+          originAddressRef.current = reconciled.effectiveOrigin;
+          localStorage.setItem("user_origin_address", reconciled.effectiveOrigin);
+          localStorage.setItem("user_origin_address_base", reconciled.effectiveOrigin);
         }
 
-        if (fileTmap) {
-          setTmapApiKey(fileTmap);
-          localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, fileTmap);
-        } else {
-          setTmapApiKey("");
-          localStorage.removeItem(TMAP_API_KEY_STORAGE_KEY);
+        if (reconciled.effectiveTmapKey !== null) {
+          setTmapApiKey(reconciled.effectiveTmapKey);
+          if (reconciled.effectiveTmapKey) {
+            localStorage.setItem(TMAP_API_KEY_STORAGE_KEY, reconciled.effectiveTmapKey);
+          } else {
+            localStorage.removeItem(TMAP_API_KEY_STORAGE_KEY);
+          }
         }
 
-        if (fileGemini) {
-          setGeminiApiKey(fileGemini);
-          localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, fileGemini);
-        } else {
-          setGeminiApiKey("");
-          localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+        if (reconciled.effectiveGeminiKey !== null) {
+          setGeminiApiKey(reconciled.effectiveGeminiKey);
+          if (reconciled.effectiveGeminiKey) {
+            localStorage.setItem(GEMINI_API_KEY_STORAGE_KEY, reconciled.effectiveGeminiKey);
+          } else {
+            localStorage.removeItem(GEMINI_API_KEY_STORAGE_KEY);
+          }
         }
 
         if (Array.isArray(fileCfg.arrivalBufferRules) && fileCfg.arrivalBufferRules.length > 0) {
           localStorage.setItem("user_arrival_buffer_rules", JSON.stringify(fileCfg.arrivalBufferRules));
         }
 
-        // 3. 3일 무료 체험 기간이 만료된 경우 만료 알림 모달 표시
-        if (data.needsExpiredAlert) {
+        // 4. 3일 무료 체험 기간이 만료된 경우 만료 알림 모달 표시
+        if (reconciled.shouldShowExpiredAlert) {
           const alertShownKey = `lc_expired_alert_shown_${currentEmail}_${todayKst}`;
           if (!sessionStorage.getItem(alertShownKey)) {
             sessionStorage.setItem(alertShownKey, "1");

@@ -39,3 +39,98 @@ export function parseQrSyncText(text: string): QrImportConfig {
   }
   return config;
 }
+
+export interface LocalUserConfigSnapshot {
+  originAddress: string;
+  tmapApiKey: string;
+  geminiApiKey: string;
+}
+
+export interface ServerUserConfigSyncInput {
+  needsOnboarding: boolean;
+  needsExpiredAlert: boolean;
+  hasPendingQrSync: boolean;
+  isAccountSwitched: boolean;
+  defaultOriginAddress: string;
+  local: LocalUserConfigSnapshot;
+  server: LocalUserConfigSnapshot;
+}
+
+export interface ReconciledUserConfigSync {
+  shouldShowOnboarding: boolean;
+  shouldShowExpiredAlert: boolean;
+  shouldClearLocal: boolean;
+  shouldBackfillServerFromLocal: boolean;
+  effectiveOrigin: string | null;
+  effectiveTmapKey: string | null;
+  effectiveGeminiKey: string | null;
+}
+
+/**
+ * Reconcile server /api/settings/user-config response with device localStorage and pending QR sync.
+ * Prevents ephemeral serverless cold starts or onboarding checks from hijacking QR import or wiping valid local settings.
+ */
+export function reconcileUserConfigSync(input: ServerUserConfigSyncInput): ReconciledUserConfigSync {
+  if (input.hasPendingQrSync) {
+    return {
+      shouldShowOnboarding: false,
+      shouldShowExpiredAlert: false,
+      shouldClearLocal: false,
+      shouldBackfillServerFromLocal: false,
+      effectiveOrigin: null,
+      effectiveTmapKey: null,
+      effectiveGeminiKey: null,
+    };
+  }
+
+  const localOrigin = (input.local.originAddress || "").trim();
+  const localTmap = (input.local.tmapApiKey || "").trim();
+  const localGemini = (input.local.geminiApiKey || "").trim();
+  const serverOrigin = (input.server.originAddress || "").trim();
+  const serverTmap = (input.server.tmapApiKey || "").trim();
+  const serverGemini = (input.server.geminiApiKey || "").trim();
+
+  const hasLocalOrigin = Boolean(localOrigin && localOrigin !== input.defaultOriginAddress);
+  const hasValidLocal = !input.isAccountSwitched && Boolean(hasLocalOrigin || localTmap || localGemini);
+
+  if (input.needsOnboarding) {
+    if (hasValidLocal) {
+      return {
+        shouldShowOnboarding: false,
+        shouldShowExpiredAlert: false,
+        shouldClearLocal: false,
+        shouldBackfillServerFromLocal: true,
+        effectiveOrigin: hasLocalOrigin ? localOrigin : null,
+        effectiveTmapKey: localTmap || null,
+        effectiveGeminiKey: localGemini || null,
+      };
+    }
+    return {
+      shouldShowOnboarding: true,
+      shouldShowExpiredAlert: false,
+      shouldClearLocal: true,
+      shouldBackfillServerFromLocal: false,
+      effectiveOrigin: "",
+      effectiveTmapKey: "",
+      effectiveGeminiKey: "",
+    };
+  }
+
+  const shouldBackfillServerFromLocal =
+    !input.isAccountSwitched &&
+    Boolean(
+      (hasLocalOrigin && !serverOrigin) ||
+      (localTmap && !serverTmap) ||
+      (localGemini && !serverGemini)
+    );
+
+  return {
+    shouldShowOnboarding: false,
+    shouldShowExpiredAlert: Boolean(input.needsExpiredAlert),
+    shouldClearLocal: false,
+    shouldBackfillServerFromLocal,
+    effectiveOrigin: serverOrigin || null,
+    effectiveTmapKey: serverTmap || (input.isAccountSwitched ? "" : null),
+    effectiveGeminiKey: serverGemini || (input.isAccountSwitched ? "" : null),
+  };
+}

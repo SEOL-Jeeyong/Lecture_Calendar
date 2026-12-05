@@ -50,7 +50,7 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
     }, 280);
   };
 
-  useModalEscape(isOpen, handleCancelClick);
+  useModalEscape(isOpen, handleCancelClick, 75);
   const { handleBackdropClick } = useBackdropClose(handleCancelClick);
 
   if (!isOpen || !data) return null;
@@ -63,7 +63,7 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition-opacity duration-300 ${
+      className={`fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs transition-opacity duration-300 ${
         isFadingOut ? "opacity-0 pointer-events-none" : "opacity-100 animate-in fade-in duration-200"
       }`}
       onClick={handleBackdropClick}
