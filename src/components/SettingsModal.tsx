@@ -59,6 +59,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   // 🏠 기본 출발지 & 📍 오늘 하루 임시 출발지 분리 관리
   const { role, setRole } = useUserRole();
+  const settingsEditedRef = useRef(false);
+  useEffect(() => { if (isOpen) settingsEditedRef.current = false; }, [isOpen]);
   const [draftRole, setDraftRole] = useState<UserRole>(role);
   useEffect(() => { if (isOpen) setDraftRole(role); }, [isOpen, role]);
   const [baseAddress, setBaseAddress] = useState(originAddress);
@@ -294,6 +296,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // 현재 브라우저 GPS 위치를 가져와 오늘 하루 출발지로 등록
   const handleRegisterCurrentLocation = () => {
+    settingsEditedRef.current = true;
     if (typeof window === "undefined" || !navigator.geolocation) {
       setLocationError("이 브라우저에서는 위치 정보(GPS)를 지원하지 않습니다.");
       return;
@@ -364,6 +367,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // 내 기기(브라우저) 및 캐시에서 저장된 기본정보 읽어와 입력칸에 채워넣기
   const handleLoadFromDevice = async () => {
+    settingsEditedRef.current = true;
     try {
       setLocationError("");
       // 1. 브라우저 로컬 저장소 우선 확인
@@ -440,6 +444,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    // A role-only save must never rewrite addresses, API keys or temporary settings.
+    if (!settingsEditedRef.current) {
+      setRole(draftRole);
+      onClose();
+      return;
+    }
     if (!isTodayOnly && !baseAddress.trim()) {
       triggerBtnNotice("출발지 주소를 먼저 입력해 주세요!", "error");
       baseAddressInputRef.current?.focus();
@@ -514,7 +524,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* 폼 (내부 본문 스크롤 + 하단 버튼 고정) */}
-        <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden text-sm">
+        <form onSubmit={handleSave} onChangeCapture={(e) => {
+          const target = e.target as HTMLInputElement;
+          if (target.name !== "userRole") settingsEditedRef.current = true;
+        }} className="flex flex-col flex-1 min-h-0 overflow-hidden text-sm">
           <div
             className="p-5 sm:p-6 space-y-4 overflow-y-auto overscroll-contain touch-pan-y flex-1 min-h-0"
             style={{ WebkitOverflowScrolling: "touch" }}
@@ -566,6 +579,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </label>
               ))}
             </div>
+            <p className="mt-2 text-xs text-slate-600">신분을 변경해도 저장된 출발지 주소와 API 키는 그대로 유지됩니다.</p>
           </fieldset>
 
           {/* 📂 상단 안내 영역: 기기별 맞춤 보관 원칙 및 동기화 팁 */}
@@ -618,6 +632,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* 1. 기본 출발지 (위쪽 박스: 비활성 시 박스 내 어디를 클릭해도 활성화) */}
             <div
               onClick={() => {
+                settingsEditedRef.current = true;
                 if (isTodayOnly) {
                   setIsTodayOnly(false);
                   setLocationError("");
@@ -631,6 +646,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <label
                 onClick={(e) => {
+                  settingsEditedRef.current = true;
                   e.stopPropagation();
                   setIsTodayOnly(false);
                   setLocationError("");
@@ -714,6 +730,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* 2. 임시 출발지 (아래쪽 박스: 비활성 시 박스 내 어디를 클릭해도 활성화) */}
             <div
               onClick={() => {
+                settingsEditedRef.current = true;
                 if (!isTodayOnly) {
                   setIsTodayOnly(true);
                   if (!tempAddress.trim()) {
@@ -730,6 +747,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             >
               <label
                 onClick={(e) => {
+                  settingsEditedRef.current = true;
                   e.stopPropagation();
                   const next = !isTodayOnly;
                   setIsTodayOnly(next);
@@ -786,6 +804,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={(e) => {
+                      settingsEditedRef.current = true;
                       e.stopPropagation();
                       handleRegisterCurrentLocation();
                     }}
@@ -893,7 +912,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {tmapKey && (
                   <button
                     type="button"
-                    onClick={() => setTmapKey("")}
+                    onClick={() => { settingsEditedRef.current = true; setTmapKey(""); }}
                     className="p-1 text-slate-400 hover:text-slate-600 rounded"
                     title="키 입력값 지우기"
                   >
@@ -1000,6 +1019,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      settingsEditedRef.current = true;
                       setGeminiKey("");
                       setExplicitDeleteGemini(true);
                     }}

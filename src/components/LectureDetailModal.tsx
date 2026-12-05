@@ -1896,6 +1896,25 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     }
   };
 
+  const handleVisitDetailsChange = (field: "orgAddress" | "notes", value: string) => {
+    setFormData((prev) => {
+      if (!prev) return null;
+      const structured = parseStructuredLectureSections(prev.rawDescription || "");
+      const next = {
+        ...prev,
+        orgAddress: prev.orgAddress || structured?.orgAddress || prev.rawLocation || "",
+        notes: prev.notes ?? structured?.notes ?? "",
+        [field]: value,
+      };
+      if (field === "orgAddress") next.rawLocation = value;
+      // Keep hidden lecturer fields intact when editing the two visit fields.
+      next.rawDescription = next.isLecture && !next.isTravelItem
+        ? formatStructuredLectureText(next)
+        : next.notes;
+      return next;
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData) return;
@@ -1903,7 +1922,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     try {
       let finalItem: LectureItem;
 
-      if (formData.isLecture && !formData.isTravelItem) {
+      if (isSocialWorker && (!formData.isLecture || formData.isTravelItem)) {
+        finalItem = { ...formData, rawLocation: formData.orgAddress || formData.rawLocation || "", rawDescription: formData.notes || "" };
+      } else if (formData.isLecture && !formData.isTravelItem) {
         const structured = parseStructuredLectureSections(formData.rawDescription || "");
         const parsed = parseLectureText({
           title: formData.summary || "",
@@ -2596,7 +2617,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 </label>
 
                 {/* 스마트폰 앱 전용: 보기 모드 / 내용 수정 모드 토글 버튼 (PC 앱에서는 표시하지 않음) */}
-                {isMobileDevice && (
+                {isMobileDevice && !isSocialWorker && (
                   isEditingDescription ? (
                     <button
                       type="button"
@@ -2652,7 +2673,30 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
               </div>
 
               {/* 스마트폰 환경이면서 보기 모드일 때만 전화번호 활성화 뷰 제공, PC에서는 항상 기본 textarea 제공 */}
-              {isMobileDevice && !isEditingDescription ? (
+              {isSocialWorker ? (
+                <div className="space-y-4">
+                  <label className="block space-y-1.5">
+                    <span className="font-semibold text-slate-700">1. 주소</span>
+                    <textarea
+                      aria-label="주소"
+                      rows={2}
+                      value={formData.orgAddress || formData.rawLocation || ""}
+                      onChange={(e) => handleVisitDetailsChange("orgAddress", e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="font-semibold text-slate-700">2. 특이사항</span>
+                    <textarea
+                      aria-label="특이사항"
+                      rows={5}
+                      value={formData.notes ?? ""}
+                      onChange={(e) => handleVisitDetailsChange("notes", e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </label>
+                </div>
+              ) : isMobileDevice && !isEditingDescription ? (
                 <div
                   onClick={enterDescriptionEditMode}
                   style={dynamicNotesMaxHeight ? { maxHeight: `${dynamicNotesMaxHeight}px` } : undefined}
