@@ -15,6 +15,7 @@ import { BatchImportModal } from "@/components/BatchImportModal";
 import { AiPromptModal } from "@/components/AiPromptModal";
 import { ImageParserDropzone, ImageParserDropzoneHandle, ParseImageMeta } from "@/components/ImageParserDropzone";
 import { SettingsModal, SettingsAlertMode, TrialStatusInfo } from "@/components/SettingsModal";
+import { parseQrSyncText } from "@/lib/qrSync";
 import { SyncImportModal, SyncImportData } from "@/components/SyncImportModal";
 import { RecalculatePromptModal } from "@/components/RecalculatePromptModal";
 import { WeeklyCalendarView } from "@/components/WeeklyCalendarView";
@@ -80,23 +81,6 @@ import {
 } from "@/lib/traffic";
 import { addWeeks, subWeeks, addMonths, subMonths, isSameMonth } from "date-fns";
 import { Plus, Calendar, GraduationCap, RefreshCw, Loader2, Sparkles, SlidersHorizontal, ChevronDown, ChevronUp, PenLine, Car, CheckCircle2 } from "lucide-react";
-
-/**
- * QR 코드 스캔을 통한 기기 간 설정 데이터 Base64 URL-safe 디코딩 헬퍼
- */
-function decodeSyncPayload(rawEncoded: string): any {
-  let base64 = rawEncoded.replace(/-/g, "+").replace(/_/g, "/");
-  while (base64.length % 4) {
-    base64 += "=";
-  }
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const jsonStr = new TextDecoder().decode(bytes);
-  return JSON.parse(jsonStr);
-}
 
 /**
  * 브라우저 주소창에서 동기화 해시(#sync_config=...)를 히스토리 오염 없이 깨끗이 제거
@@ -516,7 +500,7 @@ export default function HomePage() {
             return;
           }
 
-          const data = decodeSyncPayload(raw);
+          const data = parseQrSyncText(window.location.href);
           if (data && (data.originAddress || data.tmapApiKey || data.geminiApiKey)) {
             processedSyncHashRef.current = raw;
             setSyncImportData({
@@ -569,10 +553,10 @@ export default function HomePage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        originAddress: data.originAddress,
-        tmapApiKey: data.tmapApiKey,
-        geminiApiKey: data.geminiApiKey,
-        arrivalBufferRules: data.arrivalBufferRules,
+        originAddress: data.originAddress || localStorage.getItem("user_origin_address_base") || originAddress,
+        tmapApiKey: data.tmapApiKey || tmapApiKey,
+        geminiApiKey: normalizeGeminiApiKey(data.geminiApiKey) || geminiApiKey,
+        arrivalBufferRules: data.arrivalBufferRules || getSavedArrivalBufferRules(),
       }),
     }).catch(() => {});
 
@@ -2211,10 +2195,10 @@ export default function HomePage() {
 
           if (changeNotes.length > 0) {
             alert(
-              `✅ 캘린더 양방향 동기화가 완료되었습니다!\n(나중에 수정한 캘린더의 내용이 상대방 캘린더로 복사되었습니다.)\n\n[동기화 내역]\n${changeNotes.join("\n")}`
+              roleText(String(`✅ 캘린더 양방향 동기화가 완료되었습니다!\n(나중에 수정한 캘린더의 내용이 상대방 캘린더로 복사되었습니다.)\n\n[동기화 내역]\n${changeNotes.join("\n")}`))
             );
           } else {
-            alert("✅ 양쪽 캘린더의 모든 일정이 이미 최신 상태로 일치합니다.");
+            alert(roleText(String("✅ 양쪽 캘린더의 모든 일정이 이미 최신 상태로 일치합니다.")));
           }
         }
       } else {
@@ -2246,7 +2230,7 @@ export default function HomePage() {
         // 이미 프로필 로그인이 되어 있는데(authenticated) 구글 캘린더 토큰만 만료된 경우 자동 재연결 실행
         if (status === "authenticated" && (data.authExpired || res.status === 401 || data.isMock)) {
           if (effectiveIsManual) {
-            alert("Google 캘린더 보안 연결 기한이 만료되어 계정을 자동으로 다시 연결합니다.");
+            alert(roleText(String("Google 캘린더 보안 연결 기한이 만료되어 계정을 자동으로 다시 연결합니다.")));
             void signIn("google", { callbackUrl: window.location.href });
           } else {
             const reauthKey = "lc_auto_reauth_ts";
@@ -2257,7 +2241,7 @@ export default function HomePage() {
             }
           }
         } else if (effectiveIsManual && data.message) {
-          alert(data.message);
+          alert(roleText(String(data.message)));
         }
       }
     } catch (e: any) {
@@ -2292,7 +2276,7 @@ export default function HomePage() {
       const effectiveIsManual = isManual || upgradeToManualSyncRef.current;
       upgradeToManualSyncRef.current = false;
       if (effectiveIsManual) {
-        alert("동기화 중 오류가 발생했습니다: " + (e?.message || e));
+        alert(roleText(String("동기화 중 오류가 발생했습니다: " + (e?.message || e))));
       }
     } finally {
       // 데이터 병합이 끝난 즉시 동기화 락을 해제하여 후속 동기화 요청이 회전 애니메이션 대기 시간에 막히지 않도록 보장
@@ -2870,7 +2854,7 @@ export default function HomePage() {
       .sort((a, b) => new Date(a.startDateTime).getTime() - new Date(b.startDateTime).getTime());
 
     if (allLectures.length === 0) {
-      alert("일정표에 등록된 강의 일정(강의ON)이 없습니다.");
+      alert(roleText("일정표에 등록된 강의 일정(강의ON)이 없습니다."));
       return;
     }
 
@@ -2888,7 +2872,7 @@ export default function HomePage() {
       });
 
       if (lectureList.length === 0) {
-        alert(`오늘(${todayStr}) 및 내일(${tomorrowStr}) 예정된 강의 일정(강의ON)이 없습니다.`);
+        alert(roleText(`오늘(${todayStr}) 및 내일(${tomorrowStr}) 예정된 강의 일정(강의ON)이 없습니다.`));
         return;
       }
     }
@@ -2898,7 +2882,7 @@ export default function HomePage() {
         mode === "tomorrow"
           ? `오늘 및 내일(${todayStr} ~ ${tomorrowStr}) 예정된 총 ${lectureList.length}건의 강의 일정에 대해 '출발시간 다시계산'을 실행하시겠습니까?\n\n각 강의의 목적지와 시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`
           : `일정표에 있는 총 ${lectureList.length}건의 모든 강의 일정에 대해 '출발시간 전체 다시계산'을 실행하시겠습니까?\n\n각 강의의 목적지와 날짜·시간 기준 T맵 예측 소요시간 및 도착 여유시간 버퍼를 적용하여 출발시간 일정표(🚗)를 정정하고 구글 캘린더에 동기화합니다.`;
-      const confirmed = window.confirm(confirmMsg);
+      const confirmed = window.confirm(roleText(String(confirmMsg)));
       if (!confirmed) return;
     }
 
@@ -3141,14 +3125,14 @@ export default function HomePage() {
 
       if (cancelBatchTmapRef.current) {
         alert(
-          `출발시간 일괄 계산이 중단되었습니다.\n(현재까지 완료: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})`
+          roleText(String(`출발시간 일괄 계산이 중단되었습니다.\n(현재까지 완료: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})`))
         );
       } else {
         const successMsg =
           mode === "tomorrow"
             ? `✅ 오늘 및 내일(${todayStr} ~ ${tomorrowStr}) 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`
             : `✅ 총 ${lectureList.length}건의 강의 일정에 대해 T맵 출발시간 기준 계산이 완료되었습니다!\n(성공: ${successCount}건${failCount > 0 ? `, 캘린더 동기화 실패: ${failCount}건` : ""})\n\n모든 출발시간 일정표(🚗)가 정상적으로 정정되었습니다.`;
-        alert(successMsg);
+        alert(roleText(String(successMsg)));
       }
     } finally {
       setIsBatchCalculatingTmap(false);
@@ -3167,12 +3151,12 @@ export default function HomePage() {
     const nonTravelList = currentList.filter((it) => !it.isTravelItem);
 
     if (nonTravelList.length === 0) {
-      alert("일정표에 등록된 일정이 없습니다.");
+      alert(roleText(String("일정표에 등록된 일정이 없습니다.")));
       return;
     }
 
     const confirmed = window.confirm(
-      `일정표의 모든 일정(총 ${nonTravelList.length}건)에 대해 최신 강의 판정 기준 및 자동 파싱(강의/일반 재분류, 기관명 정상화, 도로명 주소 분리, 실내 강의실 추출, 비강의 출발일정 정리 등)을 일괄 적용하고 구글 캘린더에 동기화하시겠습니까?`
+      roleText(String(`일정표의 모든 일정(총 ${nonTravelList.length}건)에 대해 최신 강의 판정 기준 및 자동 파싱(강의/일반 재분류, 기관명 정상화, 도로명 주소 분리, 실내 강의실 추출, 비강의 출발일정 정리 등)을 일괄 적용하고 구글 캘린더에 동기화하시겠습니까?`))
     );
     if (!confirmed) return;
 
@@ -3273,10 +3257,10 @@ export default function HomePage() {
       }
 
       alert(
-        `✅ 전체 일정 판정 및 정제가 완료되었습니다!\n- 분류된 강의 일정: ${lectureCountAfter}건\n- 비강의 전환 및 정리: ${demotedToGeneralIds.size}건\n- 구글 캘린더 동기화: ${patchedCount}건`
+        roleText(`✅ 전체 일정 판정 및 정제가 완료되었습니다!\n- 분류된 강의 일정: ${lectureCountAfter}건\n- 비강의 전환 및 정리: ${demotedToGeneralIds.size}건\n- 구글 캘린더 동기화: ${patchedCount}건`)
       );
     } catch (err: any) {
-      alert("일괄 파싱 중 오류가 발생했습니다: " + (err?.message || err));
+      alert(roleText(String("일괄 파싱 중 오류가 발생했습니다: " + (err?.message || err))));
     } finally {
       setIsBatchParsing(false);
     }
@@ -3287,7 +3271,7 @@ export default function HomePage() {
    */
   const handleUpdateLecture = async (updated: LectureItem, syncTravel: boolean = true) => {
     if (isBatchCalculatingTmap) {
-      alert("출발시간을 계산중입니다. 잠시만 기다려주세요.");
+      alert(roleText(String("출발시간을 계산중입니다. 잠시만 기다려주세요.")));
       return;
     }
 
@@ -3467,7 +3451,7 @@ export default function HomePage() {
    */
   const handleDeleteLecture = async (item: LectureItem) => {
     if (isBatchCalculatingTmap) {
-      alert("출발시간을 계산중입니다. 잠시만 기다려주세요.");
+      alert(roleText(String("출발시간을 계산중입니다. 잠시만 기다려주세요.")));
       return;
     }
 
@@ -3675,9 +3659,9 @@ export default function HomePage() {
       const nextList = [...savedTravels, ...savedLectures, ...lectures];
       saveToLocal(nextList);
       scheduleIdleAutoSync(IDLE_SYNC_DELAY_MS);
-      alert(`총 ${savedLectures.length}건의 강의와 출발 일정이 구글 캘린더에 성공적으로 등록되었습니다.`);
+      alert(roleText(`총 ${savedLectures.length}건의 강의와 출발 일정이 구글 캘린더에 성공적으로 등록되었습니다.`));
     } catch (e: any) {
-      alert("일괄 등록 중 오류가 발생했습니다: " + (e?.message || e));
+      alert(roleText(String("일괄 등록 중 오류가 발생했습니다: " + (e?.message || e))));
     }
   };
 
@@ -3867,7 +3851,7 @@ export default function HomePage() {
   const handleManualBackup = (label: string) => {
     const currentList = lecturesRef.current;
     if (!currentList || currentList.length === 0) {
-      alert("백업할 일정이 없습니다.");
+      alert(roleText(String("백업할 일정이 없습니다.")));
       return;
     }
     saveVersionSnapshot(label || "사용자 수동 백업", "manual_backup", currentList, currentYM);
@@ -4165,7 +4149,7 @@ export default function HomePage() {
         {/* ↩ 일정 되돌리기 완료 토스트 배너 */}
         {undoToast && (
           <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] px-4 py-2 rounded-full bg-slate-900/95 text-white text-xs sm:text-sm font-bold shadow-lg border border-slate-700 whitespace-nowrap animate-in fade-in slide-in-from-bottom-2 duration-150">
-            {undoToast}
+            {roleText(undoToast)}
           </div>
         )}
 
@@ -4302,7 +4286,7 @@ export default function HomePage() {
               onClick={() => handleBatchRecalculateTmap("all", false)}
               disabled={isBatchCalculatingTmap}
               className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-medium text-slate-300 hover:text-slate-400 bg-white hover:bg-slate-50 border border-slate-200/70 hover:border-slate-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
-              title={roleText("일정표에 있는 모든 강의 일정(강의ON)의 출발시간을 다시 계산하여 출발시간 일정표를 정정합니다")}
+              title={roleText(roleText("일정표에 있는 모든 강의 일정(강의ON)의 출발시간을 다시 계산하여 출발시간 일정표를 정정합니다"))}
             >
               <RefreshCw className={`w-3.5 h-3.5 text-slate-300 shrink-0 ${isBatchCalculatingTmap ? "animate-spin" : ""}`} />
               <span>
@@ -4318,7 +4302,7 @@ export default function HomePage() {
               onClick={handleBatchAutoParseAll}
               disabled={isBatchParsing}
               className="flex items-center h-9 space-x-1.5 px-3 rounded-xl text-xs font-medium text-slate-300 hover:text-slate-400 bg-white hover:bg-slate-50 border border-slate-200/70 hover:border-slate-300 shadow-2xs active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap"
-              title={roleText("모든 일정의 기관명 정제, 실내 강의장소 추출, 도로명 주소 분리, 단축장소 변환을 일괄 실행하고 구글 캘린더에 동기화합니다")}
+              title={roleText(roleText("모든 일정의 기관명 정제, 실내 강의장소 추출, 도로명 주소 분리, 단축장소 변환을 일괄 실행하고 구글 캘린더에 동기화합니다"))}
             >
               <Sparkles className={`w-3.5 h-3.5 text-slate-300 shrink-0 ${isBatchParsing ? "animate-spin" : ""}`} />
               <span>
@@ -4626,6 +4610,13 @@ export default function HomePage() {
         alertMode={settingsAlertMode}
         trialStatus={trialStatus}
         onSaveOriginAddress={handleSaveOriginAddress}
+        onImportConfig={(data) => {
+          setIsSettingsOpen(false);
+          setSettingsAlertMode(null);
+          processedSyncHashRef.current = "";
+          setSyncImportData(data);
+          setIsSyncImportModalOpen(true);
+        }}
       />
 
       {/* 📱 QR 코드 스캔을 통한 기기 간 설정 동기화 적용 모달 */}
@@ -4748,7 +4739,7 @@ export default function HomePage() {
                 e.stopPropagation();
                 if (
                   window.confirm(
-                    "출발시간 계산을 중단하시겠습니까?\n(이미 계산 완료된 일정은 유지됩니다)"
+                    roleText(String("출발시간 계산을 중단하시겠습니까?\n(이미 계산 완료된 일정은 유지됩니다)"))
                   )
                 ) {
                   cancelBatchTmapRef.current = true;

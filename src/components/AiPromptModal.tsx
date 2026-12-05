@@ -356,7 +356,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
 
         const combinedOcr = extractedTexts.join("\n");
         if (combinedOcr) {
-          setLoadingMessage("추출된 텍스트에서 강의 일정을 구조화하는 중...");
+          setLoadingMessage(roleText("추출된 텍스트에서 강의 일정을 구조화하는 중..."));
           const ocrRes = await fetch("/api/parse-prompt", {
             method: "POST",
             body: buildFormData({
@@ -527,7 +527,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
             <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-700">
               <label htmlFor="ai-prompt-input" className="flex items-center space-x-1.5 min-w-0">
                 <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                <span className="truncate">{roleText("강의 일정 이미지 &amp; 텍스트")}</span>
+                <span className="truncate">{roleText("강의 일정 이미지 & 텍스트")}</span>
               </label>
             </div>
 
@@ -633,7 +633,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
                     if (errorMessage) setErrorMessage(null);
                   }}
                   disabled={isLoading}
-                  placeholder={roleText("자연어 일정 문장이나 이미지 분석 추가 지시사항을 입력하세요.&#10;예시 1) 첨부한 강의배정표에서 내 이름이 매칭된 강의들만 일정표에 추가해줘.&#10;예시 2) 다음 주 수요일 오후 2시부터 4시까지 판교고등학교 강당에서 IT 진로특강, 강사료 25만원")}
+                  placeholder={roleText("자연어 일정 문장이나 이미지 분석 추가 지시사항을 입력하세요.\n예시 1) 첨부한 강의배정표에서 내 이름이 매칭된 강의들만 일정표에 추가해줘.\n예시 2) 다음 주 수요일 오후 2시부터 4시까지 판교고등학교 강당에서 IT 진로특강, 강사료 25만원")}
                   className="w-full p-3.5 pb-7 text-xs sm:text-sm text-slate-800 placeholder-slate-400 resize-none outline-hidden leading-relaxed bg-transparent disabled:bg-slate-50 disabled:text-slate-400 block"
                 />
                 <div className="absolute right-3 bottom-2 text-[11px] text-slate-400 pointer-events-none">
@@ -657,13 +657,13 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
                   key={idx}
                   type="button"
                   onClick={() => {
-                    setPromptText(s.text);
+                    setPromptText(roleText(s.text));
                     setErrorMessage(null);
                     textareaRef.current?.focus();
                   }}
                   className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 border border-slate-200 transition-all active:scale-95"
                 >
-                  {s.label}
+                  {roleText(s.label)}
                 </button>
               ))}
             </div>
@@ -675,7 +675,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
               <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
               <div className="flex-1 leading-relaxed">
                 <span className="font-bold">분석 안내: </span>
-                {errorMessage}
+                {roleText(errorMessage || "")}
               </div>
             </div>
           )}
@@ -701,7 +701,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
             {isLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin text-white" />
-                <span>{loadingMessage}</span>
+                <span>{roleText(loadingMessage || "")}</span>
               </>
             ) : (
               <>

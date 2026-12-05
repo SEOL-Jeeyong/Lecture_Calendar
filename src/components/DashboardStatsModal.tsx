@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useEffect, useMemo } from "react";
 import { formatCurrency } from "@/lib/utils";
@@ -71,6 +72,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
   onPrevMonth,
   onNextMonth,
 }) => {
+  const { roleText } = useUserRole();
   // 현재 펼쳐진 목록 탭 ('none' | 'unpaid' | 'paid' | 'all')
   const [activeTab, setActiveTab] = useState<TabType>("none");
   // 목록 내 검색어
@@ -183,8 +185,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                월별 강의료 정산 내역 및 수납 현황 요약입니다. 각 항목을 클릭하여 목록을 조회하세요.
-              </p>
+                {roleText("월별 강의료 정산 내역 및 수납 현황 요약입니다. 각 항목을 클릭하여 목록을 조회하세요. ")}</p>
             </div>
           </div>
           <div className="flex items-center space-x-2">
@@ -216,11 +217,11 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                 ? "ring-2 ring-blue-500 border-blue-400 shadow-md bg-blue-50/90"
                 : "border-blue-100 hover:border-blue-300"
             }`}
-            title="클릭하여 전체 강의 일정 목록 보기"
+            title={roleText("클릭하여 전체 강의 일정 목록 보기")}
           >
             <div className="flex items-center justify-between text-blue-700">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold">1. 총 예정 강의료</span>
+                <span className="text-xs font-bold">{roleText("1. 총 예정 강의료")}</span>
                 <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-blue-100 text-blue-700">
                   {activeTab === "all" ? "접기 ▲" : "목록 ▼"}
                 </span>
@@ -234,7 +235,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                 {formatCurrency(stats.totalFee)}
               </span>
               <p className="text-[11px] text-blue-600 font-medium mt-0.5 flex items-center justify-between">
-                <span>총 {stats.totalCount}회 강의 합계</span>
+                <span>총 {stats.totalCount}{roleText("회 강의 합계")}</span>
                 <span className="text-[10px] font-semibold underline">목록 확인</span>
               </p>
             </div>
@@ -250,7 +251,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                 ? "ring-2 ring-emerald-500 border-emerald-400 shadow-md bg-emerald-50/90"
                 : "border-emerald-100 hover:border-emerald-300"
             }`}
-            title="클릭하여 수납 완료 강의 목록 보기"
+            title={roleText("클릭하여 수납 완료 강의 목록 보기")}
           >
             <div className="flex items-center justify-between text-emerald-700">
               <div className="flex items-center gap-1.5">
@@ -286,7 +287,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                 ? "ring-2 ring-rose-500 border-rose-300 shadow-md bg-amber-50/90"
                 : "border-amber-200/90 hover:border-amber-400"
             }`}
-            title="클릭하여 미수납 강의 일정 목록 보기"
+            title={roleText("클릭하여 미수납 강의 일정 목록 보기")}
           >
             <div className="flex items-center justify-between text-amber-700">
               <div className="flex items-center gap-1.5">
@@ -329,8 +330,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                       <Clock className="w-4 h-4" />
                     </div>
                     <span className="text-sm font-bold text-slate-800">
-                      미수납 강의 일정 목록
-                    </span>
+                      {roleText("미수납 강의 일정 목록 ")}</span>
                     <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
                       총 {unpaidLectures.length}건
                     </span>
@@ -344,8 +344,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                       <CheckCircle className="w-4 h-4" />
                     </div>
                     <span className="text-sm font-bold text-slate-800">
-                      수납 완료 강의 일정 목록
-                    </span>
+                      {roleText("수납 완료 강의 일정 목록 ")}</span>
                     <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
                       총 {paidLectures.length}건
                     </span>
@@ -359,8 +358,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                       <Wallet className="w-4 h-4" />
                     </div>
                     <span className="text-sm font-bold text-slate-800">
-                      전체 강의 일정 목록
-                    </span>
+                      {roleText("전체 강의 일정 목록 ")}</span>
                     <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
                       총 {allLectures.length}건
                     </span>
@@ -377,7 +375,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                   <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
-                    placeholder="기관명/강의명 검색..."
+                    placeholder={roleText("기관명/강의명 검색...")}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full text-xs pl-8 pr-2.5 py-1 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -411,14 +409,12 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                   ) : activeTab === "unpaid" ? (
                     <div className="space-y-1">
                       <p className="text-sm font-semibold text-emerald-700">
-                        🎉 미수납된 강의 일정이 없습니다!
-                      </p>
+                        {roleText("🎉 미수납된 강의 일정이 없습니다! ")}</p>
                       <p className="text-xs text-slate-500">
-                        모든 강의료가 정상 수납 확인되었습니다.
-                      </p>
+                        {roleText("모든 강의료가 정상 수납 확인되었습니다. ")}</p>
                     </div>
                   ) : (
-                    <p>표시할 강의 일정이 없습니다.</p>
+                    <p>{roleText("표시할 강의 일정이 없습니다.")}</p>
                   )}
                 </div>
               ) : (
@@ -452,8 +448,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                           {/* 강의 완료 여부 */}
                           {item.isCompleted ? (
                             <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
-                              강의완료
-                            </span>
+                              {roleText("강의완료 ")}</span>
                           ) : (
                             <span className="text-[10px] font-medium text-slate-500 bg-slate-50 border border-slate-200 px-1.5 py-0.2 rounded">
                               진행예정
@@ -476,7 +471,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
                         {/* 2행: 미수납 강의기관 & 일정명 & 강의 주제 */}
                         <div className="flex flex-wrap items-center gap-1.5">
                           <h4 className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors truncate">
-                            {displayOrg}
+                            {roleText((displayOrg) || "")}
                           </h4>
                           {item.lectureTopic && item.lectureTopic !== displayOrg && (
                             <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 rounded-md truncate max-w-full">
@@ -547,7 +542,7 @@ export const DashboardStatsModal: React.FC<DashboardStatsModalProps> = ({
           <div>
             <div className="flex justify-between items-center text-xs text-slate-600 mb-1.5">
               <span>
-                강의 완료율:{" "}
+                {roleText("강의 완료율:")}{" "}
                 <b className="text-slate-800">
                   {stats.completedCount}/{stats.totalCount}건
                 </b>

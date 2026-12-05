@@ -58,7 +58,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
   onPrevMonth,
   onNextMonth,
 }) => {
-  const { isSocialWorker } = useUserRole();
+  const { isSocialWorker, roleText } = useUserRole();
   const containerRef = useRef<HTMLDivElement>(null);
   const swipeStateRef = useRef<{
     startX: number;
@@ -315,7 +315,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                         color: colors.text,
                         borderColor: colors.border,
                       }}
-                      title={`${item.summary}${startTimeStr ? ` (${startTimeStr})` : ""}`}
+                      title={roleText((`${item.summary}${startTimeStr ? ` (${startTimeStr})` : ""}`) || "")}
                       className="px-1 sm:px-1.5 py-0.5 sm:py-1 rounded sm:rounded-md text-[10px] sm:text-[11px] leading-tight cursor-pointer shadow-2xs hover:brightness-105 transition-all select-none border font-normal"
                     >
                       {/* 스마트폰에서는 모자 아이콘이 먼저 나오고 줄바꿈 후 일정 제목이 한 줄에 4글자까지 나오도록 세로(flex-col) 배치 */}
@@ -341,7 +341,7 @@ export const MonthlyCalendarView: React.FC<MonthlyCalendarViewProps> = ({
                             </span>
                           )}
                           <span className="whitespace-pre-line break-all sm:break-words [word-break:break-all] sm:[word-break:break-word] font-normal line-clamp-2 sm:line-clamp-none">
-                            {item.summary || item.organization || "일정"}
+                            {roleText((item.summary || item.organization || "일정") || "")}
                           </span>
                         </div>
                       </div>

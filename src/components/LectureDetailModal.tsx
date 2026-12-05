@@ -2034,7 +2034,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       // 강의ON이면 출발시간 일정표를 기록/갱신하고, 해제(강의OFF)이면 출발시간 일정표를 삭제합니다.
       await onSave(finalItem, true);
     } catch (err) {
-      alert("저장 중 오류가 발생했습니다.");
+      alert(roleText(String("저장 중 오류가 발생했습니다.")));
     } finally {
       setIsSaving(false);
     }
@@ -2043,7 +2043,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const handleDelete = async () => {
     if (!formData || !onDelete) return;
     const confirmMsg = `'${formData.summary}' 일정을 정말로 삭제하시겠습니까?\n구글 캘린더에서도 완전히 삭제됩니다.`;
-    if (!window.confirm(confirmMsg)) {
+    if (!window.confirm(roleText(String(confirmMsg)))) {
       return;
     }
     setIsDeleting(true);
@@ -2051,7 +2051,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
       onClose();
       await onDelete(formData);
     } catch (e: any) {
-      alert("일정 삭제 중 오류가 발생했습니다: " + (e?.message || e));
+      alert(roleText(String("일정 삭제 중 오류가 발생했습니다: " + (e?.message || e))));
     } finally {
       setIsDeleting(false);
     }
@@ -2134,9 +2134,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       type="button"
                       onClick={handleToggleLecture}
                       title={
-                        formData.isLecture
+                        roleText(formData.isLecture
                           ? "강사료 관리 대상에 포함되며, 30분 전 도착 기준 출발시간 일정표가 자동 기록됩니다."
-                          : roleText("강의ON이 해제되어 연결된 출발시간 일정표가 삭제됩니다.")
+                          : roleText("강의ON이 해제되어 연결된 출발시간 일정표가 삭제됩니다."))
                       }
                       className={`px-2.5 py-1 rounded-lg border cursor-pointer select-none transition-all flex items-center space-x-2 text-xs font-bold ${
                         formData.isLecture
@@ -2438,7 +2438,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     ? "bg-blue-600 text-white border-blue-600 hover:bg-blue-700"
                     : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
-                title={formData.isCompleted ? roleText("클릭 시 강의 미완료로 변경") : roleText("클릭 시 강의 완료로 변경")}
+                title={roleText(formData.isCompleted ? roleText("클릭 시 강의 미완료로 변경") : roleText("클릭 시 강의 완료로 변경"))}
               >
                 <div className="flex items-center space-x-1.5">
                   {formData.isCompleted ? (
@@ -2762,9 +2762,9 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     }
                   }}
                   placeholder={
-                    formData.isLecture
+                    roleText(formData.isLecture
                       ? roleText("1. 기관명\n\n\n2. 기관주소\n\n\n3. 담당자\n\n\n4. 담당자 연락처\n\n\n5. 방문장소(대기장소)\n\n\n6. 강의장소\n\n\n7. 강사료\n\n\n8. 참고사항\n")
-                      : "세부 내용을 입력하세요 (엔터키로 줄바꿈 가능)"
+                      : "세부 내용을 입력하세요 (엔터키로 줄바꿈 가능)")
                   }
                   className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-[13px] resize-none leading-relaxed focus:ring-2 focus:ring-blue-500 focus:outline-none font-normal text-slate-800 bg-white touch-pan-y min-h-[88px] sm:max-h-[360px] transition-[height] duration-75"
                 />

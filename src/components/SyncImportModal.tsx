@@ -89,7 +89,7 @@ export const SyncImportModal: React.FC<SyncImportModalProps> = ({
 
         <h3 className="text-lg font-bold text-slate-900 text-center">기기 설정 동기화</h3>
         <p className="text-xs text-slate-500 mt-1 text-center leading-relaxed">
-          PC에서 전송된 기본정보와 API 키를 이 기기에 저장하시겠습니까?
+          인식된 기본정보와 API 키를 이 기기에 저장하시겠습니까?
         </p>
 
         {/* 수신 정보 요약 카드 */}

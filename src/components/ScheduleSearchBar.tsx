@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { LectureItem } from "@/types/lecture";
@@ -63,6 +64,7 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
   placeholder = "일정 검색 (강의명, 기관, 장소 등)...",
   compactMobile = false,
 }) => {
+  const { roleText } = useUserRole();
   const [isOpen, setIsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -256,7 +258,7 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
             }
           }}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder}
+          placeholder={roleText(placeholder)}
           className={
             compactMobile
               ? "w-full pl-6 pr-6 py-1 text-[11px] bg-slate-50 hover:bg-slate-100/90 focus:bg-white text-slate-800 placeholder:text-slate-400 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-100 outline-none transition-all shadow-2xs"
@@ -337,7 +339,7 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
                             }`}
                           >
                             <GraduationCap className="w-2.5 h-2.5 mr-0.5" />
-                            강의
+                            {roleText("강의")}
                           </span>
                         ) : (
                           <span
@@ -377,7 +379,7 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
                           isHighlighted ? "text-blue-950 font-extrabold" : "text-slate-800"
                         }`}
                       >
-                        {item.summary || "(제목 없음)"}
+                        {roleText((item.summary || "(제목 없음)") || "")}
                       </p>
                       {item.isLecture && item.lectureTopic && (
                         <p className="text-[11px] font-semibold text-indigo-600 truncate mt-0.5">

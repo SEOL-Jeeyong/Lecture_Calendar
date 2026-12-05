@@ -51,7 +51,7 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
 
   // 기본값으로 복원
   const handleResetToDefault = () => {
-    if (window.confirm("도착 여유시간 설정을 시스템 기본값으로 초기화하시겠습니까?")) {
+    if (window.confirm(roleText(String("도착 여유시간 설정을 시스템 기본값으로 초기화하시겠습니까?")))) {
       setRules(DEFAULT_ARRIVAL_BUFFER_RULES);
     }
   };
@@ -87,7 +87,7 @@ export const ArrivalBufferModal: React.FC<ArrivalBufferModalProps> = ({
 
     return (
       <span className="flex items-center gap-1">
-        <span>{text}</span>
+        <span>{roleText((text) || "")}</span>
         <span className="font-normal text-xs text-slate-400">소요</span>
       </span>
     );

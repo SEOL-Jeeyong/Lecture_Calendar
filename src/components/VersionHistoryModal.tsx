@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useEffect, useMemo } from "react";
 import {
@@ -50,6 +51,7 @@ export function VersionHistoryModal({
   onRestore,
   onManualBackup,
 }: VersionHistoryModalProps) {
+  const { roleText } = useUserRole();
   const [versions, setVersions] = useState<CalendarVersionSnapshot[]>([]);
   const [selectedSnapshot, setSelectedSnapshot] = useState<CalendarVersionSnapshot | null>(null);
   const [expandedVersionId, setExpandedVersionId] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export function VersionHistoryModal({
     if (!targetDateStr) return;
     const d = new Date(targetDateStr);
     if (isNaN(d.getTime())) {
-      alert("유효한 날짜 및 시간을 입력해 주세요.");
+      alert(roleText(String("유효한 날짜 및 시간을 입력해 주세요.")));
       return;
     }
     const found = findClosestSnapshot(d, currentMonthKey);
@@ -136,16 +138,16 @@ export function VersionHistoryModal({
   // 되돌리기 실행
   const handleExecuteRestore = async (snapshot: CalendarVersionSnapshot) => {
     const confirmMsg = `🕒 [${snapshot.formattedTime}] 상태로 되돌리시겠습니까?\n\n- 사유: ${snapshot.label}\n- 복원될 일정 개수: ${snapshot.itemCount}개\n- 구글 캘린더 동기화: ${syncToGoogle ? "예 (구글 캘린더에도 즉시 반영)" : "아니오 (로컬 화면만 복원)"}\n\n※ 되돌리기 직전의 현재 상태는 '되돌리기 직전 백업'으로 자동 보관되므로 언제든 다시 원상복구할 수 있습니다.`;
-    if (!window.confirm(confirmMsg)) return;
+    if (!window.confirm(roleText(String(confirmMsg)))) return;
 
     try {
       setIsRestoring(true);
       await onRestore(snapshot, syncToGoogle);
       loadVersions();
-      alert(`✅ 성공적으로 [${snapshot.formattedTime}] 상태로 복원되었습니다!`);
+      alert(roleText(String(`✅ 성공적으로 [${snapshot.formattedTime}] 상태로 복원되었습니다!`)));
       onClose();
     } catch (err: any) {
-      alert(`되돌리기 실패: ${err?.message || err}`);
+      alert(roleText(String(`되돌리기 실패: ${err?.message || err}`)));
     } finally {
       setIsRestoring(false);
     }
@@ -158,20 +160,20 @@ export function VersionHistoryModal({
     setManualBackupNote("");
     setIsManualBackupOpen(false);
     loadVersions();
-    alert("📸 현재 캘린더 상태가 새 버전 스냅샷으로 안전하게 백업되었습니다.");
+    alert(roleText(String("📸 현재 캘린더 상태가 새 버전 스냅샷으로 안전하게 백업되었습니다.")));
   };
 
   // 스냅샷 삭제
   const handleDeleteSnapshot = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm("이 버전 스냅샷 기록을 삭제하시겠습니까?")) return;
+    if (!window.confirm(roleText(String("이 버전 스냅샷 기록을 삭제하시겠습니까?")))) return;
     deleteVersionSnapshot(id);
     loadVersions();
   };
 
   // 전체 기록 삭제
   const handleClearAll = () => {
-    if (!window.confirm("모든 버전 이력 기록을 삭제하시겠습니까?\n(현재 캘린더 일정 자체는 삭제되지 않습니다.)")) return;
+    if (!window.confirm(roleText(String("모든 버전 이력 기록을 삭제하시겠습니까?\n(현재 캘린더 일정 자체는 삭제되지 않습니다.)")))) return;
     clearAllVersionSnapshots();
     loadVersions();
   };
@@ -289,7 +291,7 @@ export function VersionHistoryModal({
                         <span className="font-semibold text-indigo-700">
                           {searchedSnapshot.formattedTime}
                         </span>{" "}
-                        · {searchedSnapshot.label} ({searchedSnapshot.itemCount}개 일정)
+                        · {roleText((searchedSnapshot.label) || "")} ({searchedSnapshot.itemCount}개 일정)
                       </div>
                     </div>
                     <button
@@ -407,7 +409,7 @@ export function VersionHistoryModal({
                             <span
                               className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${badge.badgeClass}`}
                             >
-                              {badge.text}
+                              {roleText((badge.text) || "")}
                             </span>
                             <span className="text-sm font-bold text-gray-900">
                               {ver.formattedTime}
@@ -421,7 +423,7 @@ export function VersionHistoryModal({
 
                           {/* 설명 및 정보 */}
                           <div className="text-xs text-gray-700 font-medium">
-                            {ver.label}
+                            {roleText((ver.label) || "")}
                           </div>
                           <div className="text-[11px] text-gray-400 mt-0.5 flex items-center gap-3">
                             <span>등록된 일정: {ver.itemCount}개</span>
@@ -474,7 +476,7 @@ export function VersionHistoryModal({
                           <div className="font-semibold text-gray-700 mb-2 flex items-center justify-between">
                             <span>해당 버전의 일정 요약 ({ver.lectures.length}건)</span>
                             <span className="text-[11px] text-gray-400">
-                              강의: {ver.lectures.filter((l) => l.isLecture).length}건 / 기타: {ver.lectures.filter((l) => !l.isLecture).length}건
+                              {roleText("강의: ")}{ver.lectures.filter((l) => l.isLecture).length}건 / 기타: {ver.lectures.filter((l) => !l.isLecture).length}건
                             </span>
                           </div>
                           <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
@@ -484,7 +486,7 @@ export function VersionHistoryModal({
                                 className="flex items-center justify-between py-1 px-2 bg-white rounded border border-gray-100 text-gray-700"
                               >
                                 <div className="truncate flex-1 font-medium">
-                                  {item.summary || "제목 없음"}
+                                  {roleText((item.summary || "제목 없음") || "")}
                                 </div>
                                 <div className="text-[11px] text-gray-400 ml-2 whitespace-nowrap">
                                   {item.startDateTime ? item.startDateTime.replace("T", " ") : ""}

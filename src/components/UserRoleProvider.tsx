@@ -1,7 +1,8 @@
 "use client";
 import React, { createContext, useContext, useEffect, useState } from "react";
 
-export type UserRole = "lecturer" | "socialWorker";
+import { localizeRoleText, roleBranding, UserRole } from "@/lib/roleBranding";
+export type { UserRole } from "@/lib/roleBranding";
 const RoleContext = createContext({
   role: "lecturer" as UserRole,
   setRole: (_role: UserRole) => {},
@@ -13,19 +14,30 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
   const [role, updateRole] = useState<UserRole>("lecturer");
   useEffect(() => {
     if (localStorage.getItem("user_role") === "socialWorker") updateRole("socialWorker");
+    const syncRole = (event: StorageEvent) => {
+      if (event.key === "user_role") updateRole(event.newValue === "socialWorker" ? "socialWorker" : "lecturer");
+    };
+    window.addEventListener("storage", syncRole);
+    return () => window.removeEventListener("storage", syncRole);
   }, []);
   const setRole = (value: UserRole) => {
     localStorage.setItem("user_role", value);
     updateRole(value);
   };
   const isSocialWorker = role === "socialWorker";
-  const roleText = (text: string) => isSocialWorker
-    ? text.replaceAll("새 강의 등록", "새 일정 등록")
-      .replaceAll("강의 일정만 보기", "방문 일정만 보기")
-      .replaceAll("강의만 보기", "방문만 보기")
-      .replaceAll("강의료", "방문 비용").replaceAll("강사료", "방문 비용")
-      .replaceAll("강의", "수급자 방문")
-    : text;
+  const roleText = (text: string) => localizeRoleText(text, role);
+  useEffect(() => {
+    const branding = roleBranding(role);
+    document.title = branding.title;
+    for (const name of ["application-name", "apple-mobile-web-app-title", "description"]) {
+      document.querySelectorAll<HTMLMetaElement>('meta[name="' + name + '"]').forEach((meta) => {
+        meta.content = name === "description" ? branding.title : branding.name;
+      });
+    }
+    document.querySelectorAll<HTMLLinkElement>('link[rel="manifest"]').forEach((link) => {
+      if (link.getAttribute("href") !== branding.manifest) link.href = branding.manifest;
+    });
+  }, [role]);
   return <RoleContext.Provider value={{ role, setRole, isSocialWorker, roleText }}>{children}</RoleContext.Provider>;
 }
 export const useUserRole = () => useContext(RoleContext);

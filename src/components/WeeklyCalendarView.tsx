@@ -2184,7 +2184,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
             {/* 우클릭 강의 ON/OFF 및 드래그 이동 안내 플로팅 배너 */}
             {actionNotice && (
               <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-slate-900/90 text-white text-xs font-bold shadow-lg pointer-events-none whitespace-nowrap animate-fadeIn">
-                {actionNotice}
+                {roleText(actionNotice)}
               </div>
             )}
             <div
@@ -2318,7 +2318,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                           onToggleLecture(ev);
                           showActionNotice(
                             `'${(ev.summary || "일정").replace(/\n+/g, " ")}' → ${
-                              !ev.isLecture ? "📘 강의 ON" : "🗓️ 강의 OFF"
+                              !ev.isLecture ? roleText("📘 강의 ON") : roleText("🗓️ 강의 OFF")
                             }`
                           );
                         }
@@ -2330,7 +2330,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                         color: colors.text,
                         borderColor: colors.border,
                       }}
-                      title={`${ev.summary || "종일 일정"}\n기간: ${formatDateTimeRange(ev.startDateTime, ev.endDateTime)}\n(좌클릭: 상세 수정 / 우클릭: 강의 ON·OFF 전환)`}
+                      title={roleText(`${ev.summary || "종일 일정"}\n기간: ${formatDateTimeRange(ev.startDateTime, ev.endDateTime)}\n(좌클릭: 상세 수정 / 우클릭: 강의 ON·OFF 전환)`)}
                       className={`z-10 mx-0.5 my-0.5 px-1.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-medium cursor-pointer shadow-2xs hover:brightness-105 transition-all flex items-center justify-between min-w-0 select-none border ${
                         pos.isStartInWeek && pos.isEndInWeek
                           ? "rounded-[2px]"
@@ -2346,7 +2346,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                           <span className="text-[8px] opacity-75 shrink-0 select-none">◀</span>
                         )}
                         <span className="truncate leading-tight font-semibold">
-                          {ev.summary}
+                          {roleText((ev.summary) || "")}
                         </span>
                         {pos.spanDays >= 2 && (
                           <span className="text-[9px] opacity-85 shrink-0 font-normal hidden sm:inline select-none">
@@ -2615,7 +2615,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                       className="absolute z-40 rounded-[2px] sm:rounded-[3px] border-2 border-dashed border-indigo-600 bg-indigo-600/25 text-indigo-950 p-1 pointer-events-none shadow-md backdrop-blur-[1px]"
                     >
                       <div className="text-[9.5px] sm:text-xs font-extrabold truncate">
-                        {dragPreview.item.summary || "일정 이동"}
+                        {roleText((dragPreview.item.summary || "일정 이동") || "")}
                       </div>
                       <div className="text-[8.5px] sm:text-[10px] font-bold text-indigo-800">
                         {dragPreview.timeLabel}
@@ -2682,7 +2682,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                             onToggleLecture(item);
                             showActionNotice(
                               `'${(item.summary || "일정").replace(/\n+/g, " ")}' → ${
-                                !item.isLecture ? "📘 강의 ON 설정됨" : "🗓️ 강의 OFF 해제됨"
+                                !item.isLecture ? roleText("📘 강의 ON 설정됨") : roleText("🗓️ 강의 OFF 해제됨")
                               }`
                             );
                           }
@@ -2703,7 +2703,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                             ? "px-0.5 sm:px-1.5 py-0.5 border-dashed opacity-95 ring-1 ring-slate-400 flex flex-col justify-start gap-0.5 min-h-[46px] cursor-pointer"
                             : "px-[1.5px] py-0.5 sm:px-1.5 sm:py-1"
                         }`}
-                        title={`${item.summary} (${startTimeFormatted} ~ ${endTimeFullFormatted}) · 우클릭: 강의 ON/OFF · 드래그: 이동 · 상하단 가장자리 드래그: 시작/종료시간 조정`}
+                        title={roleText(`${item.summary} (${startTimeFormatted} ~ ${endTimeFullFormatted}) · 우클릭: 강의 ON/OFF · 드래그: 이동 · 상하단 가장자리 드래그: 시작/종료시간 조정`)}
                       >
                         {/* ↕ 상단 시작시간 조절 핸들 (PC 전용: 스마트폰에서는 상/하단 조절 선 숨김 및 비활성화) */}
                         {!isTravelBlock && onMoveLecture && (
@@ -2777,7 +2777,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                                   <div
                                     className="p-0.5 rounded sm:mt-0.5 shrink-0"
                                     style={{ backgroundColor: "rgba(0,0,0,0.2)" }}
-                                    title={isSocialWorker ? "수급자 방문 일정" : "강의 일정 (미수납)"}
+                                    title={roleText(isSocialWorker ? "복지 일정" : "강의 일정 (미수납)")}
                                   >
                                     <GraduationCap className="w-3.5 h-3.5 shrink-0" style={{ color: "#ffffff" }} />
                                   </div>
@@ -2793,7 +2793,7 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
                                     : "weekly-event-title-4char sm:text-xs sm:tracking-tight"
                                 }`}
                               >
-                                {item.summary || item.organization || "제목 없음"}
+                                {roleText((item.summary || item.organization || "제목 없음") || "")}
                               </span>
                             </div>
 

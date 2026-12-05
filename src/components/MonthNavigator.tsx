@@ -179,7 +179,7 @@ export const MonthNavigator: React.FC<MonthNavigatorProps> = ({
             disabled={!canUndo}
             title={
               canUndo
-                ? `방금 수정한 작업 한 칸 되돌리기${undoLabel ? ` (${undoLabel})` : ""}`
+                ? `방금 수정한 작업 한 칸 되돌리기${undoLabel ? ` (${roleText(undoLabel)})` : ""}`
                 : "되돌릴 최근 일정 수정 내역이 없습니다"
             }
             className={`flex items-center space-x-1 px-2.5 sm:px-3 h-8 sm:h-9 text-xs sm:text-sm font-bold rounded-xl transition-all border whitespace-nowrap ${

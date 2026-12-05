@@ -32,7 +32,7 @@ export const Header: React.FC<HeaderProps> = ({
   originAddress,
   trialStatus = null,
 }) => {
-  const { isSocialWorker } = useUserRole();
+  const { isSocialWorker, roleText } = useUserRole();
   const { data: session, status } = useSession();
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
@@ -123,7 +123,7 @@ export const Header: React.FC<HeaderProps> = ({
             <h1 className="flex items-center gap-1 sm:gap-2.5 whitespace-nowrap">
               <img
                 src={isSocialWorker ? "/welfare-logo.png" : "/logo.png?v=2"}
-                alt={isSocialWorker ? "복지캘린더" : "강의 캘린더"}
+                alt={roleText(isSocialWorker ? "복지캘린더" : "강의 캘린더")}
                 width={isSocialWorker ? 479 : 466}
                 height={isSocialWorker ? 146 : 97}
                 className="h-5 min-[360px]:h-6 sm:h-9 w-auto object-contain select-none shrink-0"

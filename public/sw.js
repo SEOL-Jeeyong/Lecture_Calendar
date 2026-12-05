@@ -54,6 +54,7 @@ self.addEventListener("fetch", (event) => {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>강의 캘린더 - 오프라인</title>
+<script>try { if (localStorage.getItem("user_role") === "socialWorker") document.title = "복지캘린더 - 오프라인"; } catch {}</script>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f8fafc; color: #1e293b; text-align: center; padding: 24px; }
     .card { max-width: 340px; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 24px; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08); }

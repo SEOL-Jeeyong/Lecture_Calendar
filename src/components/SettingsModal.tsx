@@ -3,6 +3,9 @@
 import { useUserRole, UserRole } from "./UserRoleProvider";
 import React, { useState, useEffect, useRef } from "react";
 import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock, QrCode, Smartphone, Laptop } from "lucide-react";
+import { QrScanModal } from "./QrScanModal";
+import type { QrImportConfig } from "@/lib/qrSync";
+import { pushModalHistoryStep } from "@/lib/useModalEscape";
 import { QrSyncModal } from "@/components/QrSyncModal";
 import {
   normalizeGeminiApiKey,
@@ -32,6 +35,7 @@ export interface TrialStatusInfo {
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onImportConfig: (data: QrImportConfig) => void;
   originAddress: string;
   tmapApiKey?: string;
   geminiApiKey?: string;
@@ -56,9 +60,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   alertMode = null,
   trialStatus = null,
   onSaveOriginAddress,
+  onImportConfig,
 }) => {
   // 🏠 기본 출발지 & 📍 오늘 하루 임시 출발지 분리 관리
-  const { role, setRole } = useUserRole();
+  const { role, setRole, roleText } = useUserRole();
   const settingsEditedRef = useRef(false);
   useEffect(() => { if (isOpen) settingsEditedRef.current = false; }, [isOpen]);
   const [draftRole, setDraftRole] = useState<UserRole>(role);
@@ -92,6 +97,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [geminiKey, setGeminiKey] = useState(geminiApiKey);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [explicitDeleteGemini, setExplicitDeleteGemini] = useState(false);
+  const [isQrScanOpen, setIsQrScanOpen] = useState(false);
   const [isQrSyncOpen, setIsQrSyncOpen] = useState(false);
   const [btnNotice, setBtnNotice] = useState<{
     text: string;
@@ -478,7 +484,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         className="relative w-full max-w-lg sm:max-w-xl max-h-[86dvh] sm:max-h-[88vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
       >
         {/* 헤더 (상단 고정: 제목 좌측, QR코드 전송 버튼 우측 배치) */}
-        <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center space-x-2 shrink-0">
             <Navigation className="w-5 h-5 text-blue-600 shrink-0" />
             <h2 className="text-sm sm:text-base font-bold text-slate-900 whitespace-nowrap">
@@ -496,7 +502,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
             <button
               type="button"
               onClick={() => setIsQrSyncOpen(true)}
@@ -508,9 +514,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ) : (
                 <QrCode className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span className="whitespace-nowrap">
-                {isMobileDevice ? "PC/다른 기기로 전송(QR코드)" : "스마트폰으로 기본정보 전송(QR코드)"}
-              </span>
+              <span className="whitespace-nowrap">QR 코드 전송</span>
+            </button>
+
+            <button type="button" onClick={() => { pushModalHistoryStep(); setIsQrScanOpen(true); }}
+              className="h-8 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-white px-2.5 text-xs font-bold text-blue-700 hover:bg-blue-50 whitespace-nowrap"
+              title="카메라 또는 이미지로 기본정보 QR 코드 인식">
+              <QrCode className="h-3.5 w-3.5" /><span>QR 코드 인식</span>
             </button>
 
             <button
@@ -542,8 +552,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     환영합니다! &apos;사용자 기본정보&apos;를 입력해 주세요.
                   </p>
                   <p className="text-[11px] sm:text-xs text-blue-100 leading-relaxed">
-                    • <strong className="text-white">출발지 주소</strong>를 입력하시면 강의 장소까지의 실시간 출발시간을 자동 계산합니다.
-                  </p>
+                    • <strong className="text-white">출발지 주소</strong>{roleText("를 입력하시면 강의 장소까지의 실시간 출발시간을 자동 계산합니다. ")}</p>
                   <p className="text-[11px] sm:text-xs text-blue-100 leading-relaxed">
                     • <strong className="text-amber-200">티맵 API &amp; 제미나이 API</strong>는 <strong className="text-white underline underline-offset-2">처음 3일 동안 기본 제공 키가 자동 적용</strong>됩니다! 지금 입력하지 않으셔도 바로 이용 가능하며, 3일 후 만료 시 알림이 표시됩니다.
                   </p>
@@ -575,7 +584,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {([{ value: "lecturer", label: "강사" }, { value: "socialWorker", label: "복지사" }] as const).map((option) => (
                 <label key={option.value} className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white p-3 cursor-pointer">
                   <input type="radio" name="userRole" value={option.value} checked={draftRole === option.value} onChange={() => setDraftRole(option.value)} />
-                  <span className="font-semibold">{option.label}</span>
+                  <span className="font-semibold">{roleText((option.label) || "")}</span>
                 </label>
               ))}
             </div>
@@ -614,7 +623,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {btnNotice.type === "success" && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
                     {btnNotice.type === "error" && <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
                     <span className={`truncate ${btnNotice.type === "error" ? "text-rose-600 font-bold" : "text-emerald-700 font-bold"}`}>
-                      {btnNotice.text}
+                      {roleText((btnNotice.text) || "")}
                     </span>
                   </>
                 ) : (
@@ -855,8 +864,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   isTodayOnly ? "text-rose-600" : "text-slate-400"
                 }`}
               >
-                ⏱️ 내일 강의까지만 적용되며, 이후 기본 출발지로 자동 복구됩니다.
-              </p>
+                {roleText("⏱️ 내일 강의까지만 적용되며, 이후 기본 출발지로 자동 복구됩니다. ")}</p>
 
               {isTodayOnly && locationError && (
                 <p className="text-xs font-semibold text-rose-500 leading-snug pt-0.5">
@@ -964,8 +972,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             ) : null}
             
             <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
-              위 API 키로 실시간 교통상황을 반영하여 강의 장소까지의 권장 출발시간(🚗)을 계산합니다.
-              <span className="text-slate-400"> (미등록 시, 초기 3일 자동 적용 후 출발시간 자동 계산이 제한됩니다.)</span>
+              {roleText("위 API 키로 실시간 교통상황을 반영하여 강의 장소까지의 권장 출발시간(🚗)을 계산합니다. ")}<span className="text-slate-400"> (미등록 시, 초기 3일 자동 적용 후 출발시간 자동 계산이 제한됩니다.)</span>
             </p>
           </div>
 
@@ -1081,8 +1088,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             ) : null}
             
             <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
-              위 API 키로 강의일정(text,이미지 등)을 분석하여 캘린더에 항목별로 자동 등록합니다.
-              <span className="text-slate-400"> (미등록 시, 초기 3일 자동 적용 후 로컬 OCR 엔진으로 대체 작동합니다.)</span>
+              {roleText("위 API 키로 강의일정(text,이미지 등)을 분석하여 캘린더에 항목별로 자동 등록합니다. ")}<span className="text-slate-400"> (미등록 시, 초기 3일 자동 적용 후 로컬 OCR 엔진으로 대체 작동합니다.)</span>
             </p>
           </div>
           </div>
@@ -1105,6 +1111,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </form>
       </div>
+
+      <QrScanModal isOpen={isQrScanOpen} onClose={() => setIsQrScanOpen(false)} onRecognized={(data) => {
+        setIsQrScanOpen(false);
+        onImportConfig(data);
+      }} />
 
       {/* 📱 스마트폰/기기 간 QR 코드 동기화 모달 */}
       <QrSyncModal

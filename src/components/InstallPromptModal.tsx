@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -60,6 +61,7 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
   autoOpenedFromExternal = false,
   externalRedirectTriggered = false,
 }) => {
+  const { roleText } = useUserRole();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [env, setEnv] = useState<InstallEnvironment>(DEFAULT_ENV);
   const [isInstalled, setIsInstalled] = useState(false);
@@ -201,7 +203,7 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
           <div className="flex items-center space-x-3">
             <img
               src="/icons/icon-192.png?v=5"
-              alt="강의 캘린더"
+              alt={roleText("강의 캘린더")}
               width={44}
               height={44}
               className="w-11 h-11 rounded-xl border border-slate-200/80 shadow-xs object-contain select-none shrink-0"
@@ -235,7 +237,7 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
                 <p className="text-xs text-emerald-700 mt-1 leading-relaxed">
                   {env.isStandalone
                     ? "현재 독립된 앱 창으로 편리하게 사용하고 계십니다."
-                    : "잠시 후 스마트폰(또는 PC) 바탕화면에 '강의 캘린더' 앱 아이콘이 생성됩니다."}
+                    : roleText("잠시 후 스마트폰(또는 PC) 바탕화면에 '강의 캘린더' 앱 아이콘이 생성됩니다.")}
                 </p>
               </div>
             </div>

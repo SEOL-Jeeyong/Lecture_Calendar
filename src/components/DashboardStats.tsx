@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React from "react";
 import { formatCurrency } from "@/lib/utils";
@@ -11,6 +12,7 @@ interface DashboardStatsProps {
 }
 
 export const DashboardStats: React.FC<DashboardStatsProps> = ({ stats, currentYearMonth }) => {
+  const { roleText } = useUserRole();
   const collectionRate =
     stats.totalFee > 0 ? Math.round((stats.paidFee / stats.totalFee) * 100) : 0;
   const completionRate =
@@ -38,7 +40,7 @@ export const DashboardStats: React.FC<DashboardStatsProps> = ({ stats, currentYe
         {/* 1. 총 예정 강사료 */}
         <div className="bg-gradient-to-br from-blue-50/70 to-indigo-50/50 border border-blue-100 rounded-xl p-4 flex flex-col justify-between">
           <div className="flex items-center justify-between text-blue-700">
-            <span className="text-xs font-bold">1. 총 예정 강의료</span>
+            <span className="text-xs font-bold">{roleText("1. 총 예정 강의료")}</span>
             <div className="p-1.5 bg-blue-100 rounded-lg">
               <Wallet className="w-4 h-4 text-blue-600" />
             </div>
@@ -48,8 +50,7 @@ export const DashboardStats: React.FC<DashboardStatsProps> = ({ stats, currentYe
               {formatCurrency(stats.totalFee)}
             </span>
             <p className="text-[11px] text-blue-600 font-medium mt-0.5">
-              총 {stats.totalCount}회 강의 합계
-            </p>
+              총 {stats.totalCount}{roleText("회 강의 합계 ")}</p>
           </div>
         </div>
 
@@ -96,7 +97,7 @@ export const DashboardStats: React.FC<DashboardStatsProps> = ({ stats, currentYe
         <div>
           <div className="flex justify-between items-center text-xs text-slate-500 mb-1.5">
             <span>
-              강의 완료율: <b className="text-slate-800">{stats.completedCount}/{stats.totalCount}건</b>
+              {roleText("강의 완료율: ")}<b className="text-slate-800">{stats.completedCount}/{stats.totalCount}건</b>
             </span>
             <span className="font-bold text-blue-600">{completionRate}%</span>
           </div>

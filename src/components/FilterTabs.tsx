@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React from "react";
 import { BarChart3, ChevronLeft, ChevronRight, Calendar } from "lucide-react";
@@ -44,6 +45,7 @@ export const FilterTabs: React.FC<FilterTabsProps> = ({
   totalCount = 0,
   onOpenStats,
 }) => {
+  const { roleText } = useUserRole();
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth() + 1;
   const yearMonthText = `${year}년 ${month}월`;
@@ -52,7 +54,7 @@ export const FilterTabs: React.FC<FilterTabsProps> = ({
     <button
       type="button"
       onClick={() => onOpenStats?.()}
-      title={`클릭하여 ${yearMonthText} 정산 및 강의 현황 상세 팝업 보기`}
+      title={roleText(`클릭하여 ${yearMonthText} 정산 및 강의 현황 상세 팝업 보기`)}
       className="inline-flex items-center justify-center h-9 space-x-1.5 px-3 bg-emerald-50/85 hover:bg-emerald-100/80 text-emerald-800 hover:text-emerald-900 rounded-xl shadow-2xs border border-emerald-200/90 hover:border-emerald-300 transition-all text-xs font-bold group cursor-pointer active:scale-95 whitespace-nowrap select-none shrink-0"
     >
       <BarChart3 className="w-3.5 h-3.5 text-emerald-600 group-hover:scale-110 transition-transform shrink-0" />

@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React from "react";
 import { LectureItem } from "@/types/lecture";
@@ -34,6 +35,7 @@ export const LectureCard: React.FC<LectureCardProps> = ({
   onToggleCompleted,
   onTogglePaid,
 }) => {
+  const { roleText } = useUserRole();
   const colors = resolveEventColors(item);
 
   // 아청센터의 경우 주소가 기록되어 있다면 주소지 우선으로 티맵 검색
@@ -73,8 +75,7 @@ export const LectureCard: React.FC<LectureCardProps> = ({
             ) : item.isLecture ? (
               <>
                 <GraduationCap className="w-3 h-3" />
-                강의 일정 (파란색)
-              </>
+                {roleText("강의 일정 (파란색) ")}</>
             ) : (
               <>
                 <Calendar className="w-3 h-3" />
@@ -115,7 +116,7 @@ export const LectureCard: React.FC<LectureCardProps> = ({
           </div>
 
           <h3 className="text-base font-extrabold text-slate-900 tracking-tight whitespace-pre-line">
-            {item.summary || (item.organization ? `${item.organization} 출강` : "일정")}
+            {roleText((item.summary || (item.organization ? `${item.organization} 출강` : "일정")) || "")}
           </h3>
           {item.isLecture && (item.targetAgeOrGrade || item.targetHeadcount) && (
             <div className="flex flex-wrap items-center gap-1.5 mt-1">
@@ -175,7 +176,7 @@ export const LectureCard: React.FC<LectureCardProps> = ({
               ) : (
                 <Circle className="w-3.5 h-3.5" />
               )}
-              <span>{item.isCompleted ? "강의 완료" : "진행 예정"}</span>
+              <span>{item.isCompleted ? roleText("강의 완료") : "진행 예정"}</span>
             </button>
 
             <button

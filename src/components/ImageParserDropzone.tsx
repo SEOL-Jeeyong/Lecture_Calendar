@@ -1,4 +1,5 @@
 "use client";
+import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import { UploadCloud, Sparkles, Loader2 } from "lucide-react";
@@ -65,6 +66,7 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
   disabled = false,
   geminiApiKey,
 }, ref) => {
+  const { roleText } = useUserRole();
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -167,12 +169,12 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
       }
 
       alert(
-        data.message ||
-          "이미지에서 일정을 추출하지 못했습니다. 상단 설정에서 Gemini API 키를 등록하시면 더 정확하게 인식됩니다."
+        roleText(String(data.message ||
+          "이미지에서 일정을 추출하지 못했습니다. 상단 설정에서 Gemini API 키를 등록하시면 더 정확하게 인식됩니다."))
       );
     } catch (err) {
       console.error(err);
-      alert("이미지 분석 중 오류가 발생했습니다.");
+      alert(roleText(String("이미지 분석 중 오류가 발생했습니다.")));
     } finally {
       setIsLoading(false);
       setTimeout(() => setStatusMessage(null), 3000);
@@ -266,7 +268,7 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
         {isLoading && (
           <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[75] px-4 py-2.5 rounded-full bg-blue-600 text-white text-xs sm:text-sm font-bold shadow-xl flex items-center gap-2 whitespace-nowrap animate-in fade-in slide-in-from-bottom-2 duration-150">
             <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-            <span>{statusMessage || "AI가 파일을 분석하여 강의 일정을 추출 중입니다..."}</span>
+            <span>{roleText(statusMessage || "AI가 파일을 분석하여 강의 일정을 추출 중입니다...")}</span>
           </div>
         )}
       </>
@@ -313,7 +315,7 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
           <span className="text-xs font-bold text-slate-700 whitespace-nowrap">
             {isLoading ? (
               <span className="text-blue-600 animate-pulse">
-                {statusMessage || "AI 분석 중..."}
+                {roleText(statusMessage || "AI 분석 중...")}
               </span>
             ) : (
               "배정표 파싱"
@@ -406,7 +408,7 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
 
       {statusMessage && (
         <div className="mt-2 text-xs font-semibold text-blue-600 animate-pulse">
-          {statusMessage}
+          {roleText(statusMessage || "")}
         </div>
       )}
     </div>
