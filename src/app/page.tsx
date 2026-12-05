@@ -4277,7 +4277,7 @@ export default function HomePage() {
                 className="w-full flex items-center justify-center h-9 space-x-1 px-2.5 rounded-xl text-xs font-bold text-white bg-blue-500/85 hover:bg-blue-500 border border-blue-400/30 active:scale-95 transition-all shadow-2xs whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>{roleText("새 강의 등록")}</span>
+                <span>새 일정 등록</span>
                 <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
               </button>
 
@@ -4413,7 +4413,7 @@ export default function HomePage() {
                 className="flex items-center h-9 space-x-1.5 px-3.5 rounded-xl text-xs font-bold text-white bg-blue-500/85 hover:bg-blue-500 border border-blue-400/30 shadow-2xs active:scale-95 transition-all shrink-0 whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>{roleText("새 강의 등록")}</span>
+                <span>새 일정 등록</span>
                 <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${isAddMenuOpen ? "rotate-180" : ""}`} />
               </button>
 

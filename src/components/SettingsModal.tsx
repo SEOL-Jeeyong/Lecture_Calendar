@@ -96,6 +96,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [editingTmapKey, setEditingTmapKey] = useState(false);
   const [editingGeminiKey, setEditingGeminiKey] = useState(false);
   const [explicitDeleteGemini, setExplicitDeleteGemini] = useState(false);
+  const [isTransferChoiceOpen, setIsTransferChoiceOpen] = useState(false);
+  const [isTransferring, setIsTransferring] = useState(false);
   const [btnNotice, setBtnNotice] = useState<{
     text: string;
     type: "info" | "success" | "error";
@@ -129,6 +131,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     setTmapKey(tmapApiKey);
     setShowTmapKey(false);
+    setIsTransferChoiceOpen(false);
     setEditingTmapKey(false);
     setEditingGeminiKey(false);
     setGeminiKey(geminiApiKey);
@@ -440,6 +443,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const handleNumericTransfer = async (action: "create" | "redeem") => {
+    if (isTransferring) return;
+    const code = action === "redeem" ? window.prompt("6자리 숫자 코드를 입력하세요") : null;
+    if (action === "redeem" && !code?.trim()) return;
+    setIsTransferChoiceOpen(false);
+    setIsTransferring(true);
+    try {
+      const response = await fetch("/api/settings/transfer-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(action === "redeem"
+          ? { action, code: code!.trim() }
+          : { action, config: { originAddress: baseAddress, tmapApiKey: tmapKey, geminiApiKey: geminiKey } }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        window.alert(data.error || (action === "redeem" ? "코드를 확인해 주세요." : "코드 생성에 실패했습니다."));
+        return;
+      }
+      if (action === "redeem") {
+        onImportConfig(data.config);
+        window.alert("기본정보를 가져왔습니다.");
+      } else {
+        window.alert(`다른 기기에서 입력할 숫자 코드: ${data.code}\n5분 동안 한 번만 사용할 수 있습니다.`);
+      }
+    } catch {
+      window.alert("연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    } finally {
+      setIsTransferring(false);
+    }
+  };
+
   useModalEscape(isOpen, onClose, 30);
   const { backdropProps, contentProps } = useBackdropClose(onClose);
 
@@ -505,20 +540,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
-            <button type="button" onClick={async () => {
-              const action = window.prompt("숫자 코드: 보내기 또는 받기", "보내기");
-              if (!action) return;
-              if (action.includes("받")) {
-                const code = window.prompt("6자리 숫자 코드를 입력하세요") || "";
-                const r = await fetch("/api/settings/transfer-code", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"redeem",code}) });
-                const d = await r.json(); if (!r.ok) return window.alert(d.error || "코드를 확인해 주세요.");
-                onImportConfig(d.config); window.alert("기본정보를 가져왔습니다.");
-              } else {
-                const r = await fetch("/api/settings/transfer-code", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"create",config:{originAddress:baseAddress,tmapApiKey:tmapKey,geminiApiKey:geminiKey}}) });
-                const d = await r.json(); if (!r.ok) return window.alert(d.error || "코드 생성에 실패했습니다.");
-                window.alert(`스마트폰에서 입력할 숫자 코드: ${d.code}\n5분 동안 한 번만 사용할 수 있습니다.`);
-              }
-            }} className="h-8 inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50 whitespace-nowrap">
+            <button type="button" onClick={() => setIsTransferChoiceOpen((open) => !open)}
+              disabled={isTransferring}
+              aria-expanded={isTransferChoiceOpen}
+              aria-controls="numeric-transfer-choice" className="h-8 inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50 whitespace-nowrap">
               <Key className="h-3.5 w-3.5" /><span>숫자코드로 기본설정 연동하기</span>
             </button>
 
@@ -531,6 +556,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
           </div>
         </div>
+
+        {isTransferChoiceOpen && (
+          <div id="numeric-transfer-choice" role="group" aria-label="기본설정 연동 방식 선택"
+            className="px-4 sm:px-6 py-3 border-b border-slate-200 bg-indigo-50/50 shrink-0">
+            <p className="text-xs text-slate-600 mb-2">기본설정을 다른 기기로 보내거나 숫자코드로 가져오세요.</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => handleNumericTransfer("create")} disabled={isTransferring}
+                className="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                보내기
+              </button>
+              <button type="button" onClick={() => handleNumericTransfer("redeem")} disabled={isTransferring}
+                className="flex-1 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50">
+                받기
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* 폼 (내부 본문 스크롤 + 하단 버튼 고정) */}
         <form onSubmit={handleSave} onChangeCapture={(e) => {

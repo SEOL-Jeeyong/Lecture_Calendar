@@ -154,13 +154,6 @@ export const Header: React.FC<HeaderProps> = ({
                   사용자 기본정보
                 </span>
                 {status === "authenticated" &&
-                  trialStatus?.isTrialActive &&
-                  (!trialStatus.hasCustomTmapKey || !trialStatus.hasCustomGeminiKey) && (
-                    <span className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold leading-none">
-                      기간 제한 없음
-                    </span>
-                  )}
-                {status === "authenticated" &&
                   trialStatus?.isTrialExpired &&
                   (!trialStatus.hasCustomTmapKey || !trialStatus.hasCustomGeminiKey) && (
                     <span className="inline-flex items-center px-1 min-[360px]:px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] min-[360px]:text-[10px] font-bold leading-none animate-pulse">
