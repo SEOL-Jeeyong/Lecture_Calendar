@@ -2,7 +2,7 @@
 
 import { useUserRole, UserRole } from "./UserRoleProvider";
 import React, { useState, useEffect, useRef } from "react";
-import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock } from "lucide-react";
+import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock, Copy, Check, Smartphone } from "lucide-react";
 import type { QrImportConfig } from "@/lib/qrSync";
 import {
   normalizeGeminiApiKey,
@@ -98,6 +98,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [explicitDeleteGemini, setExplicitDeleteGemini] = useState(false);
   const [isTransferChoiceOpen, setIsTransferChoiceOpen] = useState(false);
   const [isTransferring, setIsTransferring] = useState(false);
+  const [transferDialog, setTransferDialog] = useState<
+    | null
+    | { type: "redeem" }
+    | { type: "created"; code: string }
+    | { type: "success"; title: string; message: string }
+    | { type: "error"; title: string; message: string }
+  >(null);
+  const [transferCodeInput, setTransferCodeInput] = useState("");
+  const [transferError, setTransferError] = useState("");
+  const [isCodeCopied, setIsCodeCopied] = useState(false);
+  const transferCodeInputRef = useRef<HTMLInputElement>(null);
   const [btnNotice, setBtnNotice] = useState<{
     text: string;
     type: "info" | "success" | "error";
@@ -132,6 +143,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTmapKey(tmapApiKey);
     setShowTmapKey(false);
     setIsTransferChoiceOpen(false);
+    setTransferDialog(null);
+    setTransferCodeInput("");
+    setTransferError("");
+    setIsCodeCopied(false);
     setEditingTmapKey(false);
     setEditingGeminiKey(false);
     setGeminiKey(geminiApiKey);
@@ -443,39 +458,94 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleNumericTransfer = async (action: "create" | "redeem") => {
+  useEffect(() => {
+    if (transferDialog?.type === "redeem") {
+      const timer = setTimeout(() => transferCodeInputRef.current?.focus(), 60);
+      return () => clearTimeout(timer);
+    }
+  }, [transferDialog]);
+
+  const handleNumericTransfer = async (action: "create" | "redeem", submittedCode?: string) => {
     if (isTransferring) return;
-    const code = action === "redeem" ? window.prompt("6자리 숫자 코드를 입력하세요") : null;
-    if (action === "redeem" && !code?.trim()) return;
+
+    if (action === "redeem" && submittedCode === undefined) {
+      setIsTransferChoiceOpen(false);
+      setTransferCodeInput("");
+      setTransferError("");
+      setTransferDialog({ type: "redeem" });
+      return;
+    }
+
+    const cleanedCode = (submittedCode || "").replace(/\D/g, "").trim();
+    if (action === "redeem" && cleanedCode.length !== 6) {
+      setTransferError("6자리 숫자 코드를 정확히 입력해 주세요.");
+      return;
+    }
+
     setIsTransferChoiceOpen(false);
+    setTransferError("");
     setIsTransferring(true);
     try {
       const response = await fetch("/api/settings/transfer-code", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(action === "redeem"
-          ? { action, code: code!.trim() }
-          : { action, config: { originAddress: baseAddress, tmapApiKey: tmapKey, geminiApiKey: geminiKey } }),
+        body: JSON.stringify(
+          action === "redeem"
+            ? { action, code: cleanedCode }
+            : { action, config: { originAddress: baseAddress, tmapApiKey: tmapKey, geminiApiKey: geminiKey } }
+        ),
       });
       const data = await response.json();
       if (!response.ok) {
-        window.alert(data.error || (action === "redeem" ? "코드를 확인해 주세요." : "코드 생성에 실패했습니다."));
+        const errMsg = data.error || (action === "redeem" ? "코드를 확인해 주세요." : "코드 생성에 실패했습니다.");
+        if (action === "redeem") {
+          setTransferError(errMsg);
+        } else {
+          setTransferDialog({ type: "error", title: "코드 발급 실패", message: errMsg });
+        }
         return;
       }
       if (action === "redeem") {
         onImportConfig(data.config);
-        window.alert("기본정보를 가져왔습니다.");
+        setTransferCodeInput("");
+        setTransferDialog({
+          type: "success",
+          title: "기본정보 가져오기 완료",
+          message: "다른 기기의 출발지 주소와 API 키 정보를 성공적으로 불러왔습니다.",
+        });
       } else {
-        window.alert(`다른 기기에서 입력할 숫자 코드: ${data.code}\n5분 동안 한 번만 사용할 수 있습니다.`);
+        setIsCodeCopied(false);
+        setTransferDialog({ type: "created", code: String(data.code || "") });
       }
     } catch {
-      window.alert("연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      if (action === "redeem") {
+        setTransferError("서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      } else {
+        setTransferDialog({
+          type: "error",
+          title: "연결 오류",
+          message: "연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+        });
+      }
     } finally {
       setIsTransferring(false);
     }
   };
 
-  useModalEscape(isOpen, onClose, 30);
+  const handleCopyTransferCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setIsCodeCopied(true);
+      setTimeout(() => setIsCodeCopied(false), 2000);
+    } catch {
+      // 클립보드 권한이 없는 경우 무시
+    }
+  };
+
+  useModalEscape(Boolean(transferDialog), () => {
+    if (!isTransferring) setTransferDialog(null);
+  }, 50);
+  useModalEscape(isOpen && !transferDialog, onClose, 30);
   const { backdropProps, contentProps } = useBackdropClose(onClose);
 
   if (!isOpen) return null;
@@ -1157,7 +1227,200 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </form>
       </div>
 
+      {/* 기기 간 숫자 코드 발급 / 입력 / 안내 커스텀 중앙 팝업 */}
+      {transferDialog && (
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget && !isTransferring) {
+              setTransferDialog(null);
+            }
+          }}
+          className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs animate-in fade-in duration-150 cursor-default"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden animate-in zoom-in-95 duration-150"
+          >
+            {/* 팝업 헤더 */}
+            <div className="flex items-center justify-between px-4 py-3.5 bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 text-white">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="p-1.5 rounded-lg bg-white/15 border border-white/20 shrink-0">
+                  <Smartphone className="w-4 h-4 text-amber-300" />
+                </div>
+                <h3 className="text-sm font-black tracking-tight truncate">
+                  {transferDialog.type === "created"
+                    ? "다른 기기 연결 코드"
+                    : transferDialog.type === "redeem"
+                    ? "숫자 코드 입력"
+                    : transferDialog.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={isTransferring}
+                onClick={() => setTransferDialog(null)}
+                className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-40"
+                title="닫기 (Esc)"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
+            {/* 팝업 본문 */}
+            {transferDialog.type === "created" && (
+              <>
+                <div className="p-5 space-y-4 text-center">
+                  <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                    다른 기기에서 아래 <strong className="text-slate-800">6자리 숫자 코드</strong>를 입력하세요.
+                  </p>
+
+                  <div className="rounded-2xl bg-indigo-50/80 border-2 border-indigo-200/90 px-4 py-4 flex flex-col items-center gap-2.5">
+                    <div className="text-3xl sm:text-4xl font-black tracking-[0.28em] text-indigo-700 font-mono select-all pl-[0.28em]">
+                      {transferDialog.code}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyTransferCode(transferDialog.code)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border transition-all active:scale-95 ${
+                        isCodeCopied
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                          : "bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-100/70"
+                      }`}
+                    >
+                      {isCodeCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>코드가 복사되었습니다</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>코드 복사</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="inline-flex items-center justify-center gap-1.5 text-xs text-slate-500 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 w-full">
+                    <Clock className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span>5분 동안 한 번만 사용할 수 있습니다.</span>
+                  </div>
+                </div>
+
+                <div className="px-5 py-3 bg-slate-50 border-t border-slate-200/80 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setTransferDialog(null)}
+                    className="w-full sm:w-auto px-5 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 shadow-sm active:scale-95 transition-all"
+                  >
+                    확인
+                  </button>
+                </div>
+              </>
+            )}
+
+            {transferDialog.type === "redeem" && (
+              <>
+                <div className="p-5 space-y-3.5">
+                  <p className="text-xs sm:text-sm text-slate-600 text-center font-medium">
+                    다른 기기에서 발급받은 <strong className="text-slate-800">6자리 숫자 코드</strong>를 입력하세요.
+                  </p>
+
+                  <input
+                    ref={transferCodeInputRef}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={transferCodeInput}
+                    disabled={isTransferring}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
+                      setTransferCodeInput(digits);
+                      if (transferError) setTransferError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleNumericTransfer("redeem", transferCodeInput);
+                      }
+                    }}
+                    placeholder="000000"
+                    className="w-full py-3.5 px-4 text-center text-2xl sm:text-3xl font-black tracking-[0.3em] font-mono text-slate-800 placeholder-slate-300 bg-slate-50 border-2 border-slate-200 rounded-2xl focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-100 focus:outline-none transition-all disabled:opacity-60"
+                  />
+
+                  {transferError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                      <span>{transferError}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="px-5 py-3 bg-slate-50 border-t border-slate-200/80 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={isTransferring}
+                    onClick={() => setTransferDialog(null)}
+                    className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-200/70 transition-colors disabled:opacity-40"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isTransferring || transferCodeInput.length !== 6}
+                    onClick={() => handleNumericTransfer("redeem", transferCodeInput)}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 shadow-sm active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isTransferring ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>확인 중...</span>
+                      </>
+                    ) : (
+                      <span>가져오기</span>
+                    )}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {(transferDialog.type === "success" || transferDialog.type === "error") && (
+              <>
+                <div className="p-5 flex flex-col items-center text-center gap-3">
+                  <div
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
+                      transferDialog.type === "success"
+                        ? "bg-emerald-50 text-emerald-600 border border-emerald-200"
+                        : "bg-rose-50 text-rose-600 border border-rose-200"
+                    }`}
+                  >
+                    {transferDialog.type === "success" ? (
+                      <CheckCircle2 className="w-6 h-6" />
+                    ) : (
+                      <AlertCircle className="w-6 h-6" />
+                    )}
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-700 font-semibold leading-relaxed">
+                    {transferDialog.message}
+                  </p>
+                </div>
+
+                <div className="px-5 py-3 bg-slate-50 border-t border-slate-200/80 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setTransferDialog(null)}
+                    className="w-full sm:w-auto px-5 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 shadow-sm active:scale-95 transition-all"
+                  >
+                    확인
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
