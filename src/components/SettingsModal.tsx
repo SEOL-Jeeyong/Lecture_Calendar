@@ -2,11 +2,8 @@
 
 import { useUserRole, UserRole } from "./UserRoleProvider";
 import React, { useState, useEffect, useRef } from "react";
-import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock, QrCode, Smartphone, Laptop } from "lucide-react";
-import { QrScanModal } from "./QrScanModal";
+import { X, Navigation, MapPin, Save, Key, Sparkles, Eye, EyeOff, FolderDown, CheckCircle2, AlertCircle, Info, LocateFixed, Loader2, Gift, Clock } from "lucide-react";
 import type { QrImportConfig } from "@/lib/qrSync";
-import { pushModalHistoryStep } from "@/lib/useModalEscape";
-import { QrSyncModal } from "@/components/QrSyncModal";
 import {
   normalizeGeminiApiKey,
   isValidGeminiApiKey,
@@ -22,7 +19,7 @@ export type SettingsAlertMode = "onboarding" | "expired" | null;
 
 export interface TrialStatusInfo {
   firstLoginAt: string;
-  expiresAt: string;
+  expiresAt: string | null;
   isTrialActive: boolean;
   isTrialExpired: boolean;
   remainingDays: number;
@@ -96,9 +93,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showTmapKey, setShowTmapKey] = useState(false);
   const [geminiKey, setGeminiKey] = useState(geminiApiKey);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [editingTmapKey, setEditingTmapKey] = useState(false);
+  const [editingGeminiKey, setEditingGeminiKey] = useState(false);
   const [explicitDeleteGemini, setExplicitDeleteGemini] = useState(false);
-  const [isQrScanOpen, setIsQrScanOpen] = useState(false);
-  const [isQrSyncOpen, setIsQrSyncOpen] = useState(false);
   const [btnNotice, setBtnNotice] = useState<{
     text: string;
     type: "info" | "success" | "error";
@@ -132,6 +129,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     setTmapKey(tmapApiKey);
     setShowTmapKey(false);
+    setEditingTmapKey(false);
+    setEditingGeminiKey(false);
     setGeminiKey(geminiApiKey);
     setShowGeminiKey(false);
     setExplicitDeleteGemini(false);
@@ -447,6 +446,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   if (!isOpen) return null;
 
   const effectiveTrial = localTrialStatus || trialStatus;
+  // 표시용 마스크는 저장하거나 API 요청에 전달하지 않습니다.
+  const usingSharedTmap = !tmapKey.trim() && Boolean(effectiveTrial?.isTrialActive) && !editingTmapKey;
+  const usingSharedGemini = !geminiKey.trim() && Boolean(effectiveTrial?.isTrialActive) && !editingGeminiKey;
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -483,7 +485,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {...contentProps}
         className="relative w-full max-w-lg sm:max-w-xl max-h-[86dvh] sm:max-h-[88vh] flex flex-col bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
       >
-        {/* 헤더 (상단 고정: 제목 좌측, QR코드 전송 버튼 우측 배치) */}
+        {/* 헤더 (상단 고정: 제목 좌측, 숫자코드 연동 버튼 우측 배치) */}
         <div className="px-4 sm:px-6 py-3 sm:py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center space-x-2 shrink-0">
             <Navigation className="w-5 h-5 text-blue-600 shrink-0" />
@@ -503,25 +505,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
-            <button
-              type="button"
-              onClick={() => setIsQrSyncOpen(true)}
-              className="h-8 sm:h-8.5 inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
-              title={isMobileDevice ? "다른 기기(PC 등)로 설정 전송용 QR코드 생성" : "스마트폰 카메라로 스캔하여 즉시 연동"}
-            >
-              {isMobileDevice ? (
-                <Laptop className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <QrCode className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span className="whitespace-nowrap">QR 코드 전송</span>
-            </button>
-
-            <button type="button" onClick={() => { pushModalHistoryStep(); setIsQrScanOpen(true); }}
-              className="h-8 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-white px-2.5 text-xs font-bold text-blue-700 hover:bg-blue-50 whitespace-nowrap"
-              title="카메라 또는 이미지로 기본정보 QR 코드 인식">
-              <QrCode className="h-3.5 w-3.5" /><span>QR 코드 인식</span>
-            </button>
             <button type="button" onClick={async () => {
               const action = window.prompt("숫자 코드: 보내기 또는 받기", "보내기");
               if (!action) return;
@@ -536,7 +519,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 window.alert(`스마트폰에서 입력할 숫자 코드: ${d.code}\n5분 동안 한 번만 사용할 수 있습니다.`);
               }
             }} className="h-8 inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50 whitespace-nowrap">
-              <Key className="h-3.5 w-3.5" /><span>숫자 코드</span>
+              <Key className="h-3.5 w-3.5" /><span>숫자코드로 기본설정 연동하기</span>
             </button>
 
             <button
@@ -570,7 +553,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <p className="text-[11px] sm:text-xs text-blue-100 leading-relaxed">
                     • <strong className="text-white">출발지 주소</strong>{roleText("를 입력하시면 강의 장소까지의 실시간 출발시간을 자동 계산합니다. ")}</p>
                   <p className="text-[11px] sm:text-xs text-blue-100 leading-relaxed">
-                    • <strong className="text-amber-200">티맵 API &amp; 제미나이 API</strong>는 <strong className="text-white underline underline-offset-2">처음 3일 동안 기본 제공 키가 자동 적용</strong>됩니다! 지금 입력하지 않으셔도 바로 이용 가능하며, 3일 후 만료 시 알림이 표시됩니다.
+                    • <strong className="text-amber-200">티맵 API &amp; 제미나이 API</strong>는 <strong className="text-white underline underline-offset-2">기간 제한 없이 기본 제공 키가 자동 적용</strong>됩니다. 사용자별 하루 티맵 50회·Gemini 50회까지 이용 가능합니다.
                   </p>
                 </div>
               </div>
@@ -584,10 +567,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <Clock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <p className="text-xs sm:text-sm font-extrabold text-rose-800 leading-snug">
-                    기본 제공 API 키 적용 기간(3일)이 만료되었습니다.
+                    공용 API 키 이용 상태를 확인해 주세요.
                   </p>
                   <p className="text-[11px] sm:text-xs text-rose-700 leading-relaxed">
-                    처음 3일간 자동 적용되던 기본 티맵 API 및 제미나이 API 키의 사용 기간이 종료되었습니다. 실시간 길찾기와 AI 일정 자동 등록을 계속 사용하시려면 아래에서 <strong>본인의 무료 API 키</strong>를 입력해 주세요.
+                    공용 키는 기간 제한 없이 사용자별 하루 50회씩 제공됩니다. 실시간 길찾기와 AI 일정 자동 등록을 계속 사용하시려면 아래에서 <strong>본인의 무료 API 키</strong>를 입력해 주세요.
                   </p>
                 </div>
               </div>
@@ -616,9 +599,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : "입력하신 정보는 PC 브라우저에만 안전하게 보관됩니다."}
               </p>
               <p className="text-xs text-slate-500 mt-0.5">
-                {isMobileDevice
-                  ? "PC 화면의 QR 코드를 스마트폰 기본 카메라로 비추면 PC의 정보가 이 폰으로 즉시 가져와집니다."
-                  : "스마트폰 카메라로 상단 QR 코드를 비추면 폰으로 즉시 전송할 수 있습니다."}
+                상단 ‘숫자코드로 기본설정 연동하기’에서 다른 기기로 설정을 보내거나 가져올 수 있습니다.
               </p>
             </div>
             
@@ -900,7 +881,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
                 {!tmapKey.trim() && effectiveTrial?.isTrialActive && (
                   <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold shrink-0">
-                    3일 자동 적용중(D-{effectiveTrial.remainingDays})
+                    기간 제한 없음 · 하루 50회
                   </span>
                 )}
                 {!tmapKey.trim() && effectiveTrial?.isTrialExpired && (
@@ -920,14 +901,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </label>
             <div className="relative">
               <input
-                type={showTmapKey ? "text" : "password"}
-                value={tmapKey}
+                type={!usingSharedTmap && showTmapKey ? "text" : "password"}
+                value={usingSharedTmap ? "shared-key-applied" : tmapKey}
+                aria-label={usingSharedTmap ? "운영자 Tmap API 키 자동 적용 중. 클릭하여 본인 키 입력" : "Tmap API 키"}
+                onFocus={() => setEditingTmapKey(true)}
+                onBlur={() => setEditingTmapKey(false)}
                 onChange={(e) => setTmapKey(e.target.value)}
                 placeholder={
                   effectiveTrial?.isTrialActive
-                    ? "처음 3일 동안 기본 제공 API 키가 자동 적용됩니다"
+                    ? "공용 키 자동 적용 · 기간 제한 없음 · 하루 50회"
                     : effectiveTrial?.isTrialExpired
-                    ? "기본 키 적용 기간(3일) 만료 — 본인의 무료 API 키 입력"
+                    ? "본인의 무료 API 키 입력 (선택)"
                     : "SK Open API에서 발급받은 AppKey 입력"
                 }
                 className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-mono text-xs bg-white"
@@ -975,20 +959,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/90 text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <span>
-                  처음 3일 동안 기본 T맵 API 키가 자동 적용 중입니다 (약 {effectiveTrial.remainingHours}시간 후 만료).
+                  운영자 T맵 API 키가 자동 적용되어 있습니다. 별도 입력 없이 사용 가능합니다. 사용자별 하루 50회까지 이용 가능합니다.
                 </span>
               </div>
             ) : effectiveTrial?.isTrialExpired ? (
               <div className="w-full px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                 <span>
-                  기본 API 키 적용 기간(3일)이 만료되었습니다. 본인의 무료 API 키를 입력해 주세요.
+                  공용 키는 기간 제한 없이 하루 50회 제공됩니다. 본인 키도 입력할 수 있습니다.
                 </span>
               </div>
             ) : null}
             
             <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
-              {roleText("위 API 키로 실시간 교통상황을 반영하여 강의 장소까지의 권장 출발시간(🚗)을 계산합니다. ")}<span className="text-slate-400"> (미등록 시, 초기 3일 자동 적용 후 출발시간 자동 계산이 제한됩니다.)</span>
+              {roleText("위 API 키로 실시간 교통상황을 반영하여 강의 장소까지의 권장 출발시간(🚗)을 계산합니다. ")}<span className="text-slate-400"> (본인 키 미등록 시 공용 키로 기간 제한 없이 하루 50회까지 이용 가능합니다.)</span>
             </p>
           </div>
 
@@ -1002,7 +986,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
                 {!geminiKey.trim() && effectiveTrial?.isTrialActive && (
                   <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold shrink-0">
-                    3일 자동 적용중(D-{effectiveTrial.remainingDays})
+                    기간 제한 없음 · 하루 50회
                   </span>
                 )}
                 {!geminiKey.trim() && effectiveTrial?.isTrialExpired && (
@@ -1022,17 +1006,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </label>
             <div className="relative">
               <input
-                type={showGeminiKey ? "text" : "password"}
-                value={geminiKey}
+                type={!usingSharedGemini && showGeminiKey ? "text" : "password"}
+                value={usingSharedGemini ? "shared-key-applied" : geminiKey}
+                aria-label={usingSharedGemini ? "운영자 Gemini API 키 자동 적용 중. 클릭하여 본인 키 입력" : "Gemini API 키"}
+                onFocus={() => setEditingGeminiKey(true)}
+                onBlur={() => setEditingGeminiKey(false)}
                 onChange={(e) => {
                   setGeminiKey(e.target.value);
                   setExplicitDeleteGemini(false);
                 }}
                 placeholder={
                   effectiveTrial?.isTrialActive
-                    ? "처음 3일 동안 기본 제공 API 키가 자동 적용됩니다"
+                    ? "공용 키 자동 적용 · 기간 제한 없음 · 하루 50회"
                     : effectiveTrial?.isTrialExpired
-                    ? "기본 키 적용 기간(3일) 만료 — 본인의 무료 API 키 입력"
+                    ? "본인의 무료 API 키 입력 (선택)"
                     : "AIzaSy... 또는 AQ... (미입력 시 로컬 OCR 엔진으로 작동)"
                 }
                 className="w-full pl-3 pr-16 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-mono text-xs bg-white"
@@ -1091,20 +1078,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200/90 text-[11px] font-semibold text-emerald-800 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <span>
-                  처음 3일 동안 기본 제미나이 API 키가 자동 적용 중입니다 (약 {effectiveTrial.remainingHours}시간 후 만료).
+                  운영자 Gemini API 키가 자동 적용되어 있습니다. 별도 입력 없이 사용 가능합니다. 사용자별 하루 50회까지 이용 가능합니다.
                 </span>
               </div>
             ) : effectiveTrial?.isTrialExpired ? (
               <div className="w-full px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                 <span>
-                  기본 API 키 적용 기간(3일)이 만료되었습니다. 본인의 무료 API 키를 입력해 주세요.
+                  공용 키는 기간 제한 없이 하루 50회 제공됩니다. 본인 키도 입력할 수 있습니다.
                 </span>
               </div>
             ) : null}
             
             <p className="text-xs text-slate-500 leading-relaxed pt-0.5">
-              {roleText("위 API 키로 강의일정(text,이미지 등)을 분석하여 캘린더에 항목별로 자동 등록합니다. ")}<span className="text-slate-400"> (미등록 시, 초기 3일 자동 적용 후 로컬 OCR 엔진으로 대체 작동합니다.)</span>
+              {roleText("위 API 키로 강의일정(text,이미지 등)을 분석하여 캘린더에 항목별로 자동 등록합니다. ")}<span className="text-slate-400"> (본인 키 미등록 시 공용 키로 기간 제한 없이 하루 50회까지 이용 가능합니다.)</span>
             </p>
           </div>
           </div>
@@ -1128,22 +1115,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </form>
       </div>
 
-      <QrScanModal isOpen={isQrScanOpen} onClose={() => setIsQrScanOpen(false)} onRecognized={(data) => {
-        setIsQrScanOpen(false);
-        onImportConfig(data);
-      }} />
 
-      {/* 📱 스마트폰/기기 간 QR 코드 동기화 모달 */}
-      <QrSyncModal
-        isOpen={isQrSyncOpen}
-        onClose={() => setIsQrSyncOpen(false)}
-        isMobileDevice={isMobileDevice}
-        config={{
-          originAddress: baseAddress,
-          tmapApiKey: tmapKey,
-          geminiApiKey: geminiKey,
-        }}
-      />
     </div>
   );
 };

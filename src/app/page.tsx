@@ -4636,6 +4636,7 @@ export default function HomePage() {
           handleImageParsed(items, meta);
         }}
         geminiApiKey={geminiApiKey}
+        sharedGeminiAvailable={Boolean(trialStatus?.isTrialActive)}
         userName={session?.user?.name || undefined}
         onOpenSettings={() => {
           pushModalHistoryStep();

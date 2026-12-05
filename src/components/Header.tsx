@@ -157,7 +157,7 @@ export const Header: React.FC<HeaderProps> = ({
                   trialStatus?.isTrialActive &&
                   (!trialStatus.hasCustomTmapKey || !trialStatus.hasCustomGeminiKey) && (
                     <span className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold leading-none">
-                      D-{trialStatus.remainingDays}
+                      기간 제한 없음
                     </span>
                   )}
                 {status === "authenticated" &&

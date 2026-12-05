@@ -57,11 +57,11 @@ export interface UserConfigFileData {
 
 export interface TrialStatus {
   firstLoginAt: string;        // 최초 로그인 시각 (ISO 8601)
-  expiresAt: string;           // 3일 체험 만료 시각 (ISO 8601)
-  isTrialActive: boolean;      // 3일 무료 체험 진행 중 여부
-  isTrialExpired: boolean;     // 3일 무료 체험 만료 여부
-  remainingDays: number;       // 남은 일수 (1~3, 만료 시 0)
-  remainingHours: number;      // 남은 시간 (0~72)
+  expiresAt: string | null;           // 기간 제한 없음: null
+  isTrialActive: boolean;      // 공용 키 사용 가능 여부
+  isTrialExpired: boolean;     // 기간 만료 여부 (항상 false)
+  remainingDays: number;       // 호환용 필드 (기간 제한 없음: 0)
+  remainingHours: number;      // 호환용 필드 (기간 제한 없음: 0)
   hasCustomTmapKey: boolean;   // 사용자가 직접 입력한 T맵 키 보유 여부
   hasCustomGeminiKey: boolean; // 사용자가 직접 입력한 Gemini 키 보유 여부
   trialToken: string;          // 위변조 방지용 HMAC-SHA256 서명 토큰
@@ -79,9 +79,6 @@ const SETTINGS_FILE_PATH = path.join(DATA_DIR, "user_settings.json");
 const USERS_FILE_PATH = path.join(DATA_DIR, "users_profiles.json");
 const TMP_USERS_FILE_PATH = path.join(os.tmpdir(), "lecture_calendar_users_profiles.json");
 
-// 3일 무료 체험 기간 (밀리초 단위: 정확히 72시간)
-export const TRIAL_DURATION_DAYS = 3;
-export const TRIAL_DURATION_MS = TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000;
 export const TRIAL_COOKIE_NAME = "lc_trial_token";
 
 // 체험판 사용자의 일일 과도 호출 방지용 인메모리 쿼터 맵 (서버 마스터 키 보호)
@@ -89,7 +86,7 @@ const trialDailyUsageMap = new Map<
   string,
   { date: string; tmapCount: number; geminiCount: number }
 >();
-const DAILY_TRIAL_TMAP_LIMIT = 100;
+const DAILY_TRIAL_TMAP_LIMIT = 50;
 const DAILY_TRIAL_GEMINI_LIMIT = 50;
 
 function getSigningSecret(): string {
@@ -315,25 +312,12 @@ async function saveAllUserProfiles(profiles: Record<string, UserProfileRecord>):
 }
 
 /**
- * 사용자 프로필로부터 3일 무료 체험 상태(TrialStatus) 계산
+ * 사용자 프로필로부터 기간 제한 없는 공용 키 이용 상태 계산
  */
 export function computeTrialStatus(profile: UserProfileRecord): TrialStatus {
   const firstLoginMs = new Date(profile.firstLoginAt).getTime();
   const validFirstLoginMs = isNaN(firstLoginMs) ? Date.now() : firstLoginMs;
-  const expiresMs = validFirstLoginMs + TRIAL_DURATION_MS;
-  const remainingMs = Math.max(0, expiresMs - Date.now());
-
-  const isTrialActive = remainingMs > 0;
-  const isTrialExpired = remainingMs <= 0;
-  const remainingDays = isTrialActive
-    ? Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)))
-    : 0;
-  const remainingHours = isTrialActive
-    ? Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000)))
-    : 0;
-
   const firstLoginIso = new Date(validFirstLoginMs).toISOString();
-  const expiresIso = new Date(expiresMs).toISOString();
 
   const trialToken = createSignedTrialToken({
     email: profile.email,
@@ -343,11 +327,11 @@ export function computeTrialStatus(profile: UserProfileRecord): TrialStatus {
 
   return {
     firstLoginAt: firstLoginIso,
-    expiresAt: expiresIso,
-    isTrialActive,
-    isTrialExpired,
-    remainingDays,
-    remainingHours,
+    expiresAt: null,
+    isTrialActive: true,
+    isTrialExpired: false,
+    remainingDays: 0,
+    remainingHours: 0,
     hasCustomTmapKey: Boolean(profile.tmapApiKey && profile.tmapApiKey.trim().length > 5),
     hasCustomGeminiKey: Boolean(profile.geminiApiKey && profile.geminiApiKey.trim().length > 5),
     trialToken,
@@ -612,7 +596,7 @@ export async function resolveEffectiveServerKey(
           return {
             apiKey: "",
             isUsingTrialKey: false,
-            trialExpired: true,
+            trialExpired: false,
             remainingDays: trialStatus.remainingDays,
             message: `일일 기본 키 호출 한도를 초과했습니다. 상단 [사용자 기본정보]에서 본인의 무료 API 키를 입력해 주세요.`,
           };

@@ -37,6 +37,7 @@ interface AiPromptModalProps {
   onClose: () => void;
   onSuccess: (items: Partial<LectureItem>[], meta?: any) => void;
   geminiApiKey?: string;
+  sharedGeminiAvailable?: boolean;
   userName?: string;
   onOpenSettings?: () => void;
 }
@@ -52,6 +53,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
   onClose,
   onSuccess,
   geminiApiKey,
+  sharedGeminiAvailable = false,
   userName,
   onOpenSettings,
 }) => {
@@ -70,7 +72,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
   attachedImagesRef.current = attachedImages;
 
   const cleanedApiKey = normalizeGeminiApiKey(geminiApiKey);
-  const hasValidKey = isValidGeminiApiKey(cleanedApiKey);
+  const hasValidKey = isValidGeminiApiKey(cleanedApiKey) || sharedGeminiAvailable;
 
   // Esc 키 입력 시 모달 닫기
   useModalEscape(isOpen, onClose);
@@ -496,7 +498,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
                 title={hasValidKey ? "Gemini API 키 확인" : "Gemini API 키 등록하기"}
               >
                 <Key className="w-3 h-3" />
-                <span>{hasValidKey ? "키 확인" : "키 등록하기"}</span>
+                <span>{sharedGeminiAvailable && !cleanedApiKey ? "공용 키 자동 적용" : hasValidKey ? "키 확인" : "키 등록하기"}</span>
               </button>
             )}
             <button
