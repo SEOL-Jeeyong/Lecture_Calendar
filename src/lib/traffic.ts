@@ -1122,10 +1122,6 @@ export function createTravelScheduleItem(
     bufferRules
   );
 
-  const isEarly = isEarlyDepartureTime(traffic.departureTime);
-  const wakeUp = isEarly ? getWakeUpTime(traffic.departureTime, EARLY_DEPARTURE_REMINDER_MINUTES) : null;
-  const wakeUpLine = wakeUp ? `\n⏰ 기상 알림: ${wakeUp.wakeUpTimeStr} (출발 60분 전 알람)` : "";
-
   return {
     id: `travel_${lecture.id}`,
     summary: formatTravelSummary(traffic.departureTime, traffic.arrivalTargetTime),
@@ -1141,7 +1137,7 @@ export function createTravelScheduleItem(
     fee: 0,
     parking: "",
     supplies: "",
-    notes: `[권장 출발시간]\n출발지: ${originAddress || DEFAULT_ORIGIN_ADDRESS}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)} (${traffic.arrivalBufferMinutes}분 전 도착)\n소요시간: ${traffic.travelMinutes}분${wakeUpLine}`,
+    notes: `[권장 출발시간]\n출발지: ${originAddress || DEFAULT_ORIGIN_ADDRESS}\n출발: ${format24HourTime(traffic.departureTime)}\n도착: ${format24HourTime(traffic.arrivalTargetTime)} (${traffic.arrivalBufferMinutes}분 전 도착)\n소요시간: ${traffic.travelMinutes}분`,
     isCompleted: lecture.isCompleted,
     isPaid: lecture.isPaid,
     isTravelItem: true,
@@ -1152,8 +1148,8 @@ export function createTravelScheduleItem(
     travelMinutes: traffic.travelMinutes,
     departureTime: traffic.departureTime,
     arrivalTargetTime: traffic.arrivalTargetTime,
-    hasWakeupAlarm: isEarly,
-    wakeupAlarmTime: wakeUp?.wakeUpTimeStr,
+    hasWakeupAlarm: false,
+    wakeupAlarmTime: undefined,
   };
 }
 

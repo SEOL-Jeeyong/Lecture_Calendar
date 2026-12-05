@@ -33,11 +33,6 @@ import {
   isRelatedTravelEventCommon,
   getSavedAutoDeletePassedTravel,
   AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY,
-  EARLY_DEPARTURE_ALARM_STORAGE_KEY,
-  getSavedEarlyDepartureAlarm,
-  isEarlyDepartureTime,
-  getWakeUpTime,
-  EARLY_DEPARTURE_REMINDER_MINUTES,
 } from "@/lib/traffic";
 import {
   resolveEventColors,
@@ -56,7 +51,6 @@ import {
   User,
   Phone,
   Car,
-  Bell,
   Briefcase,
   FileText,
   UploadCloud,
@@ -258,7 +252,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   // 출발 일정표 자동 삭제 옵션 모달 상태
   const [isTravelDeleteModalOpen, setIsTravelDeleteModalOpen] = useState(false);
   const [autoDeleteTravel, setAutoDeleteTravel] = useState<boolean>(true);
-  const [earlyDepartureAlarm, setEarlyDepartureAlarm] = useState<boolean>(true);
   // 스마트폰(모바일) 환경 감지 (전화번호 활성화 및 모바일 전용 기능 분기)
   const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() => checkIsMobileDevice());
   // 세부 내용 편집 모드 여부 (스마트폰에서는 보기 모드 기본, PC에서는 항상 편집 모드 유지)
@@ -568,7 +561,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
     if (isOpen) {
       setBufferRules(getSavedArrivalBufferRules());
       setAutoDeleteTravel(getSavedAutoDeletePassedTravel());
-      setEarlyDepartureAlarm(getSavedEarlyDepartureAlarm());
     }
   }, [isOpen]);
 
@@ -2084,10 +2076,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   const colors = resolveEventColors(formData);
 
   const departureTimeString = format24HourTime(trafficCalc.departureTime);
-  const isEarlyDeparture = isEarlyDepartureTime(trafficCalc.departureTime);
-  const wakeUpInfo = isEarlyDeparture
-    ? getWakeUpTime(trafficCalc.departureTime, EARLY_DEPARTURE_REMINDER_MINUTES)
-    : null;
   const arrivalTargetTimeString = format24HourTime(trafficCalc.arrivalTargetTime);
   // 강의 시작 시간이 경과했는지 판별 (강의 시작 전까지만 출발/길안내 박스를 표시하고, 강의 진행 중 및 종료 후에는 숨김)
   const isLectureStarted = Boolean(
@@ -2143,7 +2131,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                       type="button"
                       onClick={() => {
                         setAutoDeleteTravel(getSavedAutoDeletePassedTravel());
-                        setEarlyDepartureAlarm(getSavedEarlyDepartureAlarm());
                         pushModalHistoryStep();
                         setIsTravelDeleteModalOpen(true);
                       }}
@@ -2156,30 +2143,47 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                   ) : (
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={Boolean(formData.isLecture)}
                       onClick={handleToggleLecture}
                       title={
                         roleText(formData.isLecture
                           ? "강사료 관리 대상에 포함되며, 30분 전 도착 기준 출발시간 일정표가 자동 기록됩니다."
                           : roleText("강의ON이 해제되어 연결된 출발시간 일정표가 삭제됩니다."))
                       }
-                      className={`px-2.5 py-1 rounded-lg border cursor-pointer select-none transition-all flex items-center space-x-2 text-xs font-bold ${
-                        formData.isLecture
-                          ? "bg-blue-600 text-white border-blue-600 shadow-xs hover:bg-blue-700"
-                          : "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200"
-                      }`}
+                      className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 cursor-pointer select-none transition-colors active:scale-95"
                     >
-                      <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {formData.isLecture ? roleText("📘 강의 일정") : "🗓️ 일반 개인 일정"}
-                      </span>
                       <span
-                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full ${
-                          formData.isLecture
-                            ? "bg-white/20 text-white"
-                            : "bg-white text-slate-600 border border-slate-200"
+                        className={`text-xs font-extrabold transition-colors ${
+                          formData.isLecture ? "text-blue-700" : "text-slate-600"
                         }`}
                       >
-                        {formData.isLecture ? roleText("강의ON") : roleText("강의OFF")}
+                        {isSocialWorker ? "방문일정" : "강의"}
+                      </span>
+                      <span
+                        className={`relative inline-flex items-center w-12 h-6 rounded-full transition-colors duration-200 ${
+                          formData.isLecture ? "bg-blue-600" : "bg-slate-300"
+                        }`}
+                      >
+                        <span
+                          className={`absolute left-1.5 text-[9px] font-black tracking-tight text-white transition-opacity duration-150 ${
+                            formData.isLecture ? "opacity-100" : "opacity-0"
+                          }`}
+                        >
+                          ON
+                        </span>
+                        <span
+                          className={`absolute right-1.5 text-[9px] font-black tracking-tight text-slate-600 transition-opacity duration-150 ${
+                            formData.isLecture ? "opacity-0" : "opacity-100"
+                          }`}
+                        >
+                          OFF
+                        </span>
+                        <span
+                          className={`inline-block w-4 h-4 rounded-full bg-white shadow-sm transform transition-transform duration-200 ${
+                            formData.isLecture ? "translate-x-7" : "translate-x-1"
+                          }`}
+                        />
                       </span>
                     </button>
                   )}
@@ -2376,16 +2380,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                     <span className="text-[11px] sm:text-xs text-slate-600 font-bold whitespace-nowrap shrink-0">
                       ({formData.travelMinutes || 45}분 소요)
                     </span>
-
-                    {earlyDepartureAlarm && wakeUpInfo && (
-                      <span
-                        className="inline-flex items-center gap-0.5 sm:gap-1 px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[10px] sm:text-[11px] font-black whitespace-nowrap shrink-0 shadow-2xs"
-                        title="오전 11시 이전 출발: 출발 60분 전에 스마트폰 구글 캘린더에서 기상 알람이 울립니다."
-                      >
-                        <Bell className="w-2.5 sm:w-3 h-2.5 sm:h-3 text-amber-600 shrink-0" />
-                        <span>{wakeUpInfo.wakeUpTimeStr} 기상알람</span>
-                      </span>
-                    )}
 
                     {/* T맵 재계산 아이콘 버튼 */}
                     <button
@@ -3030,27 +3024,6 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 </p>
               </div>
 
-              {/* 3. 오전 출발 기상 알림 설정 */}
-              <div className="p-3.5 bg-amber-50/70 rounded-xl border border-amber-200/80 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center space-x-2 text-xs font-bold text-amber-900 cursor-pointer">
-                    <Bell className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>오전 출발 60분 전 기상 알림 (구글 캘린더)</span>
-                  </label>
-                  <input
-                    type="checkbox"
-                    checked={earlyDepartureAlarm}
-                    onChange={(e) => setEarlyDepartureAlarm(e.target.checked)}
-                    className="w-4 h-4 text-amber-600 rounded focus:ring-amber-500 cursor-pointer"
-                  />
-                </div>
-                <p className="text-xs text-amber-800/90 leading-relaxed">
-                  출발시간이 <b>오전 11시 이전</b>인 경우, 출발시간보다 <b>60분 전</b>에 스마트폰 구글 캘린더에서 기상 알람(팝업)이 울리도록 자동 설정됩니다.
-                </p>
-                <div className="p-2 bg-white/80 rounded-lg border border-amber-200/70 text-[11px] text-amber-900 font-medium">
-                  💡 <b>동작 예시:</b> 08:30 출발 일정 ➔ <b>07:30</b>에 기상 알람 울림
-                </div>
-              </div>
             </div>
 
             {/* 하단 닫기 / 저장 버튼 */}
@@ -3071,14 +3044,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                 onClick={() => {
                   if (typeof window !== "undefined") {
                     localStorage.setItem(AUTO_DELETE_PASSED_TRAVEL_STORAGE_KEY, String(autoDeleteTravel));
-                    localStorage.setItem(EARLY_DEPARTURE_ALARM_STORAGE_KEY, String(earlyDepartureAlarm));
                   }
-                  // 서버 user_settings.json에도 기상 알림 설정 동기화
-                  fetch("/api/settings/user-config", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ earlyDepartureAlarm }),
-                  }).catch(() => {});
 
                   lastBufferClosedAtRef.current = Date.now();
                   markModalClosedNow();

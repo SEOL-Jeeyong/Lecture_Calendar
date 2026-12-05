@@ -466,8 +466,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
           return parsed.travelMinutes || 45;
         })(),
         relatedLectureId: parsed.relatedLectureId || "",
-        hasWakeupAlarm: isTravel ? isEarlyDepartureTime(startDateTime) : undefined,
-        wakeupAlarmTime: isTravel && isEarlyDepartureTime(startDateTime) ? getWakeUpTime(startDateTime, 60)?.wakeUpTimeStr : undefined,
+        hasWakeupAlarm: false,
+        wakeupAlarmTime: undefined,
         updatedAt: effectiveUpdatedAt,
       };
     }
@@ -573,8 +573,8 @@ export function mapEventToLectureItem(event: any): LectureItem {
       }
       return 45;
     })(),
-    hasWakeupAlarm: isTravel ? isEarlyDepartureTime(startDateTime) : undefined,
-    wakeupAlarmTime: isTravel && isEarlyDepartureTime(startDateTime) ? getWakeUpTime(startDateTime, 60)?.wakeUpTimeStr : undefined,
+    hasWakeupAlarm: false,
+    wakeupAlarmTime: undefined,
     updatedAt: event.updated || new Date().toISOString(),
   };
 }

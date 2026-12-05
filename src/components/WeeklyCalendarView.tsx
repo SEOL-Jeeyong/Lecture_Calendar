@@ -15,13 +15,12 @@ import {
 } from "date-fns";
 import { ko } from "date-fns/locale";
 import { getKstNow, getEventDateRange, formatDateTimeRange } from "@/lib/utils";
-import { Car, Bell, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Columns3, Grid, Plus } from "lucide-react";
+import { Car, GraduationCap, Clock, ZoomIn, ZoomOut, RotateCcw, Maximize2, Columns3, Grid, Plus } from "lucide-react";
 import {
   format24HourTime,
   getSavedAutoDeletePassedTravel,
   isLectureTimePassed,
   isRelatedTravelEventCommon,
-  isEarlyDepartureTime,
 } from "@/lib/traffic";
 import { ScheduleSearchBar } from "@/components/ScheduleSearchBar";
 
@@ -2733,17 +2732,9 @@ export const WeeklyCalendarView: React.FC<WeeklyCalendarViewProps> = ({
 
                         {isTravelBlock ? (
                           <>
-                            {/* 1줄: (자동차아이콘 + 60분 전 기상 알람 벨 아이콘) */}
+                            {/* 1줄: 자동차 아이콘 */}
                             <div className="flex items-center gap-0.5">
                               <Car className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-white shrink-0" />
-                              {isEarlyDepartureTime(item.startDateTime) && (
-                                <span
-                                  title="오전 11시 이전 출발: 60분 전 기상 알람 설정됨"
-                                  className="inline-flex items-center"
-                                >
-                                  <Bell className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-300 shrink-0" />
-                                </span>
-                              )}
                             </div>
                             {/* 2줄: 출발시간 (얇은 폰트) */}
                             <div className="text-[8.5px] sm:text-[10px] font-normal leading-tight truncate whitespace-nowrap">
