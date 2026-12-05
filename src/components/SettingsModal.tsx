@@ -522,6 +522,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               title="카메라 또는 이미지로 기본정보 QR 코드 인식">
               <QrCode className="h-3.5 w-3.5" /><span>QR 코드 인식</span>
             </button>
+            <button type="button" onClick={async () => {
+              const action = window.prompt("숫자 코드: 보내기 또는 받기", "보내기");
+              if (!action) return;
+              if (action.includes("받")) {
+                const code = window.prompt("6자리 숫자 코드를 입력하세요") || "";
+                const r = await fetch("/api/settings/transfer-code", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"redeem",code}) });
+                const d = await r.json(); if (!r.ok) return window.alert(d.error || "코드를 확인해 주세요.");
+                onImportConfig(d.config); window.alert("기본정보를 가져왔습니다.");
+              } else {
+                const r = await fetch("/api/settings/transfer-code", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"create",config:{originAddress:baseAddress,tmapApiKey:tmapKey,geminiApiKey:geminiKey}}) });
+                const d = await r.json(); if (!r.ok) return window.alert(d.error || "코드 생성에 실패했습니다.");
+                window.alert(`스마트폰에서 입력할 숫자 코드: ${d.code}\n5분 동안 한 번만 사용할 수 있습니다.`);
+              }
+            }} className="h-8 inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50 whitespace-nowrap">
+              <Key className="h-3.5 w-3.5" /><span>숫자 코드</span>
+            </button>
 
             <button
               onClick={onClose}
