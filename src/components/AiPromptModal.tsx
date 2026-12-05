@@ -15,7 +15,6 @@ import {
   Key,
   AlertCircle,
   Lightbulb,
-  Calendar,
   ImagePlus,
   UploadCloud,
   Trash2,
@@ -472,177 +471,166 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
             <div className="min-w-0">
               <div className="flex items-center space-x-2">
                 <h2 className="text-base sm:text-lg font-black tracking-tight truncate">
-                  {roleText("AI 프롬프트로 강의 등록\n                ")}</h2>
+                  AI로 일정 등록
+                </h2>
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/20 text-white font-bold tracking-wide shrink-0">
                   Gemini AI
                 </span>
               </div>
-              <p className="text-xs text-blue-100/90 mt-0.5 truncate">
-                배정표 이미지나 자연어 문장을 입력하면 AI가 일정을 분석합니다.
-              </p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenSettings && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenSettings();
-                }}
-                className={`flex items-center space-x-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border transition-all ${
-                  hasValidKey
-                    ? "bg-white/15 hover:bg-white/25 text-white border-white/25"
-                    : "bg-amber-400 hover:bg-amber-300 text-slate-900 border-amber-300 shadow-xs"
-                }`}
-                title={hasValidKey ? "Gemini API 키 확인" : "Gemini API 키 등록하기"}
-              >
-                <Key className="w-3 h-3" />
-                <span>{sharedGeminiAvailable && !cleanedApiKey ? "공용 키 자동 적용" : hasValidKey ? "키 확인" : "키 등록하기"}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors"
-              title="닫기 (Esc)"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+            title="닫기 (Esc)"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         {/* 2. 본문 영역 */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5">
           {/* Gemini API 키 미등록 시에만 안내 배너 표시 */}
           {!hasValidKey && (
-            <div className="p-2.5 rounded-xl border text-xs flex items-center gap-2 bg-amber-50/90 border-amber-200 text-amber-900">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span className="truncate">
-                <strong className="font-semibold text-amber-900">Gemini API 키 미등록</strong>: 기본 텍스트/OCR 파서로 동작합니다. 우측 상단에서 키를 등록해 주세요.
-              </span>
+            <div className="p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 bg-amber-50/90 border-amber-200 text-amber-900">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span className="truncate">
+                  <strong className="font-semibold text-amber-900">Gemini API 키 미등록</strong>: 기본 텍스트/OCR 파서로 동작합니다.
+                </span>
+              </div>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSettings();
+                  }}
+                  className="flex items-center space-x-1 text-[11px] font-bold px-2.5 py-1 rounded-lg shrink-0 border bg-amber-500 text-white border-amber-600 hover:bg-amber-600 transition-all"
+                >
+                  <Key className="w-3 h-3" />
+                  <span>키 등록하기</span>
+                </button>
+              )}
             </div>
           )}
 
           {/* 단일 통합 카드 (상단: 이미지 드래그&드롭 / 하단: 텍스트 입력) */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-700">
-              <label htmlFor="ai-prompt-input" className="flex items-center space-x-1.5 min-w-0">
-                <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                <span className="truncate">{roleText("강의 일정 이미지 & 텍스트")}</span>
-              </label>
-            </div>
+          <div
+            className={`rounded-xl border transition-all overflow-hidden bg-white shadow-inner ${
+              isDragging
+                ? "border-indigo-500 ring-2 ring-indigo-200"
+                : "border-slate-300 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100"
+            }`}
+          >
+            {/* 상단: 이미지 드래그&드롭 또는 첨부 이미지 미리보기 영역 */}
+            {attachedImages.length > 0 ? (
+              <div className="min-h-[144px] px-4 py-3.5 bg-slate-50/90 border-b border-dashed border-slate-300 flex flex-col justify-center space-y-2.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-indigo-700 flex items-center gap-1.5">
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    첨부된 이미지 ({attachedImages.length}/{MAX_IMAGES})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearAllImages}
+                    disabled={isLoading}
+                    className="flex items-center gap-1 text-slate-500 hover:text-red-600 font-medium transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>전체 삭제</span>
+                  </button>
+                </div>
 
-            <div
-              className={`rounded-xl border transition-all overflow-hidden bg-white shadow-inner ${
-                isDragging
-                  ? "border-indigo-500 ring-2 ring-indigo-200"
-                  : "border-slate-300 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100"
-              }`}
-            >
-              {/* 상단: 이미지 드래그&드롭 또는 첨부 이미지 미리보기 영역 */}
-              {attachedImages.length > 0 ? (
-                <div className="px-3.5 py-3 bg-slate-50/90 border-b border-dashed border-slate-300 space-y-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-indigo-700 flex items-center gap-1.5">
-                      <ImagePlus className="w-3.5 h-3.5" />
-                      첨부된 이미지 ({attachedImages.length}/{MAX_IMAGES})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={clearAllImages}
-                      disabled={isLoading}
-                      className="flex items-center gap-1 text-slate-500 hover:text-red-600 font-medium transition-colors"
+                <div className="flex flex-wrap gap-2">
+                  {attachedImages.map((img) => (
+                    <div
+                      key={img.id}
+                      className="group relative w-20 h-20 rounded-lg border border-slate-200 bg-white overflow-hidden shadow-xs shrink-0"
+                      title={`${img.name} (${formatFileSize(img.size)})`}
                     >
-                      <Trash2 className="w-3 h-3" />
-                      <span>전체 삭제</span>
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {attachedImages.map((img) => (
-                      <div
-                        key={img.id}
-                        className="group relative w-20 h-20 rounded-lg border border-slate-200 bg-white overflow-hidden shadow-xs shrink-0"
-                        title={`${img.name} (${formatFileSize(img.size)})`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={img.previewUrl}
-                          alt={img.name}
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-x-0 bottom-0 bg-slate-900/65 px-1 py-0.5 text-[9px] text-white truncate">
-                          {img.name}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveImage(img.id)}
-                          disabled={isLoading}
-                          className="absolute top-1 right-1 p-0.5 rounded-full bg-slate-900/75 text-white hover:bg-red-600 transition-colors shadow-xs"
-                          title="이미지 제거"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={img.previewUrl}
+                        alt={img.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-slate-900/65 px-1 py-0.5 text-[9px] text-white truncate">
+                        {img.name}
                       </div>
-                    ))}
-
-                    {attachedImages.length < MAX_IMAGES && (
                       <button
                         type="button"
-                        onClick={() => fileInputRef.current?.click()}
+                        onClick={() => handleRemoveImage(img.id)}
                         disabled={isLoading}
-                        className="w-20 h-20 rounded-lg border border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/50 text-slate-400 hover:text-indigo-600 flex flex-col items-center justify-center gap-1 transition-colors shrink-0"
-                        title="이미지 추가 업로드"
+                        className="absolute top-1 right-1 p-0.5 rounded-full bg-slate-900/75 text-white hover:bg-red-600 transition-colors shadow-xs"
+                        title="이미지 제거"
                       >
-                        <ImagePlus className="w-4 h-4" />
-                        <span className="text-[10px] font-semibold">추가</span>
+                        <X className="w-3 h-3" />
                       </button>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-4 py-3.5 bg-slate-50/85 hover:bg-indigo-50/50 border-b border-dashed border-slate-300 flex items-center gap-3 cursor-pointer transition-colors group"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200/80 text-indigo-600 group-hover:bg-indigo-100/80 flex items-center justify-center shrink-0 transition-colors">
-                    <ImagePlus className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs sm:text-sm font-extrabold text-slate-800 group-hover:text-indigo-800 transition-colors">
-                      여기로 이미지를 드래그&amp;드롭
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      또는 클릭해서 파일 선택 · <strong className="font-semibold text-slate-600">Ctrl+V</strong> 붙여넣기 (최대 {MAX_IMAGES}장)
-                    </div>
-                  </div>
-                  <span className="hidden sm:inline-flex text-[10px] font-bold text-indigo-600 bg-white border border-indigo-200/80 px-2 py-0.5 rounded-md shrink-0">
-                    Ctrl+V
-                  </span>
-                </div>
-              )}
+                  ))}
 
-              {/* 하단: 텍스트 프롬프트 입력 영역 */}
-              <div className="relative">
-                <textarea
-                  ref={textareaRef}
-                  id="ai-prompt-input"
-                  rows={attachedImages.length > 0 ? 4 : 5}
-                  value={promptText}
-                  onChange={(e) => {
-                    setPromptText(e.target.value);
-                    if (errorMessage) setErrorMessage(null);
-                  }}
-                  disabled={isLoading}
-                  placeholder={roleText("자연어 일정 문장이나 이미지 분석 추가 지시사항을 입력하세요.\n예시 1) 첨부한 강의배정표에서 내 이름이 매칭된 강의들만 일정표에 추가해줘.\n예시 2) 다음 주 수요일 오후 2시부터 4시까지 판교고등학교 강당에서 IT 진로특강, 강사료 25만원")}
-                  className="w-full p-3.5 pb-7 text-xs sm:text-sm text-slate-800 placeholder-slate-400 resize-none outline-hidden leading-relaxed bg-transparent disabled:bg-slate-50 disabled:text-slate-400 block"
-                />
-                <div className="absolute right-3 bottom-2 text-[11px] text-slate-400 pointer-events-none">
-                  {promptText.length}자
-                  {attachedImages.length > 0 ? ` · 이미지 ${attachedImages.length}장` : ""} |{" "}
-                  <span className="font-semibold text-slate-500">Ctrl + Enter</span> 즉시 실행
+                  {attachedImages.length < MAX_IMAGES && (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isLoading}
+                      className="w-20 h-20 rounded-lg border border-dashed border-slate-300 hover:border-indigo-400 hover:bg-indigo-50/50 text-slate-400 hover:text-indigo-600 flex flex-col items-center justify-center gap-1 transition-colors shrink-0"
+                      title="이미지 추가 업로드"
+                    >
+                      <ImagePlus className="w-4 h-4" />
+                      <span className="text-[10px] font-semibold">추가</span>
+                    </button>
+                  )}
                 </div>
+              </div>
+            ) : (
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[144px] px-5 py-6 bg-slate-50/85 hover:bg-indigo-50/50 border-b border-dashed border-slate-300 flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition-colors group"
+              >
+                <div className="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-200/80 text-indigo-600 group-hover:bg-indigo-100/80 flex items-center justify-center shrink-0 transition-colors">
+                  <ImagePlus className="w-5 h-5" />
+                </div>
+                <div className="flex flex-col items-center">
+                  <div className="text-sm font-extrabold text-slate-800 group-hover:text-indigo-800 transition-colors">
+                    여기로 일정을 업로드 하세요.
+                  </div>
+                  <div className="text-xs text-slate-500 mt-1.5 sm:hidden">
+                    터치해서 사진/파일 선택
+                  </div>
+                  <ul className="hidden sm:block text-xs text-slate-500 mt-1.5 space-y-0.5 text-left">
+                    <li>- 드래그&amp;드롭 가능해요</li>
+                    <li>- 클릭해서 파일선택 가능해요</li>
+                    <li>
+                      - <strong className="font-semibold text-slate-600">Ctrl+V</strong> 붙여넣기 가능해요
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {/* 하단: 텍스트 프롬프트 입력 영역 */}
+            <div className="relative">
+              <textarea
+                ref={textareaRef}
+                id="ai-prompt-input"
+                aria-label="일정 텍스트 입력"
+                rows={attachedImages.length > 0 ? 4 : 5}
+                value={promptText}
+                onChange={(e) => {
+                  setPromptText(e.target.value);
+                  if (errorMessage) setErrorMessage(null);
+                }}
+                disabled={isLoading}
+                placeholder={roleText("예시 1) 첨부한 강의배정표에서 내 이름이 매칭된 강의들만 일정표에 추가해줘.\n예시 2) 다음 주 수요일 오후 2시부터 4시까지 판교고등학교 강당에서 IT 진로특강, 강사료 25만원")}
+                className="w-full p-3.5 pb-7 text-xs sm:text-sm text-slate-800 placeholder-slate-400 resize-none outline-hidden leading-relaxed bg-transparent disabled:bg-slate-50 disabled:text-slate-400 block"
+              />
+              <div className="absolute right-3 bottom-2 text-[11px] text-slate-400 pointer-events-none">
+                {promptText.length}자
+                {attachedImages.length > 0 ? ` · 이미지 ${attachedImages.length}장` : ""} |{" "}
+                <span className="font-semibold text-slate-500">Ctrl + Enter</span> 즉시 실행
               </div>
             </div>
           </div>
@@ -708,7 +696,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
             ) : (
               <>
                 <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>AI로 일정 생성 및 등록</span>
+                <span>일정 등록하기</span>
                 <Send className="w-3.5 h-3.5 opacity-80" />
               </>
             )}
