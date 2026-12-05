@@ -16,6 +16,7 @@ export interface ParseImageMeta {
 
 export interface ImageParserDropzoneHandle {
   openFilePicker: () => void;
+  processFile: (file: File) => void;
 }
 
 interface ImageParserDropzoneProps {
@@ -24,7 +25,13 @@ interface ImageParserDropzoneProps {
   hidden?: boolean;
   disabled?: boolean;
   geminiApiKey?: string;
+  detailsOnly?: boolean;
 }
+
+// OCR 엔진은 탭에서 재사용하고 작업을 직렬화해 반복 초기화와 결과 혼선을 막는다.
+let ocrWorkerPromise: Promise<any> | null = null;
+let ocrQueue: Promise<unknown> = Promise.resolve();
+let activeOcrProgress: ((msg: string) => void) | undefined;
 
 // 브라우저에서 동적으로 Tesseract.js CDN 스크립트를 로드하여 한글+영문 OCR 수행
 export async function runBrowserOcr(
@@ -46,17 +53,31 @@ export async function runBrowserOcr(
     });
   }
 
-  onProgress?.("이미지에서 한글/영문 텍스트를 정밀 인식 중...");
-  const result = await win.Tesseract.recognize(fileOrBase64, "kor+eng", {
-    logger: (m: any) => {
-      if (m?.status === "recognizing text" && typeof m.progress === "number") {
-        const pct = Math.round(m.progress * 100);
-        onProgress?.(`로컬 OCR 글자 인식 중... (${pct}%)`);
-      }
-    },
+  const task = ocrQueue.then(async () => {
+    activeOcrProgress = onProgress;
+    onProgress?.("이미지에서 기관·주소·연락처를 읽는 중...");
+    if (!ocrWorkerPromise) {
+      ocrWorkerPromise = win.Tesseract.createWorker("kor+eng", 1, {
+        logger: (m: any) => {
+          if (m?.status === "recognizing text" && typeof m.progress === "number") {
+            activeOcrProgress?.(`이미지 글자 인식 중... (${Math.round(m.progress * 100)}%)`);
+          }
+        },
+      }).catch((error: unknown) => {
+        ocrWorkerPromise = null;
+        throw error;
+      });
+    }
+    try {
+      const worker = await ocrWorkerPromise;
+      const result = await worker.recognize(fileOrBase64);
+      return result?.data?.text || "";
+    } finally {
+      activeOcrProgress = undefined;
+    }
   });
-
-  return result?.data?.text || "";
+  ocrQueue = task.catch(() => undefined);
+  return task;
 }
 
 export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImageParserDropzoneProps>(({
@@ -65,14 +86,17 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
   hidden = false,
   disabled = false,
   geminiApiKey,
+  detailsOnly = false,
 }, ref) => {
   const { roleText } = useUserRole();
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const processingRef = useRef(false);
 
   useImperativeHandle(ref, () => ({
+    processFile: (file: File) => { if (!isLoading) void processImage(file); },
     openFilePicker: () => {
       fileInputRef.current?.click();
     },
@@ -80,6 +104,8 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
 
   // 이미지(또는 클립보드 텍스트) 전송 및 파싱 API 호출
   const processImage = async (fileOrBase64: File | string, pastedPlainText?: string) => {
+    if (processingRef.current) return;
+    processingRef.current = true;
     setIsLoading(true);
     setStatusMessage("AI 멀티모달 엔진이 배정표/강의 일정을 분석 중입니다...");
 
@@ -96,6 +122,7 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
         extra?: { skipGemini?: boolean; prevErrorReason?: string; prevErrorDetail?: string }
       ) => {
         const fd = new FormData();
+        if (detailsOnly) fd.append("mode", "details");
         if (typeof fileOrBase64 === "string") {
           if (fileOrBase64) fd.append("base64", fileOrBase64);
         } else {
@@ -119,6 +146,32 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
         return fd;
       };
 
+      // 세부정보는 날짜 없는 연락처 이미지도 로컬에서 먼저 처리한다.
+      // 읽을 수 없는 사진/복잡한 배정표만 Vision으로 넘긴다.
+      let localOcrText: string | undefined;
+      if (detailsOnly && fileOrBase64) {
+        try {
+          localOcrText = await runBrowserOcr(fileOrBase64, setStatusMessage);
+          if (localOcrText.trim()) {
+            setStatusMessage("인식한 기관·주소·담당자 정보를 정리 중...");
+            const localBody = new FormData();
+            localBody.set("mode", "details");
+            localBody.set("skipGemini", "true");
+            localBody.set("ocrText", localOcrText);
+            if (savedGeminiKey) localBody.set("apiKey", savedGeminiKey);
+            const localResponse = await fetch("/api/parse-image", { method: "POST", body: localBody });
+            const localData = await localResponse.json();
+            if (localData.success && localData.items?.length) {
+              onParsed(localData.items, { source: localData.source, message: localData.message });
+              return;
+            }
+          }
+        } catch {
+          // OCR 리소스 로딩 실패 시 기존 Vision 분석 경로를 사용한다.
+        }
+        setStatusMessage("AI가 이미지의 세부정보를 확인 중...");
+      }
+
       // 1차 요청: Gemini API 키가 서버(.env.local)나 로컬스토리지에 있으면 즉시 Vision 분석
       const res = await fetch("/api/parse-image", {
         method: "POST",
@@ -141,7 +194,7 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
 
       // 2차 폴백: Gemini API 키가 없거나 호출 실패하여 OCR이 필요한 경우 브라우저 OCR 작동
       if (data.needsOcr && fileOrBase64) {
-        const ocrText = await runBrowserOcr(fileOrBase64, (msg) => setStatusMessage(msg));
+        const ocrText = localOcrText ?? await runBrowserOcr(fileOrBase64, (msg) => setStatusMessage(msg));
         if (ocrText && ocrText.trim()) {
           setStatusMessage("추출된 텍스트에서 강의 일정을 구조화하는 중...");
           const ocrRes = await fetch("/api/parse-image", {
@@ -176,6 +229,7 @@ export const ImageParserDropzone = forwardRef<ImageParserDropzoneHandle, ImagePa
       console.error(err);
       alert(roleText(String("이미지 분석 중 오류가 발생했습니다.")));
     } finally {
+      processingRef.current = false;
       setIsLoading(false);
       setTimeout(() => setStatusMessage(null), 3000);
     }

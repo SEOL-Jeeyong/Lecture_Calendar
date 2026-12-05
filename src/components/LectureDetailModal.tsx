@@ -2,6 +2,7 @@
 import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useEffect, useRef } from "react";
+import { ImageParserDropzone, ImageParserDropzoneHandle } from "./ImageParserDropzone";
 import { flushSync } from "react-dom";
 import { useSession } from "next-auth/react";
 import { LectureItem } from "@/types/lecture";
@@ -58,6 +59,7 @@ import {
   Bell,
   Briefcase,
   FileText,
+  UploadCloud,
   DollarSign,
   CheckCircle2,
   Circle,
@@ -260,6 +262,28 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
   // 스마트폰(모바일) 환경 감지 (전화번호 활성화 및 모바일 전용 기능 분기)
   const [isMobileDevice, setIsMobileDevice] = useState<boolean>(() => checkIsMobileDevice());
   // 세부 내용 편집 모드 여부 (스마트폰에서는 보기 모드 기본, PC에서는 항상 편집 모드 유지)
+  const detailImageParserRef = useRef<ImageParserDropzoneHandle>(null);
+  const [isDetailImageDragging, setIsDetailImageDragging] = useState(false);
+  const detailDragDepthRef = useRef(0);
+
+  useEffect(() => {
+    const resetDrag = () => {
+      detailDragDepthRef.current = 0;
+      setIsDetailImageDragging(false);
+    };
+    resetDrag();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") resetDrag();
+    };
+    window.addEventListener("dragend", resetDrag);
+    window.addEventListener("drop", resetDrag);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("dragend", resetDrag);
+      window.removeEventListener("drop", resetDrag);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen, item?.id]);
   const [isEditingDescription, setIsEditingDescription] = useState<boolean>(false);
 
   // PC 버전 모달 창 사용자 정의 높이 상태 (localStorage 연동)
@@ -2607,7 +2631,63 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           )}
 
           {/* 항목 칸막이를 없애고 1~8번 번호와 줄바꿈 텍스트로 구글 캘린더와 동일하게 기록하는 통합 영역 */}
-          <div className="space-y-2.5">
+          <div className="relative space-y-2.5" data-detail-image-dropzone
+            onPaste={(e) => {
+              const image = Array.from(e.clipboardData.items).find(x => x.type.startsWith("image/"))?.getAsFile();
+              if (image) { e.preventDefault(); e.stopPropagation(); detailImageParserRef.current?.processFile(image); }
+            }}
+            onDragEnter={(e) => {
+              if (!Array.from(e.dataTransfer.items).some(x => x.type.startsWith("image/"))) return;
+              e.preventDefault(); e.stopPropagation();
+              detailDragDepthRef.current += 1;
+              setIsDetailImageDragging(true);
+            }}
+            onDragOver={(e) => {
+              if (!Array.from(e.dataTransfer.items).some(x => x.type.startsWith("image/"))) return;
+              e.preventDefault(); e.stopPropagation();
+              e.dataTransfer.dropEffect = "copy";
+              setIsDetailImageDragging(true);
+            }}
+            onDragLeave={(e) => {
+              e.stopPropagation();
+              detailDragDepthRef.current = Math.max(0, detailDragDepthRef.current - 1);
+              if (detailDragDepthRef.current === 0) setIsDetailImageDragging(false);
+            }}
+            onDrop={(e) => {
+              detailDragDepthRef.current = 0;
+              setIsDetailImageDragging(false);
+              const image = Array.from(e.dataTransfer.files).find(x => x.type.startsWith("image/"));
+              if (image) { e.preventDefault(); e.stopPropagation(); detailImageParserRef.current?.processFile(image); }
+            }}>
+            {isDetailImageDragging && (
+              <div role="status" data-detail-image-drop-overlay className="pointer-events-none absolute inset-0 z-20 !mt-0 flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-indigo-500 bg-white/90 px-4 py-8 text-center backdrop-blur-sm shadow-lg">
+                <div className="rounded-2xl bg-indigo-50 p-3 text-indigo-600">
+                  <UploadCloud className="h-8 w-8" />
+                </div>
+                <p className="text-sm font-bold text-indigo-800">여기에 이미지를 놓아주세요</p>
+                <p className="text-xs text-slate-500">기관명·주소·담당자 정보를 분석해 현재 일정에 채웁니다</p>
+              </div>
+            )}
+            <ImageParserDropzone ref={detailImageParserRef} hidden disabled detailsOnly onParsed={(items) => {
+              if (items.length !== 1) { alert(roleText(String("현재 일정 하나의 정보만 담긴 이미지를 사용해 주세요."))); return; }
+              setFormData(prev => {
+                if (!prev || prev.id !== formData.id) return prev;
+                const merged = { ...prev };
+                const structured = parseStructuredLectureSections(prev.rawDescription || "");
+                if (structured?.isStructured) Object.assign(merged, structured);
+                const fields = ["organization", "orgAddress", "contactPerson", "contactPhone1", "contactPhone2", "visitLocation", "lectureLocation", "lectureTopic", "targetAgeOrGrade", "targetHeadcount", "parking", "supplies"] as const;
+                for (const field of fields) {
+                  const value = items[0][field];
+                  if (typeof value === "string" && value.trim()) merged[field] = value.trim();
+                }
+                if (items[0].fee && items[0].fee > 0) merged.fee = items[0].fee;
+                merged.notes = Array.from(new Set([merged.notes, items[0].notes].filter(Boolean))).join("\n");
+                if (!structured?.isStructured && prev.rawDescription?.trim()) merged.notes = [prev.rawDescription, merged.notes].filter(Boolean).join("\n");
+                merged.rawDescription = formatStructuredLectureText(merged);
+                return merged;
+              });
+            }} />
+            <p className="text-[11px] text-slate-500">이미지 붙여넣기(Ctrl+V) 또는 끌어 놓기로 기관명·주소·담당자 분석 후 저장</p>
             {/* 단일 통합 텍스트창 (스마트폰 앱에서는 전화번호 링크가 활성화되는 보기 모드 제공, PC 앱에서는 항상 편집 textarea 유지) */}
             <div>
               <div className="flex items-center justify-between mb-1">

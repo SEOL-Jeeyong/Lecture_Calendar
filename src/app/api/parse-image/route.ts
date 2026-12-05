@@ -3,7 +3,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { LectureItem } from "@/types/lecture";
-import { parseScheduleRowsFromText, isValidContactPerson, mergeConsecutiveLectures, extractLectureTopic } from "@/lib/parser";
+import { parseLectureText, parseScheduleRowsFromText, isValidContactPerson, mergeConsecutiveLectures, extractLectureTopic } from "@/lib/parser";
 import { resolveShortLocationName, normalizeGeminiApiKey } from "@/lib/traffic";
 import { resolveAvailableGeminiModels } from "@/lib/geminiModelResolver";
 import { resolveEffectiveServerKey } from "@/lib/serverUserConfig";
@@ -134,6 +134,7 @@ function extractJsonArrayFromText(responseText: string): Partial<LectureItem>[] 
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
+    const detailsOnly = formData.get("mode") === "details";
     const file = formData.get("image") as File | null;
     const base64Data = formData.get("base64") as string | null;
     const ocrText = formData.get("ocrText") as string | null;
@@ -181,7 +182,7 @@ export async function POST(req: NextRequest) {
       const genAI = new GoogleGenerativeAI(apiKey);
       const currentYear = new Date().getFullYear();
 
-      const prompt = `
+      const schedulePrompt = (detailsOnly ? "기존 일정의 세부정보를 보완하는 작업입니다. 날짜와 시간은 없어도 됩니다. 기관명, 주소, 담당자 이름, 연락처, 방문장소, 강의장소 등 이미지에서 확인되는 정보만 추출하세요. 날짜, 시간, 제목은 만들지 마세요. 아래 스키마의 해당 항목만 채우고 나머지는 빈 문자열로 반환하세요.\n" : "") + `
 이 데이터는 강사에게 전달된 강의 배정표, 엑셀 화면 캡처, 카카오톡 또는 문자 내역입니다.
 이미지(또는 텍스트) 안에 있는 실제 강의 일정을 분석하여 다음 JSON 스키마를 만족하는 배열 형태([ { ... } ])로만 응답해 주세요.
 주의사항:
@@ -214,8 +215,12 @@ export async function POST(req: NextRequest) {
 ]
 `;
 
+      const prompt = detailsOnly
+        ? '이미지에서 강의 기관과 담당자 정보를 추출하세요. Return only a JSON array of objects with keys organization,orgAddress,contactPerson,contactPhone1,contactPhone2,visitLocation,lectureLocation,lectureTopic,targetAgeOrGrade,targetHeadcount,fee,parking,supplies,notes. Keep Korean text unchanged. Missing strings: "", missing fee: 0. Do not invent values, dates or times. One object per institution. orgAddress is street address; lectureLocation is room/floor. contactPerson에는 사람 이름만 넣으세요.'
+        : schedulePrompt;
+
       let lastGeminiError: any = null;
-      const { models: candidateModels, listError } = await resolveAvailableGeminiModels(apiKey);
+      const { models: candidateModels, listError } = await resolveAvailableGeminiModels(apiKey, detailsOnly ? { fastVision: true, preferLite: true } : undefined);
 
       if (listError) {
         const listClassified = classifyGeminiError(new Error(listError));
@@ -227,7 +232,7 @@ export async function POST(req: NextRequest) {
       const skipModelCalls =
         Boolean(listError) && classifyGeminiError(new Error(listError)).isFatalKeyError;
 
-      for (const modelName of skipModelCalls ? [] : candidateModels) {
+      for (const modelName of skipModelCalls ? [] : detailsOnly ? candidateModels.slice(0, 1) : candidateModels) {
         try {
           const model = genAI.getGenerativeModel({
             model: modelName,
@@ -246,7 +251,7 @@ export async function POST(req: NextRequest) {
             parts.push(`\n[참고 추출 텍스트]:\n${ocrText}`);
           }
 
-          const result = await model.generateContent(parts);
+          const result = await model.generateContent(parts, detailsOnly ? { timeout: 6000 } : undefined);
           const responseText = result.response.text();
           const parsedList = extractJsonArrayFromText(responseText);
 
@@ -274,7 +279,7 @@ export async function POST(req: NextRequest) {
               };
             });
             // 만약 LLM이 연속강의를 개별 행으로 나누어 반환한 경우에도 10~20분(최대 30분) 간격 연속강의를 1개의 긴 일정으로 병합 및 제목 뒤에 (N) 표시 보장
-            const mergedList = mergeConsecutiveLectures(normalizedList);
+            const mergedList = detailsOnly ? normalizedList : mergeConsecutiveLectures(normalizedList);
             return NextResponse.json({
               success: true,
               items: mergedList,
@@ -306,6 +311,22 @@ export async function POST(req: NextRequest) {
 
     // 2. Gemini API Key가 없거나 호출 실패 시: 클라이언트 OCR 또는 클립보드에서 추출된 텍스트(ocrText)로 실제 파싱 수행
     if (ocrText && ocrText.trim().length > 0) {
+      if (detailsOnly) {
+        const details = parseLectureText({ description: ocrText });
+        // 라벨이 있는 단일 정보 이미지: 날짜가 없어도 값 자체를 추출한다.
+        const labels: [keyof LectureItem, string][] = [
+          ["organization", "기관명|기관이름|학교명"], ["orgAddress", "기관주소|주소"],
+          ["contactPhone1", "담당자 연락처|담당자연락처|연락처|전화번호"],
+          ["contactPerson", "담당자 이름|담당자명|담당자"],
+          ["lectureLocation", "강의장소"], ["visitLocation", "방문장소(?:\\(대기장소\\))?|대기장소"],
+        ];
+        for (const [field, label] of labels) {
+          const match = ocrText.match(new RegExp(`(?:^|\\n)\\s*(?:\\d+[.)]\\s*)?(?:${label})\\s*[:：]\\s*([^\\n]+)`, "i"));
+          if (match) Object.assign(details, { [field]: match[1].trim() });
+        }
+        const useful = [details.organization, details.orgAddress, details.contactPerson, details.contactPhone1, details.lectureLocation, details.visitLocation].some(Boolean);
+        return NextResponse.json({ success: useful, items: useful ? [details] : [], source: "local-ocr", message: useful ? "이미지의 세부정보를 추출했습니다." : "기관명·주소·담당자 정보를 인식하지 못했습니다. 더 선명한 이미지를 사용해 주세요." });
+      }
       const parsedItems = parseScheduleRowsFromText(ocrText).map((it) => ({
         ...it,
         // 4번 판정기준: 사용자가 직접 이미지를 Ctrl+V 해서 업로드한 경우 무조건 강의 일정(isLecture: true)

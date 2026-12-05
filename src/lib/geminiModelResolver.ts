@@ -103,15 +103,17 @@ function scoreModel(modelId: string, preferLite: boolean): number {
  */
 export async function resolveAvailableGeminiModels(
   apiKey: string,
-  options?: { preferLite?: boolean }
+  options?: { preferLite?: boolean; fastVision?: boolean }
 ): Promise<{ models: string[]; listError?: string }> {
   const preferLite = Boolean(options?.preferLite);
+  const score = (model: string) => scoreModel(model, preferLite) +
+    (options?.fastVision && /flash/.test(model) ? 2000 : 0);
   const cacheKey = `${apiKey.slice(0, 12)}_${apiKey.slice(-4)}`;
   const cached = modelCache.get(cacheKey);
 
   if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS && cached.models.length > 0) {
     const sorted = [...cached.models].sort(
-      (a, b) => scoreModel(b, preferLite) - scoreModel(a, preferLite)
+      (a, b) => score(b) - score(a)
     );
     return { models: sorted };
   }
@@ -120,7 +122,7 @@ export async function resolveAvailableGeminiModels(
     const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
       apiKey
     )}`;
-    const res = await fetch(url, { method: "GET", cache: "no-store" });
+    const res = await fetch(url, { method: "GET", cache: "no-store", signal: AbortSignal.timeout(3000) });
     const data = await res.json();
 
     if (!res.ok || data?.error) {
@@ -151,7 +153,7 @@ export async function resolveAvailableGeminiModels(
         });
 
         const sorted = [...discovered].sort(
-          (a, b) => scoreModel(b, preferLite) - scoreModel(a, preferLite)
+          (a, b) => score(b) - score(a)
         );
         return { models: sorted.slice(0, 6) };
       }

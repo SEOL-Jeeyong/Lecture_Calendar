@@ -1,7 +1,7 @@
 "use client";
 import { useUserRole } from "@/components/UserRoleProvider";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { useSession, signIn, signOut } from "next-auth/react";
 import { RefreshCw, LogIn, LogOut, Navigation, Loader2, Smartphone } from "lucide-react";
 import { InstallPromptModal } from "./InstallPromptModal";
@@ -38,8 +38,6 @@ export const Header: React.FC<HeaderProps> = ({
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
   const [isAutoOpenedInstallModal, setIsAutoOpenedInstallModal] = useState(false);
   const [externalRedirectTriggered, setExternalRedirectTriggered] = useState(false);
-  const headerRef = useRef<HTMLElement>(null);
-  const [mobileHeaderHeight, setMobileHeaderHeight] = useState<number>(49);
 
   // PWA 서비스 워커 등록·설치 이벤트 리스너 초기화 및 외부 브라우저 전환(?install_app=1) 자동 팝업 처리
   useEffect(() => {
@@ -84,21 +82,6 @@ export const Header: React.FC<HeaderProps> = ({
     setIsInstallModalOpen(true);
   };
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const updateHeight = () => {
-      if (headerRef.current && window.innerWidth < 640) {
-        const h = headerRef.current.offsetHeight;
-        if (h > 0) {
-          setMobileHeaderHeight(h);
-        }
-      }
-    };
-    updateHeight();
-    window.addEventListener("resize", updateHeight);
-    return () => window.removeEventListener("resize", updateHeight);
-  }, [status]);
-
   const handleGoogleLogin = async () => {
     setIsSigningIn(true);
     try {
@@ -113,9 +96,8 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       <header
-        ref={headerRef}
         data-app-top-header="true"
-        className="fixed top-0 left-0 right-0 z-[46] sm:static sm:z-auto bg-white/95 sm:bg-transparent backdrop-blur-md sm:backdrop-blur-none border-b border-slate-200/80 sm:border-b-0 px-1.5 sm:px-4 lg:px-8 py-1.5 sm:py-3 transition-all"
+        className="app-top-header sticky top-0 left-0 right-0 z-[46] sm:static sm:z-auto bg-white/95 sm:bg-transparent backdrop-blur-md sm:backdrop-blur-none border-b border-slate-200/80 sm:border-b-0 px-1.5 sm:px-4 lg:px-8 py-1.5 sm:py-3 transition-colors"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-1 sm:gap-3">
           {/* 좌측: 강의캘린더 공식 로고(PC/스마트폰 공용 고해상도 축소본) + PWA 앱 설치 뱃지 */}
@@ -238,13 +220,6 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       </header>
-
-      {/* 스마트폰에서 최상단 '강의 캘린더' 라인이 화면 맨 위(top-0)에 고정될 때 레이아웃 밀림 방지용 스페이서 */}
-      <div
-        style={{ height: `${mobileHeaderHeight}px` }}
-        className="sm:hidden shrink-0 pointer-events-none"
-        aria-hidden="true"
-      />
 
       {/* 앱 설치 안내 모달 */}
       <InstallPromptModal
