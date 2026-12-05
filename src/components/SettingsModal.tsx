@@ -63,8 +63,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [tempAddress, setTempAddress] = useState("");
   const [isTodayOnly, setIsTodayOnly] = useState(false);
   const [isBaseAddressValid, setIsBaseAddressValid] = useState<boolean | null>(true);
+  const [baseAddressError, setBaseAddressError] = useState("");
   const [isValidatingBaseAddress, setIsValidatingBaseAddress] = useState(false);
   const [isTempAddressValid, setIsTempAddressValid] = useState<boolean | null>(true);
+  const [tempAddressError, setTempAddressError] = useState("");
   const [isValidatingTempAddress, setIsValidatingTempAddress] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
@@ -183,7 +185,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [originAddress, tmapApiKey, geminiApiKey, isOpen, alertMode, trialStatus]);
 
   // 1. 기본주소 유효성 T맵 API 검증
-  const validateBaseAddressAsync = async (addrToValidate: string) => {
+  const validateBaseAddressAsync = async (addrToValidate: string, signal: AbortSignal) => {
     const trimmed = addrToValidate.trim();
     if (!trimmed) {
       setIsBaseAddressValid(null);
@@ -194,6 +196,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setIsValidatingBaseAddress(true);
     try {
       const res = await fetch("/api/traffic/validate-address", {
+        signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -202,16 +205,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         }),
       });
       const data = await res.json();
+      if (signal.aborted) return;
       setIsBaseAddressValid(Boolean(data?.valid));
+      setBaseAddressError(data?.message || "주소 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.");
     } catch {
-      setIsBaseAddressValid(null);
+      if (signal.aborted) return;
+      setIsBaseAddressValid(false);
+      setBaseAddressError("주소 검증 서버에 연결하지 못했거나 응답을 읽지 못했습니다. 네트워크 상태를 확인한 후 다시 시도해 주세요.");
     } finally {
-      setIsValidatingBaseAddress(false);
+      if (!signal.aborted) setIsValidatingBaseAddress(false);
     }
   };
 
   // 2. 임시주소 유효성 T맵 API 검증
-  const validateTempAddressAsync = async (addrToValidate: string) => {
+  const validateTempAddressAsync = async (addrToValidate: string, signal: AbortSignal) => {
     const trimmed = addrToValidate.trim();
     if (!trimmed) {
       setIsTempAddressValid(null);
@@ -222,6 +229,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setIsValidatingTempAddress(true);
     try {
       const res = await fetch("/api/traffic/validate-address", {
+        signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -230,44 +238,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         }),
       });
       const data = await res.json();
+      if (signal.aborted) return;
       setIsTempAddressValid(Boolean(data?.valid));
+      setTempAddressError(data?.message || "주소 확인에 실패했습니다. 잠시 후 다시 시도해 주세요.");
     } catch {
-      setIsTempAddressValid(null);
+      if (signal.aborted) return;
+      setIsTempAddressValid(false);
+      setTempAddressError("주소 검증 서버에 연결하지 못했거나 응답을 읽지 못했습니다. 네트워크 상태를 확인한 후 다시 시도해 주세요.");
     } finally {
-      setIsValidatingTempAddress(false);
+      if (!signal.aborted) setIsValidatingTempAddress(false);
     }
   };
 
   useEffect(() => {
     if (!isOpen) return;
 
+    setIsValidatingBaseAddress(false);
+    setIsBaseAddressValid(null);
     const trimmed = baseAddress.trim();
     if (!trimmed) {
       setIsBaseAddressValid(null);
       return;
     }
 
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      validateBaseAddressAsync(trimmed);
+      validateBaseAddressAsync(trimmed, controller.signal);
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [baseAddress, tmapKey, isOpen]);
 
   useEffect(() => {
     if (!isOpen || !isTodayOnly) return;
 
+    setIsValidatingTempAddress(false);
+    setIsTempAddressValid(null);
     const trimmed = tempAddress.trim();
     if (!trimmed) {
       setIsTempAddressValid(null);
       return;
     }
 
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      validateTempAddressAsync(trimmed);
+      validateTempAddressAsync(trimmed, controller.signal);
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [tempAddress, isTodayOnly, tmapKey, isOpen]);
 
   // 현재 브라우저 GPS 위치를 가져와 오늘 하루 출발지로 등록
@@ -669,7 +687,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ) : isBaseAddressValid === false ? (
                     <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span>T맵에서 검색되지 않는 주소입니다. 정확한 주소 또는 건물명을 입력해 주세요.</span>
+                      <span>{baseAddressError}</span>
                     </div>
                   ) : null}
                 </div>
@@ -789,7 +807,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ) : isTempAddressValid === false ? (
                     <div className="w-full px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200/80 text-[11px] font-semibold text-amber-700 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span>T맵에서 검색되지 않는 주소입니다. 정확한 주소 또는 건물명을 입력해 주세요.</span>
+                      <span>{tempAddressError}</span>
                     </div>
                   ) : null}
                 </div>

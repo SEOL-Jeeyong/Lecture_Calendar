@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveEffectiveServerKey } from "@/lib/serverUserConfig";
 
+type ValidationFailure = { code: string; message: string; upstreamStatus?: number };
+
+function upstreamFailure(status: number): ValidationFailure {
+  if (status === 401) return { code: "TMAP_AUTH_ERROR", upstreamStatus: status, message: "T맵 API 키 인증에 실패했습니다 (HTTP 401). 등록한 API 키를 확인해 주세요." };
+  if (status === 403) return { code: "TMAP_PERMISSION_ERROR", upstreamStatus: status, message: "T맵 API 접근이 거부되었습니다 (HTTP 403). API 키의 사용 권한과 이용 한도를 확인해 주세요." };
+  if (status === 429) return { code: "TMAP_RATE_LIMIT", upstreamStatus: status, message: "T맵 API 호출 한도를 초과했습니다 (HTTP 429). 잠시 후 다시 시도하거나 API 이용 한도를 확인해 주세요." };
+  return { code: "TMAP_UPSTREAM_ERROR", upstreamStatus: status, message: `T맵 주소 검색 요청에 실패했습니다 (HTTP ${status}). 잠시 후 다시 시도해 주세요.` };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -11,9 +20,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ valid: false, message: "주소가 비어 있습니다." });
     }
 
-    const { apiKey: appKey } = await resolveEffectiveServerKey("tmap", clientApiKey, req, {
+    const { apiKey: appKey, message: keyMessage } = await resolveEffectiveServerKey("tmap", clientApiKey, req, {
       allowWhenExpired: true,
     });
+    if (!appKey) {
+      return NextResponse.json({ valid: false, code: "TMAP_KEY_MISSING", message: keyMessage || "T맵 API 키가 설정되어 있지 않습니다. API 키를 등록해 주세요." });
+    }
+    const failures: ValidationFailure[] = [];
+    let hadCandidates = false;
+    const recordFailure = (status: number) => {
+      const failure = upstreamFailure(status);
+      failures.push(failure);
+      return failure;
+    };
 
     // 1차: T맵 공식 주소 지오코딩 API (/tmap/geo/fullAddrGeo) - 지명, 도로명주소, 지번주소 판별
     try {
@@ -22,11 +41,16 @@ export async function POST(req: NextRequest) {
         headers: { appKey, Accept: "application/json" },
         cache: "no-store",
       });
+      if (!geoRes.ok) {
+        const failure = recordFailure(geoRes.status);
+        if ([401, 403, 429].includes(geoRes.status)) return NextResponse.json({ valid: false, ...failure });
+      }
 
       if (geoRes.ok && geoRes.status !== 204) {
         const geoData = await geoRes.json();
         const coords = geoData?.coordinateInfo?.coordinate;
         if (Array.isArray(coords) && coords.length > 0) {
+          hadCandidates = true;
           const first = coords[0];
           const matchFlag = (first.matchFlag || "").trim();
           const newMatchFlag = (first.newMatchFlag || "").trim();
@@ -66,6 +90,7 @@ export async function POST(req: NextRequest) {
         }
       }
     } catch {
+      failures.push({ code: "TMAP_CONNECTION_ERROR", message: "T맵 주소 검색 중 통신 오류가 발생했거나 응답을 해석하지 못했습니다. 잠시 후 다시 시도해 주세요." });
       // 2차 POI 검색으로 폴백
     }
 
@@ -76,6 +101,10 @@ export async function POST(req: NextRequest) {
         headers: { appKey, Accept: "application/json" },
         cache: "no-store",
       });
+      if (!poiRes.ok) {
+        const failure = recordFailure(poiRes.status);
+        if ([401, 403, 429].includes(poiRes.status)) return NextResponse.json({ valid: false, ...failure });
+      }
 
       if (poiRes.ok && poiRes.status !== 204) {
         const poiText = await poiRes.text();
@@ -83,6 +112,7 @@ export async function POST(req: NextRequest) {
           const poiData = JSON.parse(poiText);
           const pois = poiData?.searchPoiInfo?.pois?.poi;
           if (Array.isArray(pois) && pois.length > 0) {
+            hadCandidates = true;
             const matchedPoi = pois.find((p: any) => {
               const cleanName = (p.name || "").replace(/\[.*?\]/g, "").trim();
               const addrTokens = [p.upperAddrName, p.middleAddrName, p.lowerAddrName, p.detailAddrName, p.roadName]
@@ -124,17 +154,20 @@ export async function POST(req: NextRequest) {
         }
       }
     } catch {
-      // 실패 처리
+      failures.push({ code: "TMAP_CONNECTION_ERROR", message: "T맵 주소 검색 중 통신 오류가 발생했거나 응답을 해석하지 못했습니다. 잠시 후 다시 시도해 주세요." });
     }
 
+    if (failures.length) return NextResponse.json({ valid: false, ...failures[0] });
     return NextResponse.json({
       valid: false,
-      message: "T맵에서 검색되지 않는 주소입니다.",
+      code: hadCandidates ? "ADDRESS_MATCH_REJECTED" : "ADDRESS_NOT_FOUND",
+      message: hadCandidates
+        ? "T맵 검색 결과는 있지만 입력 주소와 일치하는 위치를 확인하지 못했습니다. 도로명·건물번호 또는 지번을 포함해 입력해 주세요."
+        : "T맵에서 주소 검색 결과가 없습니다. 정확한 주소 또는 건물명을 입력해 주세요.",
     });
-  } catch (error: any) {
-    console.error("validate-address error:", error);
+  } catch {
     return NextResponse.json(
-      { valid: false, message: error?.message || "주소 검증 서버 오류" },
+      { valid: false, code: "ADDRESS_VALIDATION_ERROR", message: "주소 검증 서버에서 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." },
       { status: 200 }
     );
   }
