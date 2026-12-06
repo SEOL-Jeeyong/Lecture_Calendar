@@ -7,6 +7,7 @@ import { RefreshCw, LogIn, LogOut, Navigation, Loader2, Smartphone } from "lucid
 import { InstallPromptModal } from "./InstallPromptModal";
 import { TrialStatusInfo } from "./SettingsModal";
 import { pushModalHistoryStep } from "@/lib/useModalEscape";
+import { installHeaderSafeAreaFallback } from "@/lib/headerSafeArea";
 import {
   consumeAutoInstallQueryFlag,
   detectInstallEnvironment,
@@ -38,6 +39,8 @@ export const Header: React.FC<HeaderProps> = ({
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
   const [isAutoOpenedInstallModal, setIsAutoOpenedInstallModal] = useState(false);
   const [externalRedirectTriggered, setExternalRedirectTriggered] = useState(false);
+
+  useEffect(() => installHeaderSafeAreaFallback(), []);
 
   // PWA 서비스 워커 등록·설치 이벤트 리스너 초기화 및 외부 브라우저 전환(?install_app=1) 자동 팝업 처리
   useEffect(() => {
