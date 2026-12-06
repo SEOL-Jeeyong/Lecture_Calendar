@@ -97,7 +97,7 @@ export const Header: React.FC<HeaderProps> = ({
     <>
       <header
         data-app-top-header="true"
-        className="app-top-header sticky top-0 left-0 right-0 z-[46] sm:static sm:z-auto bg-white/95 sm:bg-transparent backdrop-blur-md sm:backdrop-blur-none border-b border-slate-200/80 sm:border-b-0 px-1.5 sm:px-4 lg:px-8 py-1.5 sm:py-3 transition-colors"
+        className="app-top-header sticky top-0 left-0 right-0 z-[46] sm:static sm:z-auto bg-white/95 sm:bg-transparent backdrop-blur-md sm:backdrop-blur-none border-b border-slate-200/80 sm:border-b-0 px-1.5 sm:px-4 lg:px-8 pb-1.5 sm:pb-3 transition-colors"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-1 sm:gap-3">
           {/* 좌측: 강의캘린더 공식 로고(PC/스마트폰 공용 고해상도 축소본) + PWA 앱 설치 뱃지 */}

@@ -33,7 +33,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  viewportFit: "cover",
+  // 설치형 앱에서도 상태 표시줄·노치 영역을 브라우저가 제외하도록 한다.
+  // cover는 일부 Android PWA에서 상단 inset이 0으로 보고되면 헤더가 가려질 수 있다.
+  viewportFit: "contain",
   maximumScale: 1,
   userScalable: false,
   themeColor: "#2563eb",
