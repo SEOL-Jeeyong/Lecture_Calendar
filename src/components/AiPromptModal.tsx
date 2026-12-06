@@ -696,7 +696,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
             ) : (
               <>
                 <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>일정 등록하기</span>
+                <span>등록</span>
                 <Send className="w-3.5 h-3.5 opacity-80" />
               </>
             )}
