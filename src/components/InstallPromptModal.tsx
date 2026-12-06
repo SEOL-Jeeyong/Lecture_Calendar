@@ -1,5 +1,6 @@
 "use client";
 import { useUserRole } from "@/components/UserRoleProvider";
+import { roleBranding } from "@/lib/roleBranding";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -61,7 +62,8 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
   autoOpenedFromExternal = false,
   externalRedirectTriggered = false,
 }) => {
-  const { roleText } = useUserRole();
+  const { role, roleText } = useUserRole();
+  const branding = roleBranding(role);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [env, setEnv] = useState<InstallEnvironment>(DEFAULT_ENV);
   const [isInstalled, setIsInstalled] = useState(false);
@@ -202,8 +204,8 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
         <div className="px-6 pt-6 pb-4 flex items-center justify-between border-b border-slate-100">
           <div className="flex items-center space-x-3">
             <img
-              src="/icons/icon-192.png?v=5"
-              alt={roleText("강의 캘린더")}
+              src={branding.icon}
+              alt={branding.name}
               width={44}
               height={44}
               className="w-11 h-11 rounded-xl border border-slate-200/80 shadow-xs object-contain select-none shrink-0"

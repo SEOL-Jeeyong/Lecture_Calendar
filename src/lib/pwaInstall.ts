@@ -195,10 +195,11 @@ export function detectInstallEnvironment(): InstallEnvironment {
   const ua = window.navigator.userAgent || "";
   const lowerUa = ua.toLowerCase();
 
+  // 주의: 안드로이드의 다른 앱(카톡·문자·런처 등)에서 일반 브라우저(삼성 인터넷/Chrome)로
+  // 링크를 열어도 document.referrer가 "android-app://..."로 설정되므로 standalone 판정에서 제외한다.
   const isStandalone =
     window.matchMedia("(display-mode: standalone)").matches ||
-    (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
-    document.referrer.startsWith("android-app://");
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true;
 
   const isIPadOSDesktopMode =
     window.navigator.platform === "MacIntel" &&
