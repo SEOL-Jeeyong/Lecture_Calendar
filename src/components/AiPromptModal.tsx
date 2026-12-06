@@ -10,7 +10,6 @@ import { runBrowserOcr } from "@/components/ImageParserDropzone";
 import {
   Sparkles,
   X,
-  Send,
   Loader2,
   Key,
   AlertCircle,
@@ -694,11 +693,7 @@ export const AiPromptModal: React.FC<AiPromptModalProps> = ({
                 <span>{roleText(loadingMessage || "")}</span>
               </>
             ) : (
-              <>
-                <Sparkles className="w-4 h-4 text-amber-300" />
-                <span>등록</span>
-                <Send className="w-3.5 h-3.5 opacity-80" />
-              </>
+              <span>등록</span>
             )}
           </button>
         </div>
