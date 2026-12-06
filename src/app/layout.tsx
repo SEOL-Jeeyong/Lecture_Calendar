@@ -1,24 +1,33 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import "./globals.css";
 import { Providers } from "./providers";
+import { roleBranding, UserRole } from "@/lib/roleBranding";
 
-// PWA 및 SEO 메타데이터 설정
-export const metadata: Metadata = {
-  title: "강의 캘린더 - 강의일정/수납체크",
-  description: "강의 캘린더 - 강의일정/수납체크",
-  manifest: "/manifest.json?v=5",
-  applicationName: "강의 캘린더",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-    title: "강의 캘린더",
-  },
-  icons: {
-    icon: "/icons/icon-192.png?v=5",
-    shortcut: "/icons/icon-192.png?v=5",
-    apple: "/icons/icon-192.png?v=5",
-  },
-};
+// 쿠키(user_role) 기반 동적 PWA 및 SEO 메타데이터 설정
+export async function generateMetadata(): Promise<Metadata> {
+  const cookieStore = cookies();
+  const role: UserRole =
+    cookieStore.get("user_role")?.value === "socialWorker" ? "socialWorker" : "lecturer";
+  const branding = roleBranding(role);
+
+  return {
+    title: branding.title,
+    description: branding.title,
+    manifest: branding.manifest,
+    applicationName: branding.name,
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: branding.name,
+    },
+    icons: {
+      icon: branding.icon,
+      shortcut: branding.icon,
+      apple: branding.icon,
+    },
+  };
+}
 
 // 반응형 모바일 뷰포트 설정
 export const viewport: Viewport = {
@@ -35,6 +44,11 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const cookieStore = cookies();
+  const initialRole: UserRole =
+    cookieStore.get("user_role")?.value === "socialWorker" ? "socialWorker" : "lecturer";
+  const initialBranding = roleBranding(initialRole);
+
   return (
     <html lang="ko">
       <head>
@@ -42,8 +56,8 @@ export default function RootLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="강의 캘린더" />
-        <link rel="apple-touch-icon" href="/icons/icon-192.png?v=5" />
+        <meta name="apple-mobile-web-app-title" content={initialBranding.name} />
+        <link rel="apple-touch-icon" href={initialBranding.icon} />
 
         {/* 스마트폰 PWA / 모바일 브라우저 배포 즉시 최신 버전 반영 (캐시 방지) */}
         <meta httpEquiv="Cache-Control" content="no-cache, no-store, must-revalidate" />

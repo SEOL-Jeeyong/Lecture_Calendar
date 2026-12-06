@@ -6,8 +6,10 @@ export function localizeRoleText(text: string, role: UserRole): string {
 export function roleBranding(role: UserRole) {
   const welfare = role === "socialWorker";
   return {
-    name: welfare ? "복지캘린더" : "강의 캘린더",
-    title: welfare ? "복지캘린더 - 복지일정" : "강의 캘린더 - 강의일정/수납체크",
-    manifest: welfare ? "/manifest-welfare.json" : "/manifest.json?v=5",
+    name: welfare ? "복지 캘린더" : "강의 캘린더",
+    title: welfare ? "복지 캘린더 - 복지일정" : "강의 캘린더 - 강의일정/수납체크",
+    manifest: "/api/manifest",
+    icon: welfare ? "/icons/welfare-icon-192.png?v=6" : "/icons/icon-192.png?v=6",
+    themeColor: welfare ? "#15803d" : "#2563eb",
   };
 }
