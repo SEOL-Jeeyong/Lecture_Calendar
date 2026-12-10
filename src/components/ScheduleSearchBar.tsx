@@ -3,7 +3,7 @@ import { useUserRole } from "@/components/UserRoleProvider";
 
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { LectureItem } from "@/types/lecture";
-import { Search, X, Calendar, MapPin, Clock, GraduationCap, ChevronRight } from "lucide-react";
+import { Search, X, Calendar, MapPin, Clock, GraduationCap, ChevronRight, Loader2 } from "lucide-react";
 import { format, isValid } from "date-fns";
 import { ko } from "date-fns/locale";
 import { hasActiveModal } from "@/lib/useModalEscape";
@@ -49,9 +49,89 @@ export function matchLectureSearch(item: LectureItem, query: string): boolean {
   return keywords.every((kw) => targetText.includes(kw));
 }
 
+const REMOTE_SEARCH_DEBOUNCE_MS = 300;
+const REMOTE_SEARCH_CACHE_TTL_MS = 30_000;
+const REMOTE_SEARCH_CACHE_MAX_SIZE = 30;
+
+interface RemoteSearchCacheEntry {
+  events: LectureItem[];
+  isMock: boolean;
+  fetchedAt: number;
+}
+
+// PC/모바일 검색 바 인스턴스 간 중복 요청을 방지하는 모듈 레벨 캐시 및 인플라이트 맵
+const remoteSearchCache = new Map<string, RemoteSearchCacheEntry>();
+const inFlightRemoteSearches = new Map<string, Promise<RemoteSearchCacheEntry>>();
+
+function getCachedRemoteSearch(key: string): RemoteSearchCacheEntry | null {
+  const entry = remoteSearchCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.fetchedAt > REMOTE_SEARCH_CACHE_TTL_MS) {
+    remoteSearchCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function setCachedRemoteSearch(key: string, entry: RemoteSearchCacheEntry) {
+  if (remoteSearchCache.size >= REMOTE_SEARCH_CACHE_MAX_SIZE) {
+    const oldestKey = remoteSearchCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      remoteSearchCache.delete(oldestKey);
+    }
+  }
+  remoteSearchCache.set(key, entry);
+}
+
+async function fetchRemoteCalendarSearch(query: string): Promise<RemoteSearchCacheEntry> {
+  const normalizedKey = query.trim().toLowerCase();
+  const cached = getCachedRemoteSearch(normalizedKey);
+  if (cached) return cached;
+
+  const existing = inFlightRemoteSearches.get(normalizedKey);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<RemoteSearchCacheEntry> => {
+    try {
+      const res = await fetch(
+        `/api/calendar/search?q=${encodeURIComponent(query.trim())}`,
+        { cache: "no-store" }
+      );
+      const data = await res.json();
+      if (data?.isMock) {
+        const mockEntry: RemoteSearchCacheEntry = {
+          events: [],
+          isMock: true,
+          fetchedAt: Date.now(),
+        };
+        setCachedRemoteSearch(normalizedKey, mockEntry);
+        return mockEntry;
+      }
+      if (!res.ok || !data?.success || !Array.isArray(data.events)) {
+        return { events: [], isMock: false, fetchedAt: Date.now() };
+      }
+      const entry: RemoteSearchCacheEntry = {
+        events: data.events,
+        isMock: false,
+        fetchedAt: Date.now(),
+      };
+      setCachedRemoteSearch(normalizedKey, entry);
+      return entry;
+    } catch {
+      return { events: [], isMock: false, fetchedAt: Date.now() };
+    } finally {
+      inFlightRemoteSearches.delete(normalizedKey);
+    }
+  })();
+
+  inFlightRemoteSearches.set(normalizedKey, promise);
+  return promise;
+}
+
 /**
  * 일정 검색 바 컴포넌트
  * - 검색어 실시간 입력 및 초기화(X 버튼)
+ * - 현재 월 일정 즉시 필터링 + 디바운스 후 구글 캘린더 전체 기간 서버 검색 병합
  * - 검색어 입력 시 드롭다운 팝오버로 검색 결과 목록 표시
  * - 위/아래 방향키(↑/↓)로 목록 하이라이트 탐색 및 Enter 선택 지원
  * - 결과 클릭/엔터 시 해당 일정 날짜로 이동 및 상세 정보 모달 열기 지원
@@ -61,36 +141,97 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
   onSearchChange,
   lectures,
   onSelectLecture,
-  placeholder = "일정 검색 (강의명, 기관, 장소 등)...",
+  placeholder = "전체 기간 일정 검색 (강의명, 기관, 장소 등)...",
   compactMobile = false,
 }) => {
   const { roleText } = useUserRole();
   const [isOpen, setIsOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
+  const [remoteResults, setRemoteResults] = useState<LectureItem[]>([]);
+  const [isRemoteSearching, setIsRemoteSearching] = useState(false);
+  const [hasRemoteSearched, setHasRemoteSearched] = useState(false);
+  const [isRemoteMock, setIsRemoteMock] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const latestQueryRef = useRef<string>("");
 
-  // 검색어에 매칭되는 일정 목록 (이동/출발 일정 제외, 날짜순 정렬)
+  // 검색어 입력 시 디바운스 후 구글 캘린더 전체 기간 검색 API 호출
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    latestQueryRef.current = trimmed;
+
+    if (!trimmed || !isOpen) {
+      setIsRemoteSearching(false);
+      if (!trimmed) {
+        setRemoteResults([]);
+        setHasRemoteSearched(false);
+      }
+      return;
+    }
+
+    const normalizedKey = trimmed.toLowerCase();
+    const cached = getCachedRemoteSearch(normalizedKey);
+    if (cached) {
+      setRemoteResults(cached.events);
+      setIsRemoteMock(cached.isMock);
+      setHasRemoteSearched(!cached.isMock);
+      setIsRemoteSearching(false);
+      return;
+    }
+
+    setIsRemoteSearching(true);
+    let cancelled = false;
+
+    const timer = setTimeout(async () => {
+      const result = await fetchRemoteCalendarSearch(trimmed);
+      if (cancelled || latestQueryRef.current !== trimmed) return;
+      setRemoteResults(result.events);
+      setIsRemoteMock(result.isMock);
+      setHasRemoteSearched(!result.isMock);
+      setIsRemoteSearching(false);
+    }, REMOTE_SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, isOpen]);
+
+  // 현재 월 로컬 검색 결과 + 구글 캘린더 전체 기간 원격 검색 결과 병합 (이동/출발 일정 제외, ID 중복 제거, 날짜순 정렬)
   const searchResults = useMemo(() => {
     const query = searchQuery.trim();
     if (!query) return [];
 
-    return lectures
-      .filter((it) => {
-        // 출발/이동 일정표는 검색 결과 목록에서 제외하고 실제 강의/일반 일정만 표시
-        if (it.isTravelItem || (it.id && it.id.startsWith("travel_"))) return false;
-        const s = (it.summary || "").trim();
-        if (s.startsWith("🚗") || s.startsWith("[출발]")) return false;
+    const isExcludedTravel = (it: LectureItem): boolean => {
+      if (it.isTravelItem || (it.id && it.id.startsWith("travel_"))) return true;
+      const s = (it.summary || "").trim();
+      return s.startsWith("🚗") || s.startsWith("[출발]");
+    };
 
-        return matchLectureSearch(it, query);
-      })
-      .sort((a, b) => {
-        const timeA = new Date(a.startDateTime).getTime();
-        const timeB = new Date(b.startDateTime).getTime();
-        return timeA - timeB;
-      });
-  }, [lectures, searchQuery]);
+    const mergedMap = new Map<string, LectureItem>();
+
+    // 1. 현재 월 메모리 일정(최신 로컬 상태) 우선 등록
+    for (const it of lectures) {
+      if (isExcludedTravel(it)) continue;
+      if (matchLectureSearch(it, query)) {
+        mergedMap.set(it.id, it);
+      }
+    }
+
+    // 2. 전체 기간 구글 서버 검색 결과 병합 (로컬에 없는 타월 일정 추가)
+    for (const it of remoteResults) {
+      if (!it?.id || mergedMap.has(it.id)) continue;
+      if (isExcludedTravel(it)) continue;
+      mergedMap.set(it.id, it);
+    }
+
+    return Array.from(mergedMap.values()).sort((a, b) => {
+      const timeA = new Date(a.startDateTime).getTime();
+      const timeB = new Date(b.startDateTime).getTime();
+      return timeA - timeB;
+    });
+  }, [lectures, remoteResults, searchQuery]);
 
   // 검색어가 변경되거나 결과가 바뀌면 하이라이트 인덱스 초기화 (검색어가 비워지면 팝업창도 즉시 닫기)
   useEffect(() => {
@@ -286,8 +427,22 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
         <div className="absolute left-0 right-0 sm:right-auto top-full mt-1.5 w-full sm:w-[380px] max-h-84 bg-white rounded-2xl shadow-xl border border-slate-200 z-[60] overflow-hidden flex flex-col animate-in fade-in-0 zoom-in-95 duration-100">
           {/* 상단 검색 결과 헤더 */}
           <div className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-100 flex items-center justify-between text-xs text-slate-600">
-            <span className="font-semibold text-slate-700">
-              검색 결과 <span className="text-blue-600 font-bold">{searchResults.length}</span>건
+            <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+              {isRemoteSearching ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600 shrink-0" />
+                  <span>전체 기간 검색 중...</span>
+                  {searchResults.length > 0 && (
+                    <span className="text-blue-600 font-bold">({searchResults.length}건)</span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span>{hasRemoteSearched && !isRemoteMock ? "전체 기간 검색 결과" : "검색 결과"}</span>
+                  <span className="text-blue-600 font-bold">{searchResults.length}</span>
+                  <span>건</span>
+                </>
+              )}
             </span>
             <span className="text-[11px] text-slate-400">↑↓ 이동 · Enter 선택</span>
           </div>
@@ -295,11 +450,18 @@ export const ScheduleSearchBar: React.FC<ScheduleSearchBarProps> = ({
           {/* 일정 목록 리스트 */}
           <div className="overflow-y-auto max-h-68 divide-y divide-slate-100">
             {searchResults.length === 0 ? (
-              <div className="px-4 py-8 text-center text-xs text-slate-400">
-                <Search className="w-8 h-8 mx-auto mb-2 text-slate-300 stroke-1" />
-                <p className="font-medium text-slate-600">검색된 일정이 없습니다</p>
-                <p className="text-[11px] text-slate-400 mt-1">다른 검색어로 다시 시도해보세요</p>
-              </div>
+              isRemoteSearching ? (
+                <div className="px-4 py-8 text-center text-xs text-slate-400">
+                  <Loader2 className="w-7 h-7 mx-auto mb-2 text-blue-500 animate-spin" />
+                  <p className="font-medium text-slate-600">전체 기간 일정을 검색하고 있습니다...</p>
+                </div>
+              ) : (
+                <div className="px-4 py-8 text-center text-xs text-slate-400">
+                  <Search className="w-8 h-8 mx-auto mb-2 text-slate-300 stroke-1" />
+                  <p className="font-medium text-slate-600">검색된 일정이 없습니다</p>
+                  <p className="text-[11px] text-slate-400 mt-1">다른 검색어로 다시 시도해보세요</p>
+                </div>
+              )
             ) : (
               searchResults.map((item, index) => {
                 const isHighlighted = index === selectedIndex;
