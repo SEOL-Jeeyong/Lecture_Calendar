@@ -90,7 +90,11 @@ const DAILY_TRIAL_TMAP_LIMIT = 50;
 const DAILY_TRIAL_GEMINI_LIMIT = 50;
 
 function getSigningSecret(): string {
-  return process.env.NEXTAUTH_SECRET || "***REDACTED_FALLBACK_SECRET***";
+  const secret = (process.env.NEXTAUTH_SECRET || "").trim();
+  if (!secret) {
+    throw new Error("NEXTAUTH_SECRET 환경변수가 설정되어 있지 않습니다.");
+  }
+  return secret;
 }
 
 function getKstDateStr(): string {

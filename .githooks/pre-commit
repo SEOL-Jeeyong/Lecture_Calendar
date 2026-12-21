@@ -1,0 +1,3 @@
+#!/bin/sh
+# 커밋 전 비밀정보·민감 파일 유출 차단 훅
+node "$(dirname "$0")/check-secrets.cjs"

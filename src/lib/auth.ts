@@ -3,15 +3,10 @@
 import { NextAuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 
-const FALLBACK_GOOGLE_CLIENT_ID =
-  "***REDACTED_GOOGLE_CLIENT_ID***";
-const FALLBACK_GOOGLE_CLIENT_SECRET =
-  "***REDACTED_GOOGLE_OAUTH_SECRET***";
-
 export function getGoogleOAuthCredentials() {
   return {
-    clientId: (process.env.GOOGLE_CLIENT_ID || FALLBACK_GOOGLE_CLIENT_ID).trim(),
-    clientSecret: (process.env.GOOGLE_CLIENT_SECRET || FALLBACK_GOOGLE_CLIENT_SECRET).trim(),
+    clientId: (process.env.GOOGLE_CLIENT_ID || "").trim(),
+    clientSecret: (process.env.GOOGLE_CLIENT_SECRET || "").trim(),
   };
 }
 
@@ -109,5 +104,5 @@ export const authOptions: NextAuthOptions = {
       return session;
     },
   },
-  secret: process.env.NEXTAUTH_SECRET || "***REDACTED_FALLBACK_SECRET***",
+  secret: process.env.NEXTAUTH_SECRET,
 };
