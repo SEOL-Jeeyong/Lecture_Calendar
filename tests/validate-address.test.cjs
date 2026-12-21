@@ -26,7 +26,7 @@ async function validate(responses, key = { apiKey: 'test-key' }) {
       return new Response(JSON.stringify(response.body ?? {}), { status: response.status ?? 200 });
     },
   });
-  const result = await exports.POST({ json: async () => ({ address: '***REDACTED_ORIGIN_ADDRESS***' }) });
+  const result = await exports.POST({ json: async () => ({ address: '화성시 테스트아파트' }) });
   return { result, calls };
 }
 
@@ -61,7 +61,7 @@ test('empty search and rejected matches have different explanations', async () =
   assert.equal((await validate([{}, rejected])).result.code, 'ADDRESS_MATCH_REJECTED');
 });
 test('successful POI fallback still works after geocoding service failure', async () => {
-  const poi = { name: '성호아파트', upperBizName: '건물/시설', middleAddrName: '화성시', frontLat: '37.2', frontLon: '127.0' };
+  const poi = { name: '테스트아파트', upperBizName: '건물/시설', middleAddrName: '화성시', frontLat: '37.2', frontLon: '127.0' };
   const { result } = await validate([{ status: 500 }, { body: { searchPoiInfo: { pois: { poi: [poi] } } } }]);
   assert.equal(result.valid, true);
   assert.equal(result.addressType, 'poi');
