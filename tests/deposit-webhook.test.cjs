@@ -31,7 +31,7 @@ function loadTsModule(relativePath) {
 }
 
 const { parseWooriPushDeposit } = loadTsModule('src/lib/wooriPushParser.ts');
-const { matchDepositToLectures } = loadTsModule('src/lib/depositMatcher.ts');
+const { matchDepositToLectures, parseSenderAliasRules } = loadTsModule('src/lib/depositMatcher.ts');
 
 function createLecture(overrides = {}) {
   return {
@@ -166,7 +166,7 @@ test('6. 이미 수납 완료(isPaid 또는 paidDate)된 강의와 비강의 일
   assert.equal(result.candidates.length, 0);
 });
 
-test('7. 동일 금액 2건 + 입금자명 미일치 → ambiguous (자동 선택 금지)', () => {
+test('7. 동일 금액 2건 + 입금자명 미일치 → not_found (엄격 매칭: 참고 후보만 유지)', () => {
   const parsed = parseWooriPushDeposit({ text: '입금 250,000원 알수없는입금자' });
   const lectures = [
     createLecture({ id: 'evt-a', organization: '가나초등학교', summary: '가나초 강의', contactPerson: '박민수' }),
@@ -174,7 +174,7 @@ test('7. 동일 금액 2건 + 입금자명 미일치 → ambiguous (자동 선�
   ];
 
   const result = matchDepositToLectures(parsed, lectures);
-  assert.equal(result.status, 'ambiguous');
+  assert.equal(result.status, 'not_found');
   assert.equal(result.matched, undefined);
   assert.equal(result.candidates.length, 2);
 });
@@ -257,7 +257,7 @@ test('12. rawDescription 템플릿 상투어 2글자 오매칭 방지 및 명시
     createLecture({ id: 'evt-1', organization: '가나초', summary: '특강A', contactPerson: '박민수', rawDescription: '교육 안내 및 주차 안내' }),
     createLecture({ id: 'evt-2', organization: '다라중', summary: '특강B', contactPerson: '이영희', rawDescription: '사전 안내 및 자료 안내' }),
   ]);
-  assert.equal(boilerplateResult.status, 'ambiguous');
+  assert.equal(boilerplateResult.status, 'not_found');
   assert.equal(boilerplateResult.candidates[0].nameMatched, false);
   assert.equal(boilerplateResult.candidates[1].nameMatched, false);
 
@@ -278,4 +278,164 @@ test('12. rawDescription 템플릿 상투어 2글자 오매칭 방지 및 명시
   ]);
   assert.equal(threeCharResult.status, 'matched');
   assert.equal(threeCharResult.matched.eventId, 'evt-2');
+});
+
+test('13. 동일 금액 2건 + 입금자명 2건 모두 일치 → ambiguous (자동 선택 금지)', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 세종중학교' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({ id: 'evt-a', organization: '세종중학교', summary: '오전 특강' }),
+    createLecture({ id: 'evt-b', organization: '세종중학교', summary: '오후 특강' }),
+  ]);
+  assert.equal(result.status, 'ambiguous');
+  assert.equal(result.matched, undefined);
+  assert.equal(result.candidates.length, 2);
+});
+
+test('14. 엄격 매칭: 금액만 일치하고 입금자명 완전 불일치 → not_found (참고 후보 유지)', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 박가상' });
+  const result = matchDepositToLectures(parsed, [createLecture({ fee: 250000 })]);
+
+  assert.equal(result.status, 'not_found');
+  assert.equal(result.matched, undefined);
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].nameMatched, false);
+});
+
+test('15. aliasRules 기본 매칭 (matchAll + senders)', () => {
+  const aliasRules = parseSenderAliasRules(
+    JSON.stringify([
+      {
+        matchAll: ['알파강의'],
+        senders: ['예시기관A', '가상협력단'],
+      },
+    ]),
+  );
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 예시기관A' });
+  const result = matchDepositToLectures(
+    parsed,
+    [createLecture({ id: 'evt-alpha', organization: '알파센터', summary: '알파강의 특강' })],
+    aliasRules,
+  );
+
+  assert.equal(result.status, 'matched');
+  assert.equal(result.matched.eventId, 'evt-alpha');
+  assert.equal(result.matched.nameMatched, true);
+});
+
+test('16. exclusive: true 구체 규칙 우선 및 배타 차단 (exclude 동작 포함)', () => {
+  const aliasRules = parseSenderAliasRules(
+    JSON.stringify([
+      {
+        matchAll: ['알파센터', '가상슈퍼비전'],
+        senders: ['가상정보원'],
+        exclusive: true,
+      },
+      {
+        matchAll: ['알파센터'],
+        exclude: ['가상슈퍼비전'],
+        senders: ['알파운영단'],
+      },
+    ]),
+  );
+
+  const supervisionLecture = createLecture({
+    id: 'evt-supervision',
+    organization: '알파센터',
+    summary: '알파센터 가상슈퍼비전',
+  });
+  const ok = matchDepositToLectures(
+    parseWooriPushDeposit({ text: '입금 250,000원 가상정보원' }),
+    [supervisionLecture],
+    aliasRules,
+  );
+  assert.equal(ok.status, 'matched');
+  assert.equal(ok.matched.eventId, 'evt-supervision');
+
+  // 배타 규칙에 걸려 다른 별칭 규칙·폴백으로 내려가지 않고 차단됨
+  const blocked = matchDepositToLectures(
+    parseWooriPushDeposit({ text: '입금 250,000원 알파운영단' }),
+    [supervisionLecture],
+    aliasRules,
+  );
+  assert.equal(blocked.status, 'not_found');
+  assert.equal(blocked.candidates.length, 1);
+  assert.equal(blocked.candidates[0].nameMatched, false);
+
+  // exclude 대상이 없는 일반 강의는 두 번째 규칙으로 매칭됨
+  const normalLecture = createLecture({
+    id: 'evt-alpha-normal',
+    organization: '일반기관',
+    summary: '알파센터 기초강의',
+  });
+  const normalMatched = matchDepositToLectures(
+    parseWooriPushDeposit({ text: '입금 250,000원 알파운영단' }),
+    [normalLecture],
+    aliasRules,
+  );
+  assert.equal(normalMatched.status, 'matched');
+  assert.equal(normalMatched.matched.eventId, 'evt-alpha-normal');
+});
+
+test('17. 잘못된 DEPOSIT_SENDER_ALIASES_JSON 입력 시 throw 없이 [] 반환', () => {
+  const invalidInputs = [
+    undefined,
+    '',
+    '   ',
+    '{not-json',
+    '{}',
+    '"string"',
+    '123',
+    JSON.stringify([
+      null,
+      'invalid',
+      { matchAll: [], senders: ['예시기관A'] },
+      { matchAll: ['알파강의'], senders: ['   '] },
+      { matchAll: [123], senders: ['예시기관A'] },
+    ]),
+  ];
+
+  for (const input of invalidInputs) {
+    const rules = parseSenderAliasRules(input);
+    assert.equal(Array.isArray(rules), true);
+    assert.equal(rules.length, 0);
+  }
+});
+
+test('18. 범용 (교) 규칙: 가상시(교)+가상교육지원청 matched vs 가상시(교)+타지역교육지원청 not_found', () => {
+  const lecture = createLecture({ id: 'evt-region', organization: '교육기관', summary: '가상시(교) 연수' });
+
+  const matched = matchDepositToLectures(
+    parseWooriPushDeposit({ text: '입금 250,000원 가상교육지원청' }),
+    [lecture],
+  );
+  assert.equal(matched.status, 'matched');
+  assert.equal(matched.matched.eventId, 'evt-region');
+
+  const mismatched = matchDepositToLectures(
+    parseWooriPushDeposit({ text: '입금 250,000원 타지역교육지원청' }),
+    [lecture],
+  );
+  assert.equal(mismatched.status, 'not_found');
+  assert.equal(mismatched.candidates.length, 1);
+  assert.equal(mismatched.candidates[0].nameMatched, false);
+});
+
+test('19. 범용 축약 매칭: 가상대학교 ↔ 가상대재무팀 → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 가상대재무팀' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({ id: 'evt-univ', organization: '가상대학교', summary: '특강' }),
+  ]);
+
+  assert.equal(result.status, 'matched');
+  assert.equal(result.matched.eventId, 'evt-univ');
+});
+
+test('20. 범용 접두/접미어 유연 매칭: 예시센터문화의집 ↔ 급여테스트시예시센터 → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 급여테스트시예시센터' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({ id: 'evt-culture', organization: '예시센터문화의집', summary: '특강' }),
+  ]);
+
+  assert.equal(result.status, 'matched');
+  assert.equal(result.matched.eventId, 'evt-culture');
 });

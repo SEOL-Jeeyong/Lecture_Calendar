@@ -15,7 +15,7 @@ import {
   formatLectureDescription,
 } from "@/lib/googleCalendar";
 import { parseWooriPushDeposit } from "@/lib/wooriPushParser";
-import { matchDepositToLectures } from "@/lib/depositMatcher";
+import { matchDepositToLectures, parseSenderAliasRules } from "@/lib/depositMatcher";
 
 export const dynamic = "force-dynamic";
 
@@ -183,7 +183,8 @@ export async function POST(req: NextRequest) {
 
     const events = listRes.data.items || [];
     const lectures: LectureItem[] = events.map((ev) => mapEventToLectureItem(ev));
-    const matchResult = matchDepositToLectures(parsedDeposit, lectures);
+    const aliasRules = parseSenderAliasRules(process.env.DEPOSIT_SENDER_ALIASES_JSON);
+    const matchResult = matchDepositToLectures(parsedDeposit, lectures, aliasRules);
 
     if (matchResult.status === "ignored_non_deposit") {
       const response: DepositWebhookResponse = {
