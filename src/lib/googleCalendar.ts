@@ -275,7 +275,7 @@ export function mapEventToLectureItem(event: any): LectureItem {
       const structuredFeeCandidate = sanitizeLectureFee(structuredFee);
       const fallbackFeeCandidate = sanitizeLectureFee(fallbackParsed.fee || 0);
 
-      // 200만원 초과 숫자는 계좌/사업자번호 등 오인식이므로 0 처리 (MAX_LECTURE_FEE = 2,000,000)
+      // 1,000만원 초과 숫자는 계좌/사업자번호 등 오인식이므로 0 처리 (MAX_LECTURE_FEE = 10,000,000)
       // 구글/삼성 캘린더 본문에서 직접 강사료를 수정한 경우에는 구글 본문의 강사료(structuredFeeCandidate)를 최우선 적용
       const finalFee = isTravel
         ? 0

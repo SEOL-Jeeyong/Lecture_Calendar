@@ -18,16 +18,16 @@ export const KOREAN_ADDRESS_REGEX =
   /(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|특별자치시|도|특별자치도)?\s+)?[가-힣]+(?:시|군|구)?\s+[가-힣\s\d,()~-]+(?:로|길|동|읍|면|리|번지)\s*[\d-]+(?:\s*번지)?(?:\s*\([^)]*(?:동|리|로|길)\))?/gi;
 
 /**
- * 1회 강사료 최대 상한선 (200만 원)
- * 200만 원을 초과하는 숫자는 계좌번호, 사업자등록번호(예: 121-93-67090), 전화번호 등 비정상 번호이므로 강사료 대상에서 제외 (0원 처리)
+ * 1회 강사료 최대 상한선 (1,000만 원)
+ * 1,000만 원을 초과하는 숫자는 계좌번호, 사업자등록번호(예: 121-93-67090), 전화번호 등 비정상 번호이므로 강사료 대상에서 제외 (0원 처리)
  */
-export const MAX_LECTURE_FEE = 2_000_000;
+export const MAX_LECTURE_FEE = 10_000_000;
 export const MIN_LECTURE_FEE = 30_000;
 
 /**
  * 강사료 안전 정제 함수
  * - 0 이하이거나 NaN인 경우 0 반환
- * - 2,000,000원(200만 원) 초과 금액은 계좌/사업자번호 등 오인식이므로 0 반환
+ * - 10,000,000원(1,000만 원) 초과 금액은 계좌/사업자번호 등 오인식이므로 0 반환
  */
 export function sanitizeLectureFee(fee: unknown): number {
   if (typeof fee !== "number" || isNaN(fee)) {
@@ -1024,7 +1024,7 @@ export function parseStructuredLectureSections(text?: string): {
         const digits = parseInt(cleanFeeDigits, 10);
         extractedFee = sanitizeLectureFee(digits);
       } else if (!/\d+-\d+/.test(withoutDate)) {
-        // 하이픈(-)이 없는 순수 숫자 토큰만 200만 원 이하 범위 내에서 강사료로 인정
+        // 하이픈(-)이 없는 순수 숫자 토큰만 MAX_LECTURE_FEE 이하 범위 내에서 강사료로 인정
         const digitsOnlyMatch = withoutDate.match(/(?:^|\s)([1-9]\d{4,6})(?:\s|$)/);
         if (digitsOnlyMatch) {
           extractedFee = sanitizeLectureFee(parseInt(digitsOnlyMatch[1], 10));
@@ -1180,7 +1180,7 @@ export function parseLectureText(params: {
     extraPhones.push(...mobilePhones, ...localPhones, ...otherPhones);
   }
 
-  // 2. 강사료 추출 (예: 강사료: 300,000원, 30만원, 200,000원 등 - 200만원 초과 숫자는 계좌/사업자번호 등으로 간주하여 제외)
+  // 2. 강사료 추출 (예: 강사료: 300,000원, 30만원, 200,000원 등 - MAX_LECTURE_FEE 초과 숫자는 계좌/사업자번호 등으로 간주하여 제외)
   const feeLineRegex = /(강사료|강의료|수당|비용|입금액|금액)\s*[:=]?\s*([0-9,]+)\s*(만\s*원|만원|원)?/i;
   const feeLineMatch = combinedText.match(feeLineRegex);
   if (feeLineMatch) {
@@ -2671,7 +2671,7 @@ export function mapCoreInfoToLectureItem(
   const targetHeadcount = cleanStr(core.target_headcount);
   const rawFee = cleanStr(core.fee);
 
-  // 강사료 문자열 -> 숫자 변환 ("200,000원" -> 200000, "20만원" -> 200000, 200만 원 초과 시 비정상 번호로 간주하여 0)
+  // 강사료 문자열 -> 숫자 변환 ("200,000원" -> 200000, "20만원" -> 200000, MAX_LECTURE_FEE 초과 시 비정상 번호로 간주하여 0)
   let feeNum = sanitizeLectureFee(fallback?.fee || 0);
   if (rawFee) {
     // 사업자등록번호(121-93-67090 등)나 하이픈이 2개 이상 있는 번호는 강사료가 아님
