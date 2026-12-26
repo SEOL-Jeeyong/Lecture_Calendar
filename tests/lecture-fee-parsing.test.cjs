@@ -86,21 +86,19 @@ const {
   parseLectureText,
 } = loadTsModule('src/lib/parser.ts');
 
-test('1. sanitizeLectureFee: 2,020,000 / 2,000,000 / 2,026,000 / 일반 금액 유지 및 비정상 번호 차단', () => {
+test('1. sanitizeLectureFee: 소액 정산금(30,000원 미만) 및 고액/일반 금액 원래 값 보존, 비정상 번호 차단', () => {
   assert.equal(MAX_LECTURE_FEE, 10_000_000);
-  assert.equal(sanitizeLectureFee(2020000), 2020000);
-  assert.equal(sanitizeLectureFee(2000000), 2000000);
-  assert.equal(sanitizeLectureFee(2026000), 2026000);
-  assert.equal(sanitizeLectureFee(250000), 250000);
-  assert.equal(sanitizeLectureFee(300000), 300000);
-  assert.equal(sanitizeLectureFee('2,020,000원'), 2020000);
-  assert.equal(sanitizeLectureFee('2,000,000원'), 2000000);
-  assert.equal(sanitizeLectureFee('2,026,000원'), 2026000);
-  assert.equal(sanitizeLectureFee('250,000원'), 250000);
+  assert.equal(MIN_LECTURE_FEE, 1);
 
-  // 하한선 보정 및 0/음수/NaN/상한 초과 차단
-  assert.equal(sanitizeLectureFee(10000), MIN_LECTURE_FEE);
+  // 소액 정산금 (RMP 정산 등 30,000원 미만 금액) 원래 값 보존
+  for (const amount of [12000, 16000, 19000, 28960, 30000, 62000, 2020000, 2000000, 2026000, 250000, 300000]) {
+    assert.equal(sanitizeLectureFee(amount), amount, `숫자 ${amount}원 보존 실패`);
+    assert.equal(sanitizeLectureFee(`${amount.toLocaleString('ko-KR')}원`), amount, `문자열 ${amount}원 보존 실패`);
+  }
+
+  // 0/음수/소수 반올림 0/NaN/상한 초과 차단
   assert.equal(sanitizeLectureFee(0), 0);
+  assert.equal(sanitizeLectureFee(0.4), 0);
   assert.equal(sanitizeLectureFee(-50000), 0);
   assert.equal(sanitizeLectureFee(Number.NaN), 0);
   assert.equal(sanitizeLectureFee(MAX_LECTURE_FEE), MAX_LECTURE_FEE);
@@ -130,6 +128,48 @@ test('2. parseStructuredLectureSections: 7. 강사료 섹션의 2020000/2000000/
       expectedFee: 2026000,
       expectedPaid: true,
       expectedDate: '2026-05-22',
+    },
+    {
+      label: 'RMP 소액 정산 12000',
+      line: '12,000원 (수납완료 - 입금일: 2026-08-28)',
+      expectedFee: 12000,
+      expectedPaid: true,
+      expectedDate: '2026-08-28',
+    },
+    {
+      label: 'RMP 소액 정산 16000',
+      line: '16,000원 (수납완료 - 입금일: 2026-04-29)',
+      expectedFee: 16000,
+      expectedPaid: true,
+      expectedDate: '2026-04-29',
+    },
+    {
+      label: 'RMP 소액 정산 19000',
+      line: '19,000원 (수납완료 - 입금일: 2026-11-27)',
+      expectedFee: 19000,
+      expectedPaid: true,
+      expectedDate: '2026-11-27',
+    },
+    {
+      label: 'RMP 소액 정산 28960',
+      line: '28,960원',
+      expectedFee: 28960,
+      expectedPaid: undefined,
+      expectedDate: '',
+    },
+    {
+      label: '경계값 30000',
+      line: '30,000원',
+      expectedFee: 30000,
+      expectedPaid: undefined,
+      expectedDate: '',
+    },
+    {
+      label: '일반 금액 62000',
+      line: '62,000원',
+      expectedFee: 62000,
+      expectedPaid: undefined,
+      expectedDate: '',
     },
     {
       label: '일반 금액 250000',
@@ -172,7 +212,7 @@ test('2. parseStructuredLectureSections: 7. 강사료 섹션의 2020000/2000000/
 });
 
 test('3. formatStructuredLectureText <-> parseStructuredLectureSections 왕복 유지', () => {
-  for (const fee of [2020000, 2000000, 2026000, 350000]) {
+  for (const fee of [12000, 16000, 19000, 28960, 30000, 62000, 2020000, 2000000, 2026000, 350000]) {
     const formatted = formatStructuredLectureText({
       organization: '테스트기관',
       orgAddress: '세종시 테스트로 1',

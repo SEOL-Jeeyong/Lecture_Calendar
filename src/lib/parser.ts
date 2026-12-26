@@ -22,24 +22,26 @@ export const KOREAN_ADDRESS_REGEX =
  * 1,000만 원을 초과하는 숫자는 계좌번호, 사업자등록번호(예: 121-93-67090), 전화번호 등 비정상 번호이므로 강사료 대상에서 제외 (0원 처리)
  */
 export const MAX_LECTURE_FEE = 10_000_000;
-export const MIN_LECTURE_FEE = 30_000;
+export const MIN_LECTURE_FEE = 1;
 
 /**
  * 강사료 안전 정제 함수
  * - 0 이하이거나 NaN인 경우 0 반환
  * - 10,000,000원(1,000만 원) 초과 금액은 계좌/사업자번호 등 오인식이므로 0 반환
+ * - 30,000원 미만 소액 정산금(예: 12,000원, 16,000원, 28,960원 등)도 원래 금액 그대로 보존
  */
 export function sanitizeLectureFee(fee: unknown): number {
   if (typeof fee !== "number" || isNaN(fee)) {
     if (typeof fee === "string") {
       const num = parseInt(fee.replace(/[^0-9]/g, ""), 10);
       if (isNaN(num) || num <= 0 || num > MAX_LECTURE_FEE) return 0;
-      return Math.max(num, MIN_LECTURE_FEE);
+      return num;
     }
     return 0;
   }
-  if (fee <= 0 || fee > MAX_LECTURE_FEE) return 0;
-  return Math.max(Math.round(fee), MIN_LECTURE_FEE);
+  const rounded = Math.round(fee);
+  if (rounded <= 0 || rounded > MAX_LECTURE_FEE) return 0;
+  return rounded;
 }
 
 /**
