@@ -166,7 +166,7 @@ test('6. 이미 수납 완료(isPaid 또는 paidDate)된 강의와 비강의 일
   assert.equal(result.candidates.length, 0);
 });
 
-test('7. 동일 금액 2건 + 입금자명 미일치 → ambiguous (자동 선택 금지)', () => {
+test('7. 동일 금액 2건 + 입금자명 미일치 → not_found (엄격 매칭: 참고 후보만 유지)', () => {
   const parsed = parseWooriPushDeposit({ text: '입금 250,000원 알수없는입금자' });
   const lectures = [
     createLecture({ id: 'evt-a', organization: '가나초등학교', summary: '가나초 강의', contactPerson: '박민수' }),
@@ -174,7 +174,7 @@ test('7. 동일 금액 2건 + 입금자명 미일치 → ambiguous (자동 선�
   ];
 
   const result = matchDepositToLectures(parsed, lectures);
-  assert.equal(result.status, 'ambiguous');
+  assert.equal(result.status, 'not_found');
   assert.equal(result.matched, undefined);
   assert.equal(result.candidates.length, 2);
 });
@@ -257,7 +257,7 @@ test('12. rawDescription 템플릿 상투어 2글자 오매칭 방지 및 명시
     createLecture({ id: 'evt-1', organization: '가나초', summary: '특강A', contactPerson: '박민수', rawDescription: '교육 안내 및 주차 안내' }),
     createLecture({ id: 'evt-2', organization: '다라중', summary: '특강B', contactPerson: '이영희', rawDescription: '사전 안내 및 자료 안내' }),
   ]);
-  assert.equal(boilerplateResult.status, 'ambiguous');
+  assert.equal(boilerplateResult.status, 'not_found');
   assert.equal(boilerplateResult.candidates[0].nameMatched, false);
   assert.equal(boilerplateResult.candidates[1].nameMatched, false);
 
@@ -278,4 +278,142 @@ test('12. rawDescription 템플릿 상투어 2글자 오매칭 방지 및 명시
   ]);
   assert.equal(threeCharResult.status, 'matched');
   assert.equal(threeCharResult.matched.eventId, 'evt-2');
+});
+
+test('13. 동일 금액 2건 + 입금자명 2건 모두 일치 → ambiguous (자동 선택 금지)', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 세종중학교' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({ id: 'evt-a', organization: '세종중학교', summary: '오전 특강' }),
+    createLecture({ id: 'evt-b', organization: '세종중학교', summary: '오후 특강' }),
+  ]);
+  assert.equal(result.status, 'ambiguous');
+  assert.equal(result.matched, undefined);
+  assert.equal(result.candidates.length, 2);
+});
+
+test('14. 엄격 매칭: 금액만 일치하고 입금자명 완전 불일치 → not_found (참고 후보 유지)', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 김지인' });
+  const result = matchDepositToLectures(parsed, [createLecture({ fee: 250000 })]);
+
+  assert.equal(result.status, 'not_found');
+  assert.equal(result.matched, undefined);
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].nameMatched, false);
+});
+
+test('15. 도박예방 + 수원대학교산학협력단 → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 수원대학교산학협력단' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({ id: 'evt-gamble', organization: '도박문제예방센터', summary: '청소년 도박예방 교육' }),
+  ]);
+
+  assert.equal(result.status, 'matched');
+  assert.equal(result.matched.eventId, 'evt-gamble');
+  assert.equal(result.matched.nameMatched, true);
+});
+
+test('16. 안산(교) + 안산교육지원청 / 안산교육중등 → matched', () => {
+  const lecture = createLecture({ id: 'evt-ansan', organization: '안산(교)', summary: '안산(교) 연수' });
+  for (const sender of ['안산교육지원청', '안산교육중등']) {
+    const parsed = parseWooriPushDeposit({ text: `입금 250,000원 ${sender}` });
+    const result = matchDepositToLectures(parsed, [lecture]);
+    assert.equal(result.status, 'matched');
+    assert.equal(result.matched.eventId, 'evt-ansan');
+  }
+});
+
+test('17. 레몬교실 / 멘토링 / 쉼센터 + 여성비전센터 → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 여성비전센터' });
+  for (const summary of ['레몬교실 강의', '청년 멘토링 특강', '쉼센터 인권교육']) {
+    const result = matchDepositToLectures(parsed, [
+      createLecture({ id: `evt-${summary}`, organization: '일반기관', summary }),
+    ]);
+    assert.equal(result.status, 'matched');
+    assert.equal(result.matched.nameMatched, true);
+  }
+});
+
+test('18. 쉼센터 슈퍼비전 배타 규칙: 한국지능정보원 matched, 여성비전센터 not_found', () => {
+  const lecture = createLecture({
+    id: 'evt-supervision',
+    organization: '쉼센터',
+    summary: '쉼센터 슈퍼비전',
+  });
+
+  const ok = matchDepositToLectures(
+    parseWooriPushDeposit({ text: '입금 250,000원 한국지능정보원' }),
+    [lecture],
+  );
+  assert.equal(ok.status, 'matched');
+  assert.equal(ok.matched.eventId, 'evt-supervision');
+
+  const blocked = matchDepositToLectures(
+    parseWooriPushDeposit({ text: '입금 250,000원 여성비전센터' }),
+    [lecture],
+  );
+  assert.equal(blocked.status, 'not_found');
+  assert.equal(blocked.candidates.length, 1);
+  assert.equal(blocked.candidates[0].nameMatched, false);
+});
+
+test('19. 대학교→대 축약 및 접미어 제거: 영남대학교 + 영남대재무팀 → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 영남대재무팀' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({ id: 'evt-yu', organization: '영남대학교', summary: '특강' }),
+  ]);
+
+  assert.equal(result.status, 'matched');
+  assert.equal(result.matched.eventId, 'evt-yu');
+});
+
+test('20. 마약예방 / 마퇴 + 경기마약강사료 (exact 전액 40,000원 포함) → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 40,000원 경기마약강사료' });
+  for (const summary of ['마약예방 교육', '마퇴 강의']) {
+    const result = matchDepositToLectures(parsed, [
+      createLecture({ id: `evt-${summary}`, organization: '협회', summary, fee: 40000 }),
+    ]);
+    assert.equal(result.status, 'matched');
+    assert.equal(result.matched.matchKind, 'exact');
+    assert.equal(result.matched.nameMatched, true);
+  }
+});
+
+test('21. 접두/접미어 유연 매칭: 팽성청소년문화의집 + 급여평택시팽성청소년 → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 급여평택시팽성청소년' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({ id: 'evt-pyeongtaek', organization: '팽성청소년문화의집', summary: '특강' }),
+  ]);
+
+  assert.equal(result.status, 'matched');
+  assert.equal(result.matched.eventId, 'evt-pyeongtaek');
+});
+
+test('22. 화성(교) / 화성오산(교) + 화성오산생교 → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 화성오산생교' });
+  for (const summary of ['화성(교) 연수', '화성오산(교) 특강']) {
+    const result = matchDepositToLectures(parsed, [
+      createLecture({ id: `evt-${summary}`, organization: '교육청', summary }),
+    ]);
+    assert.equal(result.status, 'matched');
+    assert.equal(result.matched.nameMatched, true);
+  }
+});
+
+test('23. 일반 (교) 지역 prefix 확인: 수원(교)+수원교육지원청 matched vs 수원(교)+안산교육지원청 not_found', () => {
+  const lecture = createLecture({ id: 'evt-suwon', organization: '교육청', summary: '수원(교) 연수' });
+
+  const matched = matchDepositToLectures(
+    parseWooriPushDeposit({ text: '입금 250,000원 수원교육지원청' }),
+    [lecture],
+  );
+  assert.equal(matched.status, 'matched');
+  assert.equal(matched.matched.eventId, 'evt-suwon');
+
+  const mismatched = matchDepositToLectures(
+    parseWooriPushDeposit({ text: '입금 250,000원 안산교육지원청' }),
+    [lecture],
+  );
+  assert.equal(mismatched.status, 'not_found');
+  assert.equal(mismatched.candidates.length, 1);
+  assert.equal(mismatched.candidates[0].nameMatched, false);
 });
