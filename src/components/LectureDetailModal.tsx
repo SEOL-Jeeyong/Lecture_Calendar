@@ -88,6 +88,8 @@ import {
   formatStructuredLectureText,
   parseStructuredLectureSections,
   sanitizeLectureFee,
+  MAX_LECTURE_FEE,
+  MIN_LECTURE_FEE,
 } from "@/lib/parser";
 import {
   checkIfLectureEvent,
@@ -1981,7 +1983,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
           ? (structured.fee || 0)
           : (parsed?.fee || 0);
         const resolvedFee = formData.fee > 0
-          ? Math.min(Math.max(formData.fee, 30_000), 2_000_000)
+          ? Math.min(Math.max(formData.fee, MIN_LECTURE_FEE), MAX_LECTURE_FEE)
           : sanitizeLectureFee(parsedFee);
 
         const finalStructuredText = formatStructuredLectureText({
@@ -2608,7 +2610,7 @@ export const LectureDetailModal: React.FC<LectureDetailModalProps> = ({
                         onBlur={() => handleChange(
                           "fee",
                           formData.fee > 0
-                            ? Math.min(Math.max(sanitizeLectureFee(formData.fee), 30_000), 2_000_000)
+                            ? Math.min(Math.max(sanitizeLectureFee(formData.fee), MIN_LECTURE_FEE), MAX_LECTURE_FEE)
                             : 0
                         )}
                         placeholder="0"
