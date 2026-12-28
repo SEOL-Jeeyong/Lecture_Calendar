@@ -1120,3 +1120,123 @@ test('38. 반올림 오차(±500원): 이름 일치 + 52,000원 vs 53,000원(차
   assert.equal(result.matched, undefined);
   assert.equal(result.candidates.length, 0);
 });
+
+test('39. 실제 우리WON뱅킹 입출금알림 입금(금액 앞 입금자명·계좌 줄바꿈·날짜 본문 추출) 파싱', () => {
+  const parsed = parseWooriPushDeposit(
+    {
+      title: '우리WON뱅킹 입출금알림',
+      text: '[입금] (주)가상업체 1,160,400원 123-\n456789-01-***계좌 잔액 9,999,999원\n12/28 18:24:48',
+    },
+    '2026-12-28'
+  );
+
+  assert.equal(parsed.isDeposit, true);
+  assert.equal(parsed.amount, 1160400);
+  assert.equal(parsed.sender, '(주)가상업체');
+  assert.equal(parsed.depositDate, '2026-12-28');
+});
+
+test('40. 실제 우리WON뱅킹 입출금알림 출금 차단', () => {
+  const parsed = parseWooriPushDeposit({
+    title: '우리WON뱅킹 입출금알림',
+    text: '[출금] 1,000원 테스트 12/28 08:18:00',
+  });
+
+  assert.equal(parsed.isDeposit, false);
+  assert.equal(parsed.amount, 0);
+});
+
+test('41. 기존 [입금] 금액 뒤 입금자명 형식 호환 유지', () => {
+  const parsed = parseWooriPushDeposit(
+    {
+      title: '우리WON뱅킹 입출금알림',
+      text: '[입금] 200,000원 홍길동',
+    },
+    '2026-12-28'
+  );
+
+  assert.equal(parsed.isDeposit, true);
+  assert.equal(parsed.amount, 200000);
+  assert.equal(parsed.sender, '홍길동');
+  assert.equal(parsed.depositDate, '2026-12-28');
+});
+
+test('42. 월별 합산 일괄 입금 매칭: 2026-11 미수납 더미 강의 6건(각 200,000원) + 1,160,400원(3.3% 공제) → 일괄 matched', async () => {
+  const aliasRules = parseSenderAliasRules(
+    JSON.stringify([
+      {
+        matchAll: ['알파캠프'],
+        senders: ['(주)가상업체'],
+      },
+    ])
+  );
+  const parsed = parseWooriPushDeposit(
+    {
+      title: '우리WON뱅킹 입출금알림',
+      text: '[입금] (주)가상업체 1,160,400원 123-\n456789-01-***계좌 잔액 9,999,999원\n12/28 18:24:48',
+    },
+    '2026-12-28'
+  );
+  const batchLectures = [1, 2, 3, 4, 5, 6].map((idx) =>
+    createLecture({
+      id: `evt-batch-${idx}`,
+      summary: `[강의] 알파캠프 ${idx}회차`,
+      organization: '더미기관',
+      startDateTime: `2026-11-0${idx}T10:00:00+09:00`,
+      endDateTime: `2026-11-0${idx}T12:00:00+09:00`,
+      fee: 200000,
+    })
+  );
+
+  const matchResult = matchDepositToLectures(parsed, batchLectures, aliasRules);
+  assert.equal(matchResult.status, 'matched');
+  assert.ok(Array.isArray(matchResult.matchedLectures));
+  assert.equal(matchResult.matchedLectures.length, 6);
+  assert.equal(matchResult.matched.matchKind, 'net_3_3');
+
+  // 웹훅 엔드포인트에서 6건 전체가 patch되는지도 검증
+  await withWebhookEnv(async () => {
+    const prevAliases = process.env.DEPOSIT_SENDER_ALIASES_JSON;
+    process.env.DEPOSIT_SENDER_ALIASES_JSON = JSON.stringify([
+      { matchAll: ['알파캠프'], senders: ['(주)가상업체'] },
+    ]);
+    try {
+      const calendarStore = {
+        events: batchLectures.map((l) => ({
+          id: l.id,
+          summary: l.summary,
+          start: { dateTime: l.startDateTime },
+          end: { dateTime: l.endDateTime },
+          extendedProperties: {
+            private: {
+              lectureData: JSON.stringify({
+                isLecture: true,
+                organization: l.organization,
+                fee: l.fee,
+                isPaid: false,
+              }),
+            },
+          },
+        })),
+        patched: [],
+        inserted: [],
+      };
+      const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+      const res = await POST(
+        makeWebhookRequest({
+          title: '우리WON뱅킹 입출금알림',
+          text: '[입금] (주)가상업체 1,160,400원 123-\n456789-01-***계좌 잔액 9,999,999원\n12/28 18:24:48',
+        })
+      );
+
+      assert.equal(res.status, 200);
+      assert.equal(res.body.status, 'matched');
+      assert.equal(calendarStore.patched.length, 6);
+      assert.equal(calendarStore.inserted.length, 0);
+      assert.equal(res.body.updatedEventIds.length, 6);
+    } finally {
+      if (prevAliases === undefined) delete process.env.DEPOSIT_SENDER_ALIASES_JSON;
+      else process.env.DEPOSIT_SENDER_ALIASES_JSON = prevAliases;
+    }
+  });
+});
