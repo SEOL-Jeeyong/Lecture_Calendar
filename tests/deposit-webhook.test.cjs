@@ -1069,3 +1069,54 @@ test('35. buildPendingDepositEvent depositDate 누락/형식오류 시 KST 오�
     assert.ok(eventBody.description.includes(`입금일: ${kstToday}`));
   }
 });
+
+test('36. 반올림 오차(±500원): 이름 일치 + 52,831원 vs 53,000원(차액 169원) → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 52,831원 가상교육센터' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({
+      id: 'evt-rounding-ok',
+      summary: '[강의] 가상교육센터 특강',
+      organization: '가상교육센터',
+      fee: 53000,
+    }),
+  ]);
+
+  assert.equal(result.status, 'matched');
+  assert.ok(result.matched);
+  assert.equal(result.matched.eventId, 'evt-rounding-ok');
+  assert.equal(result.matched.nameMatched, true);
+  assert.equal(result.matched.matchKind, 'exact');
+  assert.equal(result.matched.score, 130);
+});
+
+test('37. 반올림 오차(±500원): 이름 불일치 + 52,831원 vs 53,000원 → not_found(차단)', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 52,831원 타기관입금자' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({
+      id: 'evt-rounding-block',
+      summary: '[강의] 가상교육센터 특강',
+      organization: '가상교육센터',
+      fee: 53000,
+    }),
+  ]);
+
+  assert.equal(result.status, 'not_found');
+  assert.equal(result.matched, undefined);
+  assert.equal(result.candidates.length, 0);
+});
+
+test('38. 반올림 오차(±500원): 이름 일치 + 52,000원 vs 53,000원(차액 1,000원 > 500원) → not_found', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 52,000원 가상교육센터' });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({
+      id: 'evt-rounding-over',
+      summary: '[강의] 가상교육센터 특강',
+      organization: '가상교육센터',
+      fee: 53000,
+    }),
+  ]);
+
+  assert.equal(result.status, 'not_found');
+  assert.equal(result.matched, undefined);
+  assert.equal(result.candidates.length, 0);
+});
