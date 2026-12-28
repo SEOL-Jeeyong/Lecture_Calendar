@@ -77,4 +77,7 @@ export interface DepositWebhookResponse {
   matchKind?: DepositMatchKind; // 적용된 금액 매칭 유형
   message: string; // 처리 결과 안내 메시지
   candidates?: DepositCandidateMatch[]; // 모호하거나 미확정일 때 참고용 후보 목록
+  pendingQueued?: boolean; // [입금확인필요] 대기 큐 이벤트 신규 저장 여부
+  pendingEventId?: string; // 저장(또는 기존 중복) 대기 큐 Google Calendar Event ID
+  pendingSkippedDuplicate?: boolean; // 동일 dedupeKey 이벤트가 이미 있어 중복 생성을 건너뛰었는지 여부
 }

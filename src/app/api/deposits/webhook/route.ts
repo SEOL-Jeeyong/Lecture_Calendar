@@ -16,6 +16,11 @@ import {
 } from "@/lib/googleCalendar";
 import { parseWooriPushDeposit } from "@/lib/wooriPushParser";
 import { matchDepositToLectures, parseSenderAliasRules } from "@/lib/depositMatcher";
+import {
+  buildPendingDepositDedupeKey,
+  buildPendingDepositEvent,
+  findExistingPendingDepositEventId,
+} from "@/lib/pendingDepositQueue";
 
 export const dynamic = "force-dynamic";
 
@@ -196,14 +201,42 @@ export async function POST(req: NextRequest) {
     }
 
     if (matchResult.status === "not_found" || matchResult.status === "ambiguous" || !matchResult.matched) {
+      const pendingStatus = matchResult.status === "ambiguous" ? "ambiguous" : "not_found";
+      const dedupeKey = buildPendingDepositDedupeKey(parsedDeposit);
+      const existingPendingId = findExistingPendingDepositEventId(events, dedupeKey);
+
+      let pendingQueued = false;
+      let pendingEventId: string | undefined;
+      let pendingSkippedDuplicate = false;
+
+      if (existingPendingId) {
+        pendingEventId = existingPendingId;
+        pendingSkippedDuplicate = true;
+      } else {
+        const pendingBody = buildPendingDepositEvent(
+          pendingStatus,
+          parsedDeposit,
+          matchResult.candidates
+        );
+        const insertRes = await calendar.events.insert({
+          calendarId,
+          requestBody: pendingBody,
+        });
+        pendingQueued = true;
+        pendingEventId = insertRes.data.id || undefined;
+      }
+
       const response: DepositWebhookResponse = {
         ok: true,
-        status: matchResult.status === "ambiguous" ? "ambiguous" : "not_found",
+        status: pendingStatus,
         message:
-          matchResult.status === "ambiguous"
+          pendingStatus === "ambiguous"
             ? "복수의 후보 일정이 매칭되어 자동 수납 반영을 보류했습니다."
             : "일치하는 미수납 강의 일정을 찾지 못했습니다.",
         candidates: matchResult.candidates,
+        pendingQueued,
+        ...(pendingEventId ? { pendingEventId } : {}),
+        pendingSkippedDuplicate,
       };
       return NextResponse.json(response, { status: 200 });
     }

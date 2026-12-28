@@ -288,6 +288,10 @@ export function matchDepositToLectures(
   for (let i = 0; i < safeLectures.length; i += 1) {
     const item = safeLectures[i];
     if (!item || !Boolean(item.isLecture)) continue;
+    // [입금확인필요] 대기 큐 이벤트는 강의 매칭 후보에서 방어적으로 제외
+    if (typeof item.summary === "string" && item.summary.trim().startsWith("[입금확인필요]")) {
+      continue;
+    }
     if (item.isPaid) continue;
     if (item.paidDate && item.paidDate.trim()) continue;
 
