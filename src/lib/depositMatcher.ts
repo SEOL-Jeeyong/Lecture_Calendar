@@ -18,7 +18,7 @@ export interface SenderAliasRule {
 // 원천징수 공제율 허용 오차(원)
 const WITHHOLDING_TOLERANCE = 100;
 // 이름 엄격 일치 시에만 폴백으로 허용하는 반올림 등록 금액 오차(원)
-const ROUNDING_TOLERANCE = 500;
+const ROUNDING_TOLERANCE = 3000;
 const ROUNDING_MATCH_SCORE = 80;
 
 // 금액 매칭 유형별 기본 점수 및 라벨
