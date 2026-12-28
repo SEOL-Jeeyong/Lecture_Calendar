@@ -439,3 +439,76 @@ test('20. 범용 접두/접미어 유연 매칭: 예시센터문화의집 ↔ �
   assert.equal(result.status, 'matched');
   assert.equal(result.matched.eventId, 'evt-culture');
 });
+
+test('21. 금액 앞 입금자명 파싱 폴백 및 기존 금액 뒤 형식 회귀 없음', () => {
+  const prefixSender = parseWooriPushDeposit({
+    text: '[입금] 가나다경찰서경무 191,520원(2026-12-28 14:34:42)',
+  });
+  assert.equal(prefixSender.isDeposit, true);
+  assert.equal(prefixSender.amount, 191520);
+  assert.equal(prefixSender.sender, '가나다경찰서경무');
+
+  const prefixCorp = parseWooriPushDeposit({
+    text: '[입금] (주)가나다교육 210,000원(2026-12-28 14:34:42)',
+  });
+  assert.equal(prefixCorp.isDeposit, true);
+  assert.equal(prefixCorp.amount, 210000);
+  assert.equal(prefixCorp.sender, '(주)가나다교육');
+
+  // 금액 뒤에 유효한 입금자명이 있으면 기존 동작 그대로 유지
+  const suffixSender = parseWooriPushDeposit({
+    text: '우리WON뱅킹 입금 250,000원 세종중학교 12/28 14:34',
+  });
+  assert.equal(suffixSender.isDeposit, true);
+  assert.equal(suffixSender.amount, 250000);
+  assert.equal(suffixSender.sender, '세종중학교');
+});
+
+test('22. 부서 접미어(경무 등) 제거 핵심 토큰으로 본문 참고사항 매칭 및 8.8% 원천징수 확정', () => {
+  const parsed = parseWooriPushDeposit({
+    text: '[입금] 가나다경찰서경무 191,520원(2026-12-28 14:34:42)',
+  });
+  const result = matchDepositToLectures(parsed, [
+    createLecture({
+      id: 'evt-police-memo',
+      summary: '[유료강의] OO중학교 진로 특강',
+      organization: 'OO중학교',
+      contactPerson: '',
+      fee: 210000,
+      rawDescription: '1. 기관명: OO중학교\n7. 강사료: 210,000원\n8. 참고사항: 가나다경찰서, 강사료는 경찰서에서 지급',
+    }),
+    createLecture({
+      id: 'evt-other',
+      summary: '[유료강의] 라마중학교 특강',
+      organization: '라마중학교',
+      contactPerson: '김가상',
+      fee: 210000,
+      rawDescription: '1. 기관명: 라마중학교\n7. 강사료: 210,000원\n8. 참고사항: 일반 메모',
+    }),
+  ]);
+
+  assert.equal(result.status, 'matched');
+  assert.ok(result.matched);
+  assert.equal(result.matched.eventId, 'evt-police-memo');
+  assert.equal(result.matched.matchKind, 'net_8_8');
+  assert.equal(result.matched.nameMatched, true);
+});
+
+test('23. 접미어(경무과·총무팀) 제거 후에도 무관한 기관은 미일치 유지', () => {
+  const parsed = parseWooriPushDeposit({
+    text: '[입금] 가나다경찰서경무과 191,520원(2026-12-28 14:34:42)',
+  });
+  const matched = matchDepositToLectures(parsed, [
+    createLecture({
+      id: 'evt-unrelated',
+      summary: '[유료강의] 별개중학교 특강',
+      organization: '별개중학교',
+      fee: 210000,
+      rawDescription: '8. 참고사항: 다라마기관 협조',
+    }),
+  ]);
+
+  assert.equal(matched.status, 'not_found');
+  assert.equal(matched.candidates.length, 1);
+  assert.equal(matched.candidates[0].nameMatched, false);
+});
