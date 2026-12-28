@@ -912,7 +912,139 @@ test('29. [입금확인필요] 이벤트는 강의 분류 및 강의 매칭 후�
   assert.equal(matchResult.candidates.length, 0);
 });
 
-test('30. 반올림 오차(±500원): 이름 일치 + 52,831원 vs 53,000원(차액 169원) → matched', () => {
+test('30. 대기 큐 필터: 소액(20,000원)·후보 0건 → 미저장(pendingSkippedFilter: true)', async () => {
+  await withWebhookEnv(async () => {
+    const calendarStore = { events: [], patched: [], inserted: [] };
+    const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+    const res = await POST(
+      makeWebhookRequest({
+        text: '[가상은행] 입금 20,000원 홍길동',
+        timestamp: '2026-12-28T10:00:00+09:00',
+      })
+    );
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'not_found');
+    assert.equal(res.body.pendingQueued, false);
+    assert.equal(res.body.pendingSkippedFilter, true);
+    assert.equal(calendarStore.inserted.length, 0);
+  });
+});
+
+test('31. 대기 큐 필터: 1원·이자·환급·보험 → 미저장(pendingSkippedFilter: true)', async () => {
+  await withWebhookEnv(async () => {
+    const cases = [
+      '[가상은행] 입금 1원 가상인증',
+      '[가상은행] 입금 120,000원 결산이자',
+      '[가상은행] 입금 80,000원 카드환급',
+      '[가상은행] 입금 95,000원 가상보험지급',
+    ];
+
+    for (const text of cases) {
+      const calendarStore = { events: [], patched: [], inserted: [] };
+      const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+      const res = await POST(
+        makeWebhookRequest({
+          text,
+          timestamp: '2026-12-28T11:00:00+09:00',
+        })
+      );
+
+      assert.equal(res.status, 200);
+      assert.equal(res.body.pendingQueued, false);
+      assert.equal(res.body.pendingSkippedFilter, true);
+      assert.equal(calendarStore.inserted.length, 0);
+    }
+  });
+});
+
+test('32. 대기 큐 필터: 30,000원·후보 1건(조건 A) → 저장', async () => {
+  await withWebhookEnv(async () => {
+    const calendarStore = {
+      events: [
+        {
+          id: 'evt-small-fee',
+          summary: '[강의] 가나센터 미니특강',
+          start: { dateTime: '2026-12-20T10:00:00+09:00' },
+          end: { dateTime: '2026-12-20T11:00:00+09:00' },
+          extendedProperties: {
+            private: {
+              lectureData: JSON.stringify({
+                isLecture: true,
+                organization: '가나센터',
+                contactPerson: '김가상',
+                fee: 30000,
+                isPaid: false,
+              }),
+            },
+          },
+        },
+      ],
+      patched: [],
+      inserted: [],
+    };
+    const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+    const res = await POST(
+      makeWebhookRequest({
+        text: '[가상은행] 입금 30,000원 알수없는입금자',
+        timestamp: '2026-12-28T12:00:00+09:00',
+      })
+    );
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'not_found');
+    assert.equal(res.body.pendingQueued, true);
+    assert.equal(res.body.pendingSkippedFilter, undefined);
+    assert.equal(calendarStore.inserted.length, 1);
+  });
+});
+
+test('33. 대기 큐 필터: 100,000원·후보 0건(조건 B) → 저장', async () => {
+  await withWebhookEnv(async () => {
+    const calendarStore = { events: [], patched: [], inserted: [] };
+    const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+    const res = await POST(
+      makeWebhookRequest({
+        text: '[가상은행] 입금 100,000원 미상기관B',
+        timestamp: '2026-12-28T13:00:00+09:00',
+      })
+    );
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'not_found');
+    assert.equal(res.body.pendingQueued, true);
+    assert.equal(res.body.pendingSkippedFilter, undefined);
+    assert.equal(calendarStore.inserted.length, 1);
+  });
+});
+
+test('34. 대기 큐 필터: 30,000원·후보 0건·예외 키워드 포함 → 무조건 저장', async () => {
+  await withWebhookEnv(async () => {
+    const prevKeywords = process.env.DEPOSIT_ALWAYS_QUEUE_KEYWORDS;
+    process.env.DEPOSIT_ALWAYS_QUEUE_KEYWORDS = 'DummyVendor, 예시외업체';
+    try {
+      const calendarStore = { events: [], patched: [], inserted: [] };
+      const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+      const res = await POST(
+        makeWebhookRequest({
+          text: '[가상은행] 입금 30,000원 dummyvendor',
+          timestamp: '2026-12-28T14:00:00+09:00',
+        })
+      );
+
+      assert.equal(res.status, 200);
+      assert.equal(res.body.status, 'not_found');
+      assert.equal(res.body.pendingQueued, true);
+      assert.equal(res.body.pendingSkippedFilter, undefined);
+      assert.equal(calendarStore.inserted.length, 1);
+    } finally {
+      if (prevKeywords === undefined) delete process.env.DEPOSIT_ALWAYS_QUEUE_KEYWORDS;
+      else process.env.DEPOSIT_ALWAYS_QUEUE_KEYWORDS = prevKeywords;
+    }
+  });
+});
+
+test('35. 반올림 오차(±500원): 이름 일치 + 52,831원 vs 53,000원(차액 169원) → matched', () => {
   const parsed = parseWooriPushDeposit({ text: '입금 52,831원 가상교육센터' });
   const result = matchDepositToLectures(parsed, [
     createLecture({
@@ -931,7 +1063,7 @@ test('30. 반올림 오차(±500원): 이름 일치 + 52,831원 vs 53,000원(차
   assert.equal(result.matched.score, 130);
 });
 
-test('31. 반올림 오차(±500원): 이름 불일치 + 52,831원 vs 53,000원 → not_found(차단)', () => {
+test('36. 반올림 오차(±500원): 이름 불일치 + 52,831원 vs 53,000원 → not_found(차단)', () => {
   const parsed = parseWooriPushDeposit({ text: '입금 52,831원 타기관입금자' });
   const result = matchDepositToLectures(parsed, [
     createLecture({
@@ -947,7 +1079,7 @@ test('31. 반올림 오차(±500원): 이름 불일치 + 52,831원 vs 53,000원 
   assert.equal(result.candidates.length, 0);
 });
 
-test('32. 반올림 오차(±500원): 이름 일치 + 52,000원 vs 53,000원(차액 1,000원 > 500원) → not_found', () => {
+test('37. 반올림 오차(±500원): 이름 일치 + 52,000원 vs 53,000원(차액 1,000원 > 500원) → not_found', () => {
   const parsed = parseWooriPushDeposit({ text: '입금 52,000원 가상교육센터' });
   const result = matchDepositToLectures(parsed, [
     createLecture({
