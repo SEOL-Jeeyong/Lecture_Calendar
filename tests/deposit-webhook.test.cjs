@@ -1070,14 +1070,14 @@ test('35. buildPendingDepositEvent depositDate 누락/형식오류 시 KST 오�
   }
 });
 
-test('36. 반올림 오차(±500원): 이름 일치 + 52,831원 vs 53,000원(차액 169원) → matched', () => {
-  const parsed = parseWooriPushDeposit({ text: '입금 52,831원 가상교육센터' });
+test('36. 반올림 오차(±3,000원): 이름 일치 + 29,000원 vs 26,000원(차액 3,000원) → matched', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 26,000원 가상교육센터' });
   const result = matchDepositToLectures(parsed, [
     createLecture({
       id: 'evt-rounding-ok',
       summary: '[강의] 가상교육센터 특강',
       organization: '가상교육센터',
-      fee: 53000,
+      fee: 29000,
     }),
   ]);
 
@@ -1089,30 +1089,31 @@ test('36. 반올림 오차(±500원): 이름 일치 + 52,831원 vs 53,000원(차
   assert.equal(result.matched.score, 130);
 });
 
-test('37. 반올림 오차(±500원): 이름 불일치 + 52,831원 vs 53,000원 → not_found(차단)', () => {
-  const parsed = parseWooriPushDeposit({ text: '입금 52,831원 타기관입금자' });
+test('37. 반올림 오차(±3,000원): 이름 불일치 + 29,000원 vs 28,020원 → not_found(차단)', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 28,020원 타기관입금자' });
   const result = matchDepositToLectures(parsed, [
     createLecture({
       id: 'evt-rounding-block',
       summary: '[강의] 가상교육센터 특강',
       organization: '가상교육센터',
-      fee: 53000,
+      fee: 29000,
     }),
   ]);
 
   assert.equal(result.status, 'not_found');
   assert.equal(result.matched, undefined);
-  assert.equal(result.candidates.length, 0);
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].nameMatched, false);
 });
 
-test('38. 반올림 오차(±500원): 이름 일치 + 52,000원 vs 53,000원(차액 1,000원 > 500원) → not_found', () => {
-  const parsed = parseWooriPushDeposit({ text: '입금 52,000원 가상교육센터' });
+test('38. 반올림 오차(±3,000원): 이름 일치 + 29,000원 vs 25,999원(차액 3,001원 > 3,000원) → not_found', () => {
+  const parsed = parseWooriPushDeposit({ text: '입금 25,999원 가상교육센터' });
   const result = matchDepositToLectures(parsed, [
     createLecture({
       id: 'evt-rounding-over',
       summary: '[강의] 가상교육센터 특강',
       organization: '가상교육센터',
-      fee: 53000,
+      fee: 29000,
     }),
   ]);
 
@@ -1239,4 +1240,37 @@ test('42. 월별 합산 일괄 입금 매칭: 2026-11 미수납 더미 강의 6�
       else process.env.DEPOSIT_SENDER_ALIASES_JSON = prevAliases;
     }
   });
+});
+
+test('43. 별칭 규칙(matchAll)이 본문(rawDescription) 내 기관/직급 키워드에도 매칭 성공', () => {
+  const aliasRules = parseSenderAliasRules(
+    JSON.stringify([
+      {
+        matchAll: ['더미지원단', '전문강사'],
+        senders: ['가상위탁기관'],
+      },
+    ])
+  );
+  const parsed = parseWooriPushDeposit({
+    text: '입금 28,020원 가상위탁기관',
+  });
+  const result = matchDepositToLectures(
+    parsed,
+    [
+      createLecture({
+        id: 'evt-alias-body',
+        summary: '[강의] 가나초등학교 일반특강',
+        organization: '가나초등학교',
+        contactPerson: '김담당',
+        rawDescription: '8. 참고사항: 더미지원단 전문강사 파견 강의',
+        fee: 29000,
+      }),
+    ],
+    aliasRules
+  );
+
+  assert.equal(result.status, 'matched');
+  assert.ok(result.matched);
+  assert.equal(result.matched.eventId, 'evt-alias-body');
+  assert.equal(result.matched.nameMatched, true);
 });
