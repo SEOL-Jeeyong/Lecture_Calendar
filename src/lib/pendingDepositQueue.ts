@@ -76,6 +76,28 @@ export function buildPendingDepositDedupeKey(parsed: ParsedDeposit): string {
   return `deposit-pending:${digest}`;
 }
 
+/** KST(Asia/Seoul, UTC+9) 기준 오늘 날짜(YYYY-MM-DD) 반환 */
+function getCurrentKstDate(): string {
+  try {
+    const formatted = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Seoul",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) {
+      return formatted;
+    }
+  } catch {
+    // Intl 타임존 미지원 환경 대비 UTC+9 보정
+  }
+  const kst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+  const y = kst.getUTCFullYear();
+  const m = String(kst.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(kst.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 /** YYYY-MM-DD 기준 다음 날짜(종일 이벤트 exclusive end.date) 계산 */
 function getNextDateString(dateStr: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || "").trim());
@@ -132,7 +154,7 @@ export function buildPendingDepositEvent(
   const displaySender = formatPendingSender(parsed.sender);
   const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.depositDate || "").trim())
     ? parsed.depositDate.trim()
-    : getNextDateString("").slice(0, 10);
+    : getCurrentKstDate();
   const endDate = getNextDateString(safeDate);
   const dedupeKey = buildPendingDepositDedupeKey(parsed);
 

@@ -1044,7 +1044,33 @@ test('34. 대기 큐 필터: 30,000원·후보 0건·예외 키워드 포함 →
   });
 });
 
-test('35. 반올림 오차(±500원): 이름 일치 + 52,831원 vs 53,000원(차액 169원) → matched', () => {
+test('35. buildPendingDepositEvent depositDate 누락/형식오류 시 KST 오늘 날짜와 +1일 end.date 사용', () => {
+  const kstToday = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const [y, m, d] = kstToday.split('-').map(Number);
+  const nextUtc = new Date(Date.UTC(y, m - 1, d + 1));
+  const kstTomorrow = `${nextUtc.getUTCFullYear()}-${String(nextUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(nextUtc.getUTCDate()).padStart(2, '0')}`;
+
+  for (const badDate of ['', '   ', '2026/12/28', 'invalid-date']) {
+    const eventBody = pendingDepositQueue.buildPendingDepositEvent('not_found', {
+      isDeposit: true,
+      amount: 150000,
+      sender: '가상기관',
+      depositDate: badDate,
+      rawText: '[가상은행] 입금 150,000원 가상기관',
+    });
+
+    assert.equal(eventBody.start.date, kstToday);
+    assert.equal(eventBody.end.date, kstTomorrow);
+    assert.ok(eventBody.description.includes(`입금일: ${kstToday}`));
+  }
+});
+
+test('36. 반올림 오차(±500원): 이름 일치 + 52,831원 vs 53,000원(차액 169원) → matched', () => {
   const parsed = parseWooriPushDeposit({ text: '입금 52,831원 가상교육센터' });
   const result = matchDepositToLectures(parsed, [
     createLecture({
@@ -1063,7 +1089,7 @@ test('35. 반올림 오차(±500원): 이름 일치 + 52,831원 vs 53,000원(차
   assert.equal(result.matched.score, 130);
 });
 
-test('36. 반올림 오차(±500원): 이름 불일치 + 52,831원 vs 53,000원 → not_found(차단)', () => {
+test('37. 반올림 오차(±500원): 이름 불일치 + 52,831원 vs 53,000원 → not_found(차단)', () => {
   const parsed = parseWooriPushDeposit({ text: '입금 52,831원 타기관입금자' });
   const result = matchDepositToLectures(parsed, [
     createLecture({
@@ -1079,7 +1105,7 @@ test('36. 반올림 오차(±500원): 이름 불일치 + 52,831원 vs 53,000원 
   assert.equal(result.candidates.length, 0);
 });
 
-test('37. 반올림 오차(±500원): 이름 일치 + 52,000원 vs 53,000원(차액 1,000원 > 500원) → not_found', () => {
+test('38. 반올림 오차(±500원): 이름 일치 + 52,000원 vs 53,000원(차액 1,000원 > 500원) → not_found', () => {
   const parsed = parseWooriPushDeposit({ text: '입금 52,000원 가상교육센터' });
   const result = matchDepositToLectures(parsed, [
     createLecture({
