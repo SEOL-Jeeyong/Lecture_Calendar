@@ -286,6 +286,7 @@ export function matchDepositToLectures(
   }
 
   const safeLectures = Array.isArray(lectures) ? lectures : [];
+  const eligibleLectures: LectureItem[] = [];
   const candidates: DepositCandidateMatch[] = [];
 
   for (let i = 0; i < safeLectures.length; i += 1) {
@@ -300,6 +301,8 @@ export function matchDepositToLectures(
 
     const fee = Number(item.fee);
     if (!Number.isFinite(fee) || fee <= 0) continue;
+
+    eligibleLectures.push(item);
 
     const matchKind = resolveMatchKind(parsed.amount, fee);
     const isWithinRounding = !matchKind && Math.abs(parsed.amount - fee) <= ROUNDING_TOLERANCE;
@@ -332,14 +335,6 @@ export function matchDepositToLectures(
     return String(a.startDateTime || "").localeCompare(String(b.startDateTime || ""));
   });
 
-  if (candidates.length === 0) {
-    return {
-      status: "not_found",
-      parsed,
-      candidates: [],
-    };
-  }
-
   // 엄격 매칭 규칙: 금액 일치 후보 중 입금자명이 일치하는 후보가 정확히 1건일 때만 자동 확정
   const nameMatchedCandidates = candidates.filter((candidate) => candidate.nameMatched);
   if (nameMatchedCandidates.length === 1) {
@@ -348,6 +343,82 @@ export function matchDepositToLectures(
       parsed,
       matched: nameMatchedCandidates[0],
       candidates,
+    };
+  }
+
+  // 단일 매칭이 안 될 때: 동일 연월(YYYY-MM) + 전원 입금자명 일치 2건 이상 그룹 합계 일괄 매칭 시도
+  const monthlyGroups = new Map<string, LectureItem[]>();
+  for (let i = 0; i < eligibleLectures.length; i += 1) {
+    const item = eligibleLectures[i];
+    const ymMatch = /^(\d{4}-\d{2})/.exec(String(item.startDateTime || "").trim());
+    if (!ymMatch) continue;
+    if (!isNameMatched(parsed.sender, item, aliasRules)) continue;
+
+    const ym = ymMatch[1];
+    const group = monthlyGroups.get(ym);
+    if (group) group.push(item);
+    else monthlyGroups.set(ym, [item]);
+  }
+
+  const matchedMonthlyGroups: Array<{
+    yearMonth: string;
+    matchKind: DepositMatchKind;
+    candidates: DepositCandidateMatch[];
+  }> = [];
+
+  monthlyGroups.forEach((group, yearMonth) => {
+    if (group.length < 2) return;
+    const sumFee = group.reduce((acc, item) => acc + Number(item.fee), 0);
+    const batchMatchKind = resolveMatchKind(parsed.amount, sumFee);
+    if (!batchMatchKind) return;
+
+    const meta = MATCH_KIND_META[batchMatchKind];
+    const batchCandidates: DepositCandidateMatch[] = group
+      .map((item) => ({
+        eventId: item.id,
+        summary: item.summary,
+        institution: item.organization,
+        contactName: item.contactPerson,
+        expectedFee: Number(item.fee),
+        startDateTime: item.startDateTime,
+        matchKind: batchMatchKind,
+        nameMatched: true,
+        score: meta.score + NAME_MATCH_BONUS,
+        reason: `${meta.label}, 월별 합산 일괄(${yearMonth}, ${group.length}건), 입금자명 일치`,
+      }))
+      .sort((a, b) => String(a.startDateTime || "").localeCompare(String(b.startDateTime || "")));
+
+    matchedMonthlyGroups.push({
+      yearMonth,
+      matchKind: batchMatchKind,
+      candidates: batchCandidates,
+    });
+  });
+
+  if (matchedMonthlyGroups.length === 1) {
+    const batch = matchedMonthlyGroups[0];
+    return {
+      status: "matched",
+      parsed,
+      matched: batch.candidates[0],
+      matchedLectures: batch.candidates,
+      candidates: batch.candidates,
+    };
+  }
+
+  if (matchedMonthlyGroups.length >= 2) {
+    return {
+      status: "ambiguous",
+      parsed,
+      candidates: matchedMonthlyGroups.flatMap((g) => g.candidates),
+    };
+  }
+
+  if (candidates.length === 0) {
+    return {
+      status: "not_found",
+      parsed,
+      candidates: [],
     };
   }
 

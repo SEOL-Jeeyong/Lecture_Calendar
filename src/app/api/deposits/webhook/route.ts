@@ -262,51 +262,68 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(response, { status: 200 });
     }
 
-    // 6. 단일 매칭 확정 시 원본 이벤트 조회 후 수납 완료 정보만 안전하게 갱신
+    // 6. 단일 또는 월별 합산 일괄 매칭 확정 시 원본 이벤트 조회 후 수납 완료 정보만 안전하게 갱신
     const matched = matchResult.matched;
-    const getRes = await calendar.events.get({
-      calendarId,
-      eventId: matched.eventId,
-    });
-    const existingEvent = getRes.data;
-    const existingLecture = mapEventToLectureItem(existingEvent);
+    const matchedTargets =
+      matchResult.matchedLectures && matchResult.matchedLectures.length > 0
+        ? matchResult.matchedLectures
+        : [matched];
     const paidDate = parsedDeposit.depositDate;
+    const updatedEventIds: string[] = [];
 
-    const updatedLecture: LectureItem = {
-      ...existingLecture,
-      isPaid: true,
-      paidDate,
-      updatedAt: new Date().toISOString(),
-    };
+    for (let i = 0; i < matchedTargets.length; i += 1) {
+      const target = matchedTargets[i];
+      const getRes = await calendar.events.get({
+        calendarId,
+        eventId: target.eventId,
+      });
+      const existingEvent = getRes.data;
+      const existingLecture = mapEventToLectureItem(existingEvent);
 
-    const existingPrivate = existingEvent.extendedProperties?.private ?? {};
-    // formatLectureToPrivateProps로 extendedProperties 1024자 제한(안전 마진 850자) 유지
-    const nextPrivateProps = formatLectureToPrivateProps(updatedLecture);
-    // formatLectureDescription으로 기존 /api/calendar/events와 동일하게 7. 강사료 라인 갱신
-    const nextDescription = formatLectureDescription(updatedLecture);
+      const updatedLecture: LectureItem = {
+        ...existingLecture,
+        isPaid: true,
+        paidDate,
+        updatedAt: new Date().toISOString(),
+      };
 
-    await calendar.events.patch({
-      calendarId,
-      eventId: matched.eventId,
-      requestBody: {
-        description: nextDescription,
-        extendedProperties: {
-          private: {
-            ...existingPrivate,
-            lectureData: JSON.stringify(nextPrivateProps),
+      const existingPrivate = existingEvent.extendedProperties?.private ?? {};
+      // formatLectureToPrivateProps로 extendedProperties 1024자 제한(안전 마진 850자) 유지
+      const nextPrivateProps = formatLectureToPrivateProps(updatedLecture);
+      // formatLectureDescription으로 기존 /api/calendar/events와 동일하게 7. 강사료 라인 갱신
+      const nextDescription = formatLectureDescription(updatedLecture);
+
+      await calendar.events.patch({
+        calendarId,
+        eventId: target.eventId,
+        requestBody: {
+          description: nextDescription,
+          extendedProperties: {
+            private: {
+              ...existingPrivate,
+              lectureData: JSON.stringify(nextPrivateProps),
+            },
           },
         },
-      },
-    });
+      });
+      updatedEventIds.push(target.eventId);
+    }
 
     const response: DepositWebhookResponse = {
       ok: true,
       status: "matched",
       updatedEventId: matched.eventId,
-      updatedSummary: matched.summary,
+      ...(updatedEventIds.length > 1 ? { updatedEventIds } : {}),
+      updatedSummary:
+        updatedEventIds.length > 1
+          ? `${matched.summary} 외 ${updatedEventIds.length - 1}건`
+          : matched.summary,
       paidDate,
       matchKind: matched.matchKind,
-      message: "입금 내역이 매칭되어 수납 완료로 반영되었습니다.",
+      message:
+        updatedEventIds.length > 1
+          ? `입금 내역이 월별 합산(${updatedEventIds.length}건)으로 매칭되어 일괄 수납 완료로 반영되었습니다.`
+          : "입금 내역이 매칭되어 수납 완료로 반영되었습니다.",
     };
     return NextResponse.json(response, { status: 200 });
   } catch (err: unknown) {

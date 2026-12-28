@@ -63,7 +63,8 @@ export type DepositMatchStatus =
 export interface DepositMatchResult {
   status: DepositMatchStatus; // 최종 매칭 상태
   parsed: ParsedDeposit; // 파싱된 입금 알림 정보
-  matched?: DepositCandidateMatch; // status="matched"일 때 확정된 단일 후보
+  matched?: DepositCandidateMatch; // status="matched"일 때 확정된 단일(또는 일괄 대표) 후보
+  matchedLectures?: DepositCandidateMatch[]; // 월별 합산 일괄 매칭(2건 이상) 시 확정된 전체 강의 목록
   candidates: DepositCandidateMatch[]; // 매칭 후보 목록(동점·복수 후보 확인용)
 }
 
@@ -72,6 +73,7 @@ export interface DepositWebhookResponse {
   ok: boolean; // 요청 처리 성공 여부
   status: DepositMatchStatus; // 매칭 처리 상태
   updatedEventId?: string; // 수납 반영된 구글 캘린더 Event ID
+  updatedEventIds?: string[]; // 월별 합산 일괄 수납 반영된 구글 캘린더 Event ID 목록
   updatedSummary?: string; // 수납 반영된 강의 일정 제목
   paidDate?: string; // 반영된 수납 완료일(YYYY-MM-DD)
   matchKind?: DepositMatchKind; // 적용된 금액 매칭 유형
