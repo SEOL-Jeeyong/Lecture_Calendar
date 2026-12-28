@@ -17,6 +17,9 @@ export interface SenderAliasRule {
 // 엄격 매칭 원칙: 금액+입금자명이 모두 일치한 단일 후보만 자동 확정
 // 원천징수 공제율 허용 오차(원)
 const WITHHOLDING_TOLERANCE = 100;
+// 이름 엄격 일치 시에만 폴백으로 허용하는 반올림 등록 금액 오차(원)
+const ROUNDING_TOLERANCE = 500;
+const ROUNDING_MATCH_SCORE = 80;
 
 // 금액 매칭 유형별 기본 점수 및 라벨
 const MATCH_KIND_META: Record<DepositMatchKind, { score: number; label: string }> = {
@@ -299,12 +302,16 @@ export function matchDepositToLectures(
     if (!Number.isFinite(fee) || fee <= 0) continue;
 
     const matchKind = resolveMatchKind(parsed.amount, fee);
-    if (!matchKind) continue;
+    const isWithinRounding = !matchKind && Math.abs(parsed.amount - fee) <= ROUNDING_TOLERANCE;
+    if (!matchKind && !isWithinRounding) continue;
 
     const nameMatched = isNameMatched(parsed.sender, item, aliasRules);
-    const meta = MATCH_KIND_META[matchKind];
-    const score = meta.score + (nameMatched ? NAME_MATCH_BONUS : 0);
-    const reason = `${meta.label}, ${nameMatched ? "입금자명 일치" : "입금자명 미일치"}`;
+    if (!matchKind && !nameMatched) continue;
+
+    const meta = matchKind ? MATCH_KIND_META[matchKind] : null;
+    const score = (meta ? meta.score : ROUNDING_MATCH_SCORE) + (nameMatched ? NAME_MATCH_BONUS : 0);
+    const label = meta ? meta.label : `반올림 오차 일치(±${ROUNDING_TOLERANCE}원)`;
+    const reason = `${label}, ${nameMatched ? "입금자명 일치" : "입금자명 미일치"}`;
 
     candidates.push({
       eventId: item.id,
@@ -313,7 +320,7 @@ export function matchDepositToLectures(
       contactName: item.contactPerson,
       expectedFee: fee,
       startDateTime: item.startDateTime,
-      matchKind,
+      matchKind: matchKind || "exact",
       nameMatched,
       score,
       reason,
