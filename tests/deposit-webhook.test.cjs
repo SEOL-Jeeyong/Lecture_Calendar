@@ -911,3 +911,29 @@ test('29. [입금확인필요] 이벤트는 강의 분류 및 강의 매칭 후�
   assert.equal(matchResult.status, 'not_found');
   assert.equal(matchResult.candidates.length, 0);
 });
+
+test('30. buildPendingDepositEvent depositDate 누락/형식오류 시 KST 오늘 날짜와 +1일 end.date 사용', () => {
+  const kstToday = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const [y, m, d] = kstToday.split('-').map(Number);
+  const nextUtc = new Date(Date.UTC(y, m - 1, d + 1));
+  const kstTomorrow = `${nextUtc.getUTCFullYear()}-${String(nextUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(nextUtc.getUTCDate()).padStart(2, '0')}`;
+
+  for (const badDate of ['', '   ', '2026/12/28', 'invalid-date']) {
+    const eventBody = pendingDepositQueue.buildPendingDepositEvent('not_found', {
+      isDeposit: true,
+      amount: 150000,
+      sender: '가상기관',
+      depositDate: badDate,
+      rawText: '[가상은행] 입금 150,000원 가상기관',
+    });
+
+    assert.equal(eventBody.start.date, kstToday);
+    assert.equal(eventBody.end.date, kstTomorrow);
+    assert.ok(eventBody.description.includes(`입금일: ${kstToday}`));
+  }
+});
