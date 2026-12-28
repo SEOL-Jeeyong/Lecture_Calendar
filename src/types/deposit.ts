@@ -80,4 +80,5 @@ export interface DepositWebhookResponse {
   pendingQueued?: boolean; // [입금확인필요] 대기 큐 이벤트 신규 저장 여부
   pendingEventId?: string; // 저장(또는 기존 중복) 대기 큐 Google Calendar Event ID
   pendingSkippedDuplicate?: boolean; // 동일 dedupeKey 이벤트가 이미 있어 중복 생성을 건너뛰었는지 여부
+  pendingSkippedFilter?: boolean; // 대기 큐 필터 규칙에 의해 저장을 건너뛰었는지 여부
 }
