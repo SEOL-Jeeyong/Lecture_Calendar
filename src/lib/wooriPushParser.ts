@@ -127,8 +127,10 @@ function resolveDepositDate(timestamp?: string, fallbackDate?: string): string {
   return baseDate;
 }
 
-// 결합된 알림 텍스트에서 '입금' 뒤의 양의 정수 금액과 금액 끝 위치 추출
-function extractAmountAndEndIndex(rawText: string): { amount: number; endIndex: number } | null {
+// 결합된 알림 텍스트에서 '입금' 뒤의 양의 정수 금액과 위치 범위 추출
+function extractAmountAndEndIndex(
+  rawText: string
+): { amount: number; startIndex: number; endIndex: number; depositIndex: number } | null {
   const depositIndex = rawText.indexOf("입금");
   if (depositIndex === -1) return null;
 
@@ -142,7 +144,9 @@ function extractAmountAndEndIndex(rawText: string): { amount: number; endIndex: 
     if (Number.isFinite(amount) && amount > 0) {
       return {
         amount,
+        startIndex: depositIndex + 2 + wonMatch.index,
         endIndex: depositIndex + 2 + wonMatch.index + wonMatch[0].length,
+        depositIndex,
       };
     }
   }
@@ -162,12 +166,19 @@ function extractAmountAndEndIndex(rawText: string): { amount: number; endIndex: 
     if (Number.isFinite(amount) && amount > 0) {
       return {
         amount,
+        startIndex: depositIndex + 2 + startInAfter,
         endIndex: depositIndex + 2 + startInAfter + token.length,
+        depositIndex,
       };
     }
   }
 
   return null;
+}
+
+// 정규화 기준(한글·영문·숫자) 2글자 이상 유효한 입금자명인지 확인
+function hasValidSenderText(value: string): boolean {
+  return value.replace(/[^가-힣a-zA-Z0-9]/g, "").length >= 2;
 }
 
 // 금액 뒤 토큰에서 잔액·날짜/시간·장식 기호를 제거해 입금자명 추출
@@ -257,7 +268,18 @@ export function parseWooriPushDeposit(
       };
     }
 
-    const sender = extractSender(rawText.slice(amountResult.endIndex));
+    let sender = extractSender(rawText.slice(amountResult.endIndex));
+
+    // 금액 뒤에서 유효한 입금자명을 못 찾으면(예: 빈 괄호, 날짜만 존재) 금액 앞('[입금]' 뒤)에서 폴백 추출
+    if (!hasValidSenderText(sender)) {
+      const beforeAmountRaw = rawText
+        .slice(amountResult.depositIndex + 2, amountResult.startIndex)
+        .replace(/^[\]\s]+/, "");
+      const fallbackSender = extractSender(beforeAmountRaw);
+      if (hasValidSenderText(fallbackSender)) {
+        sender = fallbackSender;
+      }
+    }
 
     return {
       isDeposit: true,

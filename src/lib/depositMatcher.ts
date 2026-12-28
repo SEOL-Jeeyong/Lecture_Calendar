@@ -32,7 +32,7 @@ const EDU_SENDER_KEYWORDS = ["교육청", "교육지원청", "교육중등", "�
 // 입금자명·기관명에서 제거할 흔한 접두어/접미어
 const SENDER_PREFIX_REGEX = /^(?:급여|강사료|여비)+/;
 const ADMIN_REGION_PREFIX_REGEX = /^[가-힣]{2,4}(?:특별시|광역시|특별자치시|특별자치도|시|군|구)/;
-const ORG_SUFFIX_REGEX = /(?:재무팀|산학협력단|문화의집|행정실|경리팀|회계팀|강사료|여비)+$/;
+const ORG_SUFFIX_REGEX = /(?:재무팀|산학협력단|문화의집|행정실|경리팀|회계팀|경무과|경무팀|경무|총무과|총무팀|총무|강사료|여비)+$/;
 
 // 문자열 배열에서 trim 후 비어 있지 않은 항목만 추출
 function toNonEmptyStringArray(value: unknown): string[] {
@@ -257,10 +257,10 @@ function isNameMatched(sender: string, item: LectureItem, aliasRules: SenderAlia
     }
   }
 
-  // 일반 본문(rawDescription)은 상투어 2글자 오매칭을 막기 위해 최소 3글자 이상 단방향 일치만 허용
-  if (normalizedSender.length >= 3) {
+  // 일반 본문(rawDescription)은 상투어 2글자 오매칭을 막기 위해 최소 3글자 이상 핵심 토큰의 단방향 일치만 허용
+  if (senderTokens.length > 0) {
     const normalizedDesc = normalizeForMatch(item.rawDescription);
-    if (normalizedDesc.length >= 3 && normalizedDesc.includes(normalizedSender)) {
+    if (normalizedDesc.length >= 3 && senderTokens.some((token) => normalizedDesc.includes(token))) {
       return true;
     }
   }
