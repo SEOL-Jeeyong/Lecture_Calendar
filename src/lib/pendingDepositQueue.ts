@@ -180,3 +180,60 @@ export function buildPendingDepositEvent(
     },
   };
 }
+
+// 대기 큐 저장 제외 대상: 1원 인증 등 극소액 및 명백한 비강사비 키워드
+const MIN_AUTHENTICATION_FILTER_AMOUNT = 100;
+const MIN_PENDING_QUEUE_AMOUNT = 50000;
+const NON_LECTURE_PENDING_KEYWORDS = [
+  "결산이자",
+  "이자",
+  "환급",
+  "취소",
+  "캐시백",
+  "포인트",
+  "보험",
+  "실지급",
+] as const;
+
+/** DEPOSIT_ALWAYS_QUEUE_KEYWORDS 환경변수(쉼표 구분)를 소문자 키워드 배열로 파싱 */
+export function parseAlwaysQueueKeywords(raw?: string): string[] {
+  if (typeof raw !== "string" || raw.trim().length === 0) return [];
+  return raw
+    .split(",")
+    .map((kw) => kw.trim().toLowerCase())
+    .filter((kw) => kw.length > 0);
+}
+
+/** 미매칭·모호 입금 알림을 [입금확인필요] 대기 큐에 저장할지 여부 판정 */
+export function shouldQueuePendingDeposit(
+  parsed: ParsedDeposit,
+  candidates: DepositCandidateMatch[] = [],
+  alwaysQueueKeywords: string[] = parseAlwaysQueueKeywords(
+    process.env.DEPOSIT_ALWAYS_QUEUE_KEYWORDS
+  )
+): boolean {
+  const amount = Math.round(Number(parsed?.amount) || 0);
+  const haystack = `${parsed?.sender || ""}\n${parsed?.rawText || ""}`.toLowerCase();
+
+  // 1) 명백한 비강사비 제외 (amount <= 100 또는 제외 키워드 포함)
+  if (amount <= MIN_AUTHENTICATION_FILTER_AMOUNT) {
+    return false;
+  }
+  if (NON_LECTURE_PENDING_KEYWORDS.some((kw) => haystack.includes(kw))) {
+    return false;
+  }
+
+  // 2) 예외 키워드(DEPOSIT_ALWAYS_QUEUE_KEYWORDS) 포함 시 금액과 무관하게 무조건 저장
+  if (
+    Array.isArray(alwaysQueueKeywords) &&
+    alwaysQueueKeywords.some((kw) => {
+      const normalized = typeof kw === "string" ? kw.trim().toLowerCase() : "";
+      return normalized.length > 0 && haystack.includes(normalized);
+    })
+  ) {
+    return true;
+  }
+
+  // 3) 금액 일치 후보 존재(A) 또는 50,000원 이상(B)일 때만 저장
+  return (Array.isArray(candidates) && candidates.length > 0) || amount >= MIN_PENDING_QUEUE_AMOUNT;
+}
