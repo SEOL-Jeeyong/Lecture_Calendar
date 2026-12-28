@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 // src/lib/*.ts 모듈을 외부 의존성 없이 CommonJS로 트랜스파일해 로드
-function loadTsModule(relativePath) {
+function loadTsModule(relativePath, mocks = {}) {
   const source = fs.readFileSync(path.join(__dirname, '..', relativePath), 'utf8');
   const compiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -15,8 +15,22 @@ function loadTsModule(relativePath) {
     },
   }).outputText;
   const moduleExports = {};
+  const customRequire = (specifier) => {
+    if (Object.prototype.hasOwnProperty.call(mocks, specifier)) {
+      return mocks[specifier];
+    }
+    const mod = require(specifier);
+    if (specifier === 'node:crypto') {
+      return { __esModule: true, default: mod, ...mod };
+    }
+    return mod;
+  };
   vm.runInNewContext(compiled, {
     exports: moduleExports,
+    require: customRequire,
+    process,
+    Buffer,
+    console,
     Intl,
     Date,
     Math,
@@ -32,6 +46,171 @@ function loadTsModule(relativePath) {
 
 const { parseWooriPushDeposit } = loadTsModule('src/lib/wooriPushParser.ts');
 const { matchDepositToLectures, parseSenderAliasRules } = loadTsModule('src/lib/depositMatcher.ts');
+const pendingDepositQueue = loadTsModule('src/lib/pendingDepositQueue.ts');
+const lectureClassifier = loadTsModule('src/lib/lectureClassifier.ts', {
+  '@/lib/traffic': {
+    isKoreanPredicateOrEnding: () => false,
+  },
+});
+
+// 웹훅 POST 핸들러를 모의 Google Calendar 클라이언트와 함께 로드
+function loadWebhookRouteWithMockCalendar(calendarStore) {
+  const mockNextServer = {
+    NextResponse: {
+      json(body, init = {}) {
+        return {
+          status: init.status || 200,
+          body,
+          async json() {
+            return body;
+          },
+        };
+      },
+    },
+  };
+
+  const mockGoogleapis = {
+    google: {
+      auth: {
+        OAuth2: class MockOAuth2 {
+          setCredentials() {}
+        },
+      },
+      calendar: () => ({
+        events: {
+          async list() {
+            return { data: { items: calendarStore.events } };
+          },
+          async get({ eventId }) {
+            const found = calendarStore.events.find((ev) => ev.id === eventId);
+            if (!found) throw new Error('Event not found');
+            return { data: found };
+          },
+          async patch({ eventId, requestBody }) {
+            calendarStore.patched.push({ eventId, requestBody });
+            return { data: { id: eventId } };
+          },
+          async insert({ calendarId, requestBody }) {
+            const created = {
+              id: `pending-evt-${calendarStore.inserted.length + 1}`,
+              ...requestBody,
+            };
+            calendarStore.inserted.push({ calendarId, requestBody, id: created.id });
+            calendarStore.events.push(created);
+            return { data: created };
+          },
+        },
+      }),
+    },
+  };
+
+  const mockGoogleCalendar = {
+    mapEventToLectureItem(ev) {
+      const privateJson = ev.extendedProperties && ev.extendedProperties.private && ev.extendedProperties.private.lectureData;
+      if (privateJson) {
+        const parsed = JSON.parse(privateJson);
+        return {
+          id: ev.id,
+          summary: ev.summary || parsed.summary || '',
+          startDateTime: (ev.start && (ev.start.dateTime || ev.start.date)) || '',
+          endDateTime: (ev.end && (ev.end.dateTime || ev.end.date)) || '',
+          rawDescription: ev.description || '',
+          isLecture: Boolean(parsed.isLecture),
+          organization: parsed.organization || '',
+          contactPerson: parsed.contactPerson || '',
+          fee: Number(parsed.fee) || 0,
+          isPaid: Boolean(parsed.isPaid),
+          paidDate: parsed.paidDate || '',
+        };
+      }
+      const isLec = lectureClassifier.checkIfLectureEvent(ev.summary || '', ev.description || '', 0, '');
+      return {
+        id: ev.id,
+        summary: ev.summary || '',
+        startDateTime: (ev.start && (ev.start.dateTime || ev.start.date)) || '',
+        endDateTime: (ev.end && (ev.end.dateTime || ev.end.date)) || '',
+        rawDescription: ev.description || '',
+        isLecture: isLec,
+        organization: '',
+        contactPerson: '',
+        fee: 0,
+        isPaid: false,
+        paidDate: '',
+      };
+    },
+    formatLectureToPrivateProps(item) {
+      return {
+        isLecture: item.isLecture,
+        isPaid: item.isPaid,
+        paidDate: item.paidDate,
+        fee: item.fee,
+        summary: item.summary,
+        organization: item.organization,
+        contactPerson: item.contactPerson,
+      };
+    },
+    formatLectureDescription(item) {
+      return `${item.summary || ''}\n7. 강사료: ${item.fee}원`;
+    },
+  };
+
+  return loadTsModule('src/app/api/deposits/webhook/route.ts', {
+    'next/server': mockNextServer,
+    googleapis: mockGoogleapis,
+    '@/types/deposit': { DEPOSIT_WEBHOOK_HEADER: 'x-deposit-secret' },
+    '@/lib/googleCalendar': mockGoogleCalendar,
+    '@/lib/wooriPushParser': { parseWooriPushDeposit },
+    '@/lib/depositMatcher': { matchDepositToLectures, parseSenderAliasRules },
+    '@/lib/pendingDepositQueue': pendingDepositQueue,
+  });
+}
+
+function makeWebhookRequest(payload, secret = 'test-secret') {
+  const raw = JSON.stringify(payload);
+  const headers = new Map([
+    ['x-deposit-secret', secret],
+  ]);
+  return {
+    headers: {
+      get(name) {
+        return headers.get(String(name).toLowerCase()) || null;
+      },
+    },
+    async text() {
+      return raw;
+    },
+  };
+}
+
+function withWebhookEnv(fn) {
+  const keys = [
+    'DEPOSIT_WEBHOOK_SECRET',
+    'GOOGLE_CLIENT_ID',
+    'GOOGLE_CLIENT_SECRET',
+    'GOOGLE_REFRESH_TOKEN',
+    'GOOGLE_CALENDAR_ID',
+    'DEPOSIT_SENDER_ALIASES_JSON',
+  ];
+  const backup = {};
+  for (const key of keys) backup[key] = process.env[key];
+  process.env.DEPOSIT_WEBHOOK_SECRET = 'test-secret';
+  process.env.GOOGLE_CLIENT_ID = 'dummy-client-id';
+  process.env.GOOGLE_CLIENT_SECRET = 'dummy-client-secret';
+  process.env.GOOGLE_REFRESH_TOKEN = 'dummy-refresh-token';
+  process.env.GOOGLE_CALENDAR_ID = 'primary';
+  delete process.env.DEPOSIT_SENDER_ALIASES_JSON;
+
+  const restore = () => {
+    for (const key of keys) {
+      if (backup[key] === undefined) delete process.env[key];
+      else process.env[key] = backup[key];
+    }
+  };
+
+  return Promise.resolve()
+    .then(fn)
+    .finally(restore);
+}
 
 function createLecture(overrides = {}) {
   return {
@@ -511,4 +690,224 @@ test('23. 접미어(경무과·총무팀) 제거 후에도 무관한 기관은 �
   assert.equal(matched.status, 'not_found');
   assert.equal(matched.candidates.length, 1);
   assert.equal(matched.candidates[0].nameMatched, false);
+});
+
+test('24. 웹훅 matched → [입금확인필요] 대기 이벤트 생성 안 함', async () => {
+  await withWebhookEnv(async () => {
+    const calendarStore = {
+      events: [
+        {
+          id: 'evt-match-1',
+          summary: '[강의] 가나초등학교 특강',
+          start: { dateTime: '2026-12-20T10:00:00+09:00' },
+          end: { dateTime: '2026-12-20T12:00:00+09:00' },
+          extendedProperties: {
+            private: {
+              lectureData: JSON.stringify({
+                isLecture: true,
+                organization: '가나초등학교',
+                contactPerson: '김가상',
+                fee: 250000,
+                isPaid: false,
+              }),
+            },
+          },
+        },
+      ],
+      patched: [],
+      inserted: [],
+    };
+    const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+    const res = await POST(
+      makeWebhookRequest({
+        text: '[가상은행] 입금 250,000원 가나초등학교 잔액 1,000,000원',
+        timestamp: '2026-12-28T10:00:00+09:00',
+      })
+    );
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'matched');
+    assert.equal(calendarStore.patched.length, 1);
+    assert.equal(calendarStore.inserted.length, 0);
+  });
+});
+
+test('25. 웹훅 not_found → [입금확인필요] 이벤트 생성 + 계좌번호 마스킹 확인', async () => {
+  await withWebhookEnv(async () => {
+    const calendarStore = {
+      events: [],
+      patched: [],
+      inserted: [],
+    };
+    const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+    const res = await POST(
+      makeWebhookRequest({
+        text: '[가상은행] 계좌 1002-123-456789 입금 330,000원 미상기관A 1002987654321 잔액 2,000,000원',
+        timestamp: '2026-12-28T11:30:00+09:00',
+      })
+    );
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'not_found');
+    assert.equal(res.body.pendingQueued, true);
+    assert.equal(res.body.pendingSkippedDuplicate, false);
+    assert.ok(res.body.pendingEventId);
+    assert.equal(calendarStore.inserted.length, 1);
+    assert.equal(calendarStore.inserted[0].calendarId, 'primary');
+
+    const created = calendarStore.inserted[0].requestBody;
+    assert.equal(created.start.date, '2026-12-28');
+    assert.equal(created.end.date, '2026-12-29');
+    assert.ok(created.summary.startsWith('[입금확인필요] 330,000원 - '));
+    assert.ok(!created.summary.includes('1002987654321'));
+    assert.ok(created.description.includes('상태: 미매칭 (not_found)'));
+    assert.ok(created.description.includes('입금일: 2026-12-28'));
+    assert.ok(created.description.includes('입금금액: 330,000원'));
+    assert.ok(!created.description.includes('1002-123-456789'));
+    assert.ok(!created.description.includes('1002987654321'));
+    assert.ok(created.description.includes('***'));
+    assert.match(created.description, /dedupeKey: deposit-pending:[0-9a-f]{16}/);
+  });
+});
+
+test('26. 웹훅 ambiguous → [입금확인필요] 이벤트 생성 + 후보 요약 포함 확인', async () => {
+  await withWebhookEnv(async () => {
+    const calendarStore = {
+      events: [
+        {
+          id: 'evt-amb-1',
+          summary: '[강의] 예시중학교 오전 특강',
+          start: { dateTime: '2026-12-18T10:00:00+09:00' },
+          end: { dateTime: '2026-12-18T12:00:00+09:00' },
+          extendedProperties: {
+            private: {
+              lectureData: JSON.stringify({
+                isLecture: true,
+                organization: '예시중학교',
+                contactPerson: '김가상',
+                fee: 250000,
+                isPaid: false,
+              }),
+            },
+          },
+        },
+        {
+          id: 'evt-amb-2',
+          summary: '[강의] 예시중학교 오후 특강',
+          start: { dateTime: '2026-12-19T14:00:00+09:00' },
+          end: { dateTime: '2026-12-19T16:00:00+09:00' },
+          extendedProperties: {
+            private: {
+              lectureData: JSON.stringify({
+                isLecture: true,
+                organization: '예시중학교',
+                contactPerson: '이가상',
+                fee: 250000,
+                isPaid: false,
+              }),
+            },
+          },
+        },
+      ],
+      patched: [],
+      inserted: [],
+    };
+    const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+    const res = await POST(
+      makeWebhookRequest({
+        text: '[가상은행] 입금 250,000원 예시중학교',
+        timestamp: '2026-12-28T13:00:00+09:00',
+      })
+    );
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'ambiguous');
+    assert.equal(res.body.pendingQueued, true);
+    assert.equal(res.body.pendingSkippedDuplicate, false);
+    assert.equal(calendarStore.inserted.length, 1);
+
+    const created = calendarStore.inserted[0].requestBody;
+    assert.ok(created.summary.startsWith('[입금확인필요] 250,000원 - 예시중학교'));
+    assert.ok(created.description.includes('상태: 모호함 (ambiguous)'));
+    assert.ok(created.description.includes('후보 요약:'));
+    assert.ok(created.description.includes('예시중학교 오전 특강'));
+    assert.ok(created.description.includes('예시중학교 오후 특강'));
+    assert.ok(created.description.includes('2026-12-18'));
+    assert.ok(created.description.includes('250,000원'));
+  });
+});
+
+test('27. 동일 입금 재전송 → dedupeKey 중복 생성 방지 확인', async () => {
+  await withWebhookEnv(async () => {
+    const calendarStore = {
+      events: [],
+      patched: [],
+      inserted: [],
+    };
+    const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+    const payload = {
+      text: '[가상은행] 입금 180,000원 알수없는기관',
+      timestamp: '2026-12-28T15:00:00+09:00',
+    };
+
+    const first = await POST(makeWebhookRequest(payload));
+    const second = await POST(makeWebhookRequest(payload));
+
+    assert.equal(first.status, 200);
+    assert.equal(first.body.pendingQueued, true);
+    assert.equal(first.body.pendingSkippedDuplicate, false);
+
+    assert.equal(second.status, 200);
+    assert.equal(second.body.pendingQueued, false);
+    assert.equal(second.body.pendingSkippedDuplicate, true);
+    assert.equal(second.body.pendingEventId, first.body.pendingEventId);
+    assert.equal(calendarStore.inserted.length, 1);
+  });
+});
+
+test('28. 웹훅 비입금(ignored_non_deposit) → 대기 이벤트 생성 안 함', async () => {
+  await withWebhookEnv(async () => {
+    const calendarStore = {
+      events: [],
+      patched: [],
+      inserted: [],
+    };
+    const { POST } = loadWebhookRouteWithMockCalendar(calendarStore);
+    const res = await POST(
+      makeWebhookRequest({
+        text: '[가상은행] 출금 50,000원 편의점',
+        timestamp: '2026-12-28T16:00:00+09:00',
+      })
+    );
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'ignored_non_deposit');
+    assert.equal(calendarStore.inserted.length, 0);
+    assert.equal(calendarStore.patched.length, 0);
+  });
+});
+
+test('29. [입금확인필요] 이벤트는 강의 분류 및 강의 매칭 후보에서 제외됨', () => {
+  const pendingTitle = '[입금확인필요] 250,000원 - 세종중학교';
+  const pendingDesc = '상태: 미매칭 (not_found)\n입금일: 2026-12-28\n입금금액: 250,000원\n후보 요약:\n- 세종중학교 특강 010-1234-5678';
+
+  assert.equal(lectureClassifier.checkIfExcludedNonLectureEvent(pendingTitle, pendingDesc), true);
+  assert.equal(
+    lectureClassifier.checkIfLectureEvent(pendingTitle, pendingDesc, 250000, '세종중학교'),
+    false
+  );
+
+  // isLecture가 실수로 true로 넘어와도 matchDepositToLectures가 방어적으로 제외
+  const parsed = parseWooriPushDeposit({ text: '입금 250,000원 세종중학교' });
+  const matchResult = matchDepositToLectures(parsed, [
+    createLecture({
+      id: 'pending-fake',
+      summary: pendingTitle,
+      organization: '세종중학교',
+      fee: 250000,
+      isLecture: true,
+    }),
+  ]);
+  assert.equal(matchResult.status, 'not_found');
+  assert.equal(matchResult.candidates.length, 0);
 });

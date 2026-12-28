@@ -56,6 +56,11 @@ export function checkIfExcludedNonLectureEvent(summary: string, description: str
     return true;
   }
 
+  // 1-1. 입금 확인 대기 큐 이벤트([입금확인필요])는 강의 일정으로 오인식되지 않도록 최우선 제외
+  if (s.startsWith("[입금확인필요]")) {
+    return true;
+  }
+
   // 만약 사용자가 명시적으로 [강의] 태그를 달았거나, 이미지 Ctrl+V 업로드로 생성된 강의라면 제외하지 않음
   if (s.startsWith("[강의]")) {
     return false;
