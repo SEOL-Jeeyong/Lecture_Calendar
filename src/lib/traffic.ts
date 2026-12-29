@@ -331,6 +331,11 @@ export function extractEduOfficeJurisdiction(text: string): string[] {
  * - 예: "화성오산(교) 안화중" -> "화성"
  * - 예: "도박예방화성 신동초(3)" -> "화성"
  */
+// 동적 정규식 생성 시 특수문자(+, *, ?, (, ), [ 등)를 일반 문자로 안전하게 이스케이프
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export function extractRegionHint(text: string): string {
   if (!text) return "";
 
@@ -343,7 +348,7 @@ export function extractRegionHint(text: string): string {
     const withoutOffice = text.replace(eduMatch[0], "");
     for (const dist of jurisdictions) {
       const pureDist = dist.replace(/시|군$/, "");
-      const schoolPattern = new RegExp(`${pureDist}(?:고|중|초|대|유|어린이집|얼집|학교|교)?`);
+      const schoolPattern = new RegExp(`${escapeRegExp(pureDist)}(?:고|중|초|대|유|어린이집|얼집|학교|교)?`);
       if (schoolPattern.test(withoutOffice)) {
         return pureDist;
       }
@@ -824,7 +829,7 @@ export function resolveShortLocationName(name: string): string {
   }
   for (const [shortKey, fullVal] of Object.entries(SHORT_LOCATION_MAP)) {
     if (trimmed.includes(shortKey) && !trimmed.includes(fullVal)) {
-      return trimmed.replace(new RegExp(shortKey, "g"), fullVal);
+      return trimmed.replace(new RegExp(escapeRegExp(shortKey), "g"), fullVal);
     }
   }
   return expandSchoolAbbreviation(trimmed);
@@ -897,7 +902,7 @@ export function extractDestinationQuery(item: Partial<LectureItem>): string {
   }
   for (const [shortKey, fullVal] of Object.entries(SHORT_LOCATION_MAP)) {
     if (summary.includes(shortKey) && !summary.includes(fullVal)) {
-      return summary.replace(new RegExp(shortKey, "g"), fullVal);
+      return summary.replace(new RegExp(escapeRegExp(shortKey), "g"), fullVal);
     }
   }
 
