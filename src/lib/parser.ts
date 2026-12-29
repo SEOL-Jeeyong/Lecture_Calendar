@@ -1241,7 +1241,9 @@ export function parseLectureText(params: {
       .filter((t) => t.length >= 2 && !/^(개인정보|부모교육|도박예방|강의|교육|연수|특강|수업)/.test(t));
 
     for (const token of titleTokens) {
-      const extRegex = new RegExp(`(${token}[가-힣A-Za-z0-9]*(?:이엔에스|E&S|홀딩스|건설|산업|화학|제약|전자|물산|상사|생명|화재|카드|증권|은행|통운|텔레콤|정보통신|소프트|엔지니어링|네트웍스|에너지|도시가스|공사|공단|진흥원|센터|초등학교|중학교|고등학교|대학교|유치원|어린이집|얼집|초교|중교|고교|초|중|고|대|유))`, "i");
+      // 제목 토큰에 정규식 메타문자(+2, A*B, 미닫힘 괄호 등)가 포함되어도 런타임 오류가 나지 않도록 이스케이프
+      const escapedToken = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const extRegex = new RegExp(`(${escapedToken}[가-힣A-Za-z0-9]*(?:이엔에스|E&S|홀딩스|건설|산업|화학|제약|전자|물산|상사|생명|화재|카드|증권|은행|통운|텔레콤|정보통신|소프트|엔지니어링|네트웍스|에너지|도시가스|공사|공단|진흥원|센터|초등학교|중학교|고등학교|대학교|유치원|어린이집|얼집|초교|중교|고교|초|중|고|대|유))`, "i");
       const extMatch = combinedText.match(extRegex);
       if (extMatch && isValidOrganizationName(extMatch[1])) {
         candidateOrg = extMatch[1].trim();
